@@ -92,8 +92,8 @@ python -m py_compile autoclip.py api_server.py
 - FastAPI and Uvicorn provide the local HTTP transport around the existing application handler.
 - Session-specific capture, AI, transcription, and caption configuration is grouped in Live Studio so users can review it before starting.
 - Global Settings is reserved for application-wide storage and appearance.
-- The default appearance is Odysseus with JetBrains Mono. Users can select another theme or font from the appearance controls.
-- Provider credentials remain in local application settings and are not returned to the frontend.
+- The default appearance is Studio Dark with JetBrains Mono. Users can select another theme or font from the appearance controls.
+- AI-provider and Zernio credentials are stored in the Windows DPAPI-backed local credential store; secret values are never returned to the frontend. Non-secret provider preferences remain in local application settings.
 - Hosted AI providers receive transcript text when selected. The AI provider tab identifies the transcript-sharing behavior.
 
 Publishing creates an external side effect. Do not run a real publish test unless you intend to create a public or scheduled post.

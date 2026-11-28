@@ -26,6 +26,9 @@ jobs:
             const installerNames = new Set([
               "StreamSnipAI-Setup.exe",
               "StreamSnipAI-Setup.exe.sha256",
+              // Legacy 4.0.9 filename; keep it covered by the same one-release policy.
+              "StreamSnipAI-Native-Setup.exe",
+              "StreamSnipAI-Native-Setup.exe.sha256",
             ]);
             let keepReleaseId = context.payload.release?.id;
 

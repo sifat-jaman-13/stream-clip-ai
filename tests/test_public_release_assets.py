@@ -167,6 +167,18 @@ class PublicReleaseAssetTests(unittest.TestCase):
         self.assertIn("permissions:\n  contents: read", workflow)
         self.assertEqual(workflow.count("contents: write"), 1)
 
+    def test_old_release_cleanup_handles_current_and_legacy_installer_names(self):
+        workflow = (ROOT / ".github" / "workflows" / "cleanup-old-installers.yml").read_text(encoding="utf-8")
+        for filename in (
+            "StreamSnipAI-Setup.exe",
+            "StreamSnipAI-Setup.exe.sha256",
+            "StreamSnipAI-Native-Setup.exe",
+            "StreamSnipAI-Native-Setup.exe.sha256",
+        ):
+            self.assertIn(f'"{filename}"', workflow)
+        self.assertIn("getLatestRelease", workflow)
+        self.assertIn("deleteReleaseAsset", workflow)
+
     def test_repository_tracks_only_current_desktop_delivery_and_dependency_manifests(self):
         for retired_path in ("Dockerfile", "docker-compose.yml", ".dockerignore", "uv.lock"):
             self.assertFalse((ROOT / retired_path).exists(), f"Retired or unused file remains: {retired_path}")

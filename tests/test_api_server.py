@@ -259,6 +259,11 @@ class APIServerTests(unittest.TestCase):
             headers={"Sec-Fetch-Site": "same-origin", "Origin": "http://evil.example"},
         ))
         self.assertEqual(status, 403)
+        status, _headers, _body = asyncio.run(asgi_request(
+            app, path="/api/session",
+            headers={"Sec-Fetch-Site": "same-origin", "Origin": "http://[::1"},
+        ))
+        self.assertEqual(status, 403)
 
     def test_existing_get_routes_are_forwarded_to_legacy_handler(self):
         app = self.create_app()

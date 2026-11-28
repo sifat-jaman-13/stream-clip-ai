@@ -20,6 +20,7 @@ Each finished clip is written as an MP4 plus a matching TXT caption/hashtag
 file. Runtime paths, providers, captions, layouts, and custom hook words are
 configurable from the local UI.
 """
+import atexit
 import os, re, sys, glob, json, time, queue, shutil, secrets, threading, subprocess, pathlib, platform, base64, uuid, shlex, tempfile, hashlib
 import math
 import sqlite3
@@ -708,6 +709,7 @@ SCHEDULED_FILE = _data_root / "scheduled.json"
 ZERNIO_IDEMPOTENCY_FILE = _data_root / "zernio-idempotency.json"
 INSTANCE_LOCK_FILE = _data_root / ".autoclip.lock"
 _INSTANCE_LOCK_HANDLE = None
+_INSTANCE_LOCK_GUARD = threading.RLock()
 STORAGE_PATH_WARNING = ""
 
 DATABASE_FILE = _data_root / "streamsnip.db"
@@ -995,19 +997,47 @@ def run(cmd, **kw):
 def acquire_instance_lock():
     """Prevent accidentally launching two StreamSnip AI servers in one data folder."""
     global _INSTANCE_LOCK_HANDLE
-    h = open(INSTANCE_LOCK_FILE, "a+")
+    with _INSTANCE_LOCK_GUARD:
+        if _INSTANCE_LOCK_HANDLE is not None and not _INSTANCE_LOCK_HANDLE.closed:
+            return
+        h = open(INSTANCE_LOCK_FILE, "a+")
+        try:
+            h.seek(0); h.write("1"); h.flush(); h.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(h.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(h.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (OSError, ImportError):
+            h.close()
+            raise RuntimeError("StreamSnip AI is already running from this data folder. Quit the other app window or stop its terminal process first.")
+        _INSTANCE_LOCK_HANDLE = h
+
+
+def _release_instance_lock():
+    """Release the OS-level single-instance lock and close its file handle."""
+    global _INSTANCE_LOCK_HANDLE
+    with _INSTANCE_LOCK_GUARD:
+        handle, _INSTANCE_LOCK_HANDLE = _INSTANCE_LOCK_HANDLE, None
+    if handle is None:
+        return
     try:
-        h.seek(0); h.write("1"); h.flush(); h.seek(0)
         if os.name == "nt":
             import msvcrt
-            msvcrt.locking(h.fileno(), msvcrt.LK_NBLCK, 1)
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
         else:
             import fcntl
-            fcntl.flock(h.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except (OSError, ImportError):
-        h.close()
-        raise RuntimeError("StreamSnip AI is already running from this data folder. Quit the other app window or stop its terminal process first.")
-    _INSTANCE_LOCK_HANDLE = h
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    except (OSError, ImportError, AttributeError, ValueError):
+        # Closing the handle still releases the process-owned OS lock.
+        pass
+    finally:
+        try:
+            handle.close()
+        except Exception:
+            pass
 
 DEFAULTS = {
     "mode": "live", "target": "",
@@ -4747,18 +4777,20 @@ class Core:
         with self.lock:
             engine = self.engine
             worker = self.worker
-        if engine:
-            engine.stop(force=True)
-        shutdown_child_processes()
-        if worker and worker is not threading.current_thread() and worker.is_alive():
-            worker.join(timeout=6)
-        # A worker racing with shutdown may have registered a child just before
-        # the shutdown flag was set. A second idempotent pass closes that gap.
-        shutdown_child_processes()
-        with self.lock:
-            self.running = False
-            self.phase, self.status = "idle", "StreamSnip AI has closed."
-            self.progress = 0
+        try:
+            if engine:
+                engine.stop(force=True)
+            shutdown_child_processes()
+            if worker and worker is not threading.current_thread() and worker.is_alive():
+                worker.join(timeout=6)
+            # A worker racing with shutdown may have registered a child just before
+            # the shutdown flag was set. A second idempotent pass closes that gap.
+            shutdown_child_processes()
+        finally:
+            with self.lock:
+                self.running = False
+                self.phase, self.status = "idle", "StreamSnip AI has closed."
+                self.progress = 0
 
     def _configured_zernio_connections(self, cfg=None):
         cfg = cfg if isinstance(cfg, dict) else self._config_for("zernio")
@@ -5377,10 +5409,12 @@ class Core:
         return {"queued": len(valid)}
 
 _CLIP_CACHE = {"signature": None, "items": []}
+_CLIP_CACHE_LOCK = threading.RLock()
 
 def invalidate_clip_cache():
-    _CLIP_CACHE["signature"] = None
-    _CLIP_CACHE["items"] = []
+    with _CLIP_CACHE_LOCK:
+        _CLIP_CACHE["signature"] = None
+        _CLIP_CACHE["items"] = []
 
 def _clip_directories():
     directories = [("main", "", "", OUT)]
@@ -5399,39 +5433,59 @@ def _clip_directories():
     return directories
 
 def _clip_index():
-    directories = _clip_directories()
-    signature = []
-    for source, creator_id, creator_name, folder in directories:
-        try:
-            stamp = folder.stat().st_mtime_ns
-        except OSError:
-            stamp = None
-        signature.append((str(folder), stamp))
-    signature = tuple(signature)
-    if signature == _CLIP_CACHE["signature"]:
-        return _CLIP_CACHE["items"]
-    items = []
-    for source, creator_id, creator_name, folder in directories:
-        try:
-            candidates = folder.glob("*.mp4")
-        except OSError:
-            continue
-        for path in candidates:
-            if not CLIP_RE.fullmatch(path.name):
-                continue
+    with _CLIP_CACHE_LOCK:
+        directories = _clip_directories()
+        signature = []
+        for source, creator_id, creator_name, folder in directories:
             try:
-                stat = path.stat()
+                folder_stamp = folder.stat().st_mtime_ns
+            except OSError:
+                folder_stamp = None
+            file_signature = []
+            try:
+                with os.scandir(folder) as entries:
+                    for entry in entries:
+                        if not CLIP_RE.fullmatch(entry.name):
+                            continue
+                        try:
+                            stat = entry.stat(follow_symlinks=True)
+                        except OSError:
+                            continue
+                        if not entry.is_file(follow_symlinks=True):
+                            continue
+                        file_signature.append((
+                            entry.name, getattr(stat, "st_dev", 0), getattr(stat, "st_ino", 0),
+                            stat.st_size, stat.st_mtime_ns, getattr(stat, "st_ctime_ns", 0),
+                        ))
+            except OSError:
+                pass
+            signature.append((str(folder), folder_stamp, tuple(sorted(file_signature))))
+        signature = tuple(signature)
+        if signature == _CLIP_CACHE["signature"]:
+            return _CLIP_CACHE["items"]
+
+        items = []
+        for source, creator_id, creator_name, folder in directories:
+            try:
+                candidates = folder.glob("*.mp4")
             except OSError:
                 continue
-            items.append({
-                "name": path.name, "mtime": stat.st_mtime, "size_mb": round(stat.st_size / 1048576, 1),
-                "source": source, "creator_id": creator_id, "creator_name": creator_name,
-                "_path": str(path.resolve()),
-            })
-    items.sort(key=lambda item: item["mtime"], reverse=True)
-    _CLIP_CACHE["signature"] = signature
-    _CLIP_CACHE["items"] = items
-    return items
+            for path in candidates:
+                if not CLIP_RE.fullmatch(path.name):
+                    continue
+                try:
+                    stat = path.stat()
+                except OSError:
+                    continue
+                items.append({
+                    "name": path.name, "mtime": stat.st_mtime, "size_mb": round(stat.st_size / 1048576, 1),
+                    "source": source, "creator_id": creator_id, "creator_name": creator_name,
+                    "_path": str(path.resolve()),
+                })
+        items.sort(key=lambda item: item["mtime"], reverse=True)
+        _CLIP_CACHE["signature"] = signature
+        _CLIP_CACHE["items"] = items
+        return items
 
 def find_clip_path(name):
     """Resolve a clip only from the main gallery or registered creator clip folders."""
@@ -5753,7 +5807,86 @@ def open_folder(path):
     except Exception as e:
         raise RuntimeError(f"Couldn't open the clips folder: {e}") from e
 
+def _windows_powershell_executable():
+    """Resolve inbox Windows PowerShell without depending on Python's Tcl/Tk install."""
+    executable = shutil.which("powershell.exe") or shutil.which("powershell")
+    if executable:
+        return executable
+    windows_root = os.environ.get("WINDIR", r"C:\Windows")
+    candidate = pathlib.Path(windows_root) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    return str(candidate) if candidate.is_file() else ""
+
+
+def _browse_windows_dialog(folder=False, executable=None):
+    """Show a native Windows Forms picker on an STA thread and return its selected path."""
+    executable = str(executable or _windows_powershell_executable()).strip()
+    if not executable:
+        raise RuntimeError("Windows PowerShell is unavailable; cannot open the native file picker.")
+
+    if folder:
+        dialog_script = r"""
+$dialog = $null
+try {
+  Add-Type -AssemblyName System.Windows.Forms
+  $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+  $dialog.Description = 'Choose a StreamSnip AI folder'
+  $dialog.ShowNewFolderButton = $true
+  $result = $dialog.ShowDialog()
+  if ($result -eq [System.Windows.Forms.DialogResult]::OK) {
+    [Console]::Out.WriteLine($dialog.SelectedPath)
+  }
+} catch {
+  [Console]::Error.WriteLine($_.Exception.Message)
+  exit 1
+} finally {
+  if ($null -ne $dialog) { $dialog.Dispose() }
+}
+"""
+    else:
+        dialog_script = r"""
+$dialog = $null
+try {
+  Add-Type -AssemblyName System.Windows.Forms
+  $dialog = New-Object System.Windows.Forms.OpenFileDialog
+  $dialog.Title = 'Choose a stream recording / VOD'
+  $dialog.Filter = 'Video files|*.mp4;*.mkv;*.mov;*.ts;*.flv;*.webm;*.avi;*.m4v|All files|*.*'
+  $dialog.Multiselect = $false
+  $result = $dialog.ShowDialog()
+  if ($result -eq [System.Windows.Forms.DialogResult]::OK) {
+    [Console]::Out.WriteLine($dialog.FileName)
+  }
+} catch {
+  [Console]::Error.WriteLine($_.Exception.Message)
+  exit 1
+} finally {
+  if ($null -ne $dialog) { $dialog.Dispose() }
+}
+"""
+    try:
+        completed = subprocess.run(
+            [executable, "-NoLogo", "-NoProfile", "-STA", "-Command",
+             "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); " + dialog_script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=180,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError(f"Could not open the Windows file picker: {exc}") from exc
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "Windows Forms could not open the picker.").strip()
+        raise RuntimeError(f"Could not open the Windows file picker: {detail[-500:]}")
+    return (completed.stdout or "").strip()
+
+
 def _browse_dialog(folder=False):
+    if os.name == "nt":
+        powershell = _windows_powershell_executable()
+        if powershell:
+            return _browse_windows_dialog(folder, powershell)
+
     root = None
     try:
         import tkinter as tk
@@ -5764,10 +5897,15 @@ def _browse_dialog(folder=False):
         if folder:
             return filedialog.askdirectory(title="Choose StreamSnip AI folder")
         return filedialog.askopenfilename(title="Choose a stream recording / VOD",
-                                          filetypes=[("Video", "*.mp4 *.mkv *.mov *.ts *.flv *.webm *.avi"),
+                                          filetypes=[("Video", "*.mp4 *.mkv *.mov *.ts *.flv *.webm *.avi *.m4v"),
                                                      ("All files", "*.*")])
-    except Exception:
-        return ""
+    except Exception as exc:
+        platform_hint = (
+            "Ensure Windows PowerShell is available, or install a Python build with Tcl/Tk support."
+            if os.name == "nt"
+            else "Install the system Tk package and retry."
+        )
+        raise RuntimeError(f"The native file picker is unavailable. {platform_hint} Details: {exc}") from exc
     finally:
         if root is not None:
             try: root.destroy()
@@ -5930,10 +6068,32 @@ def schedule_quit_after_response(delay=0.8):
 _CLIP_THUMBNAIL_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="clip-thumbnail")
 _CLIP_THUMBNAIL_LOCK = threading.Lock()
 _CLIP_THUMBNAILS_PENDING = set()
+_RUNTIME_CLEANUP_LOCK = threading.Lock()
+_RUNTIME_CLEANUP_DONE = False
+
+
+def shutdown_runtime_resources(wait=True):
+    """Stop thumbnail workers and release the single-instance lock exactly once."""
+    global _RUNTIME_CLEANUP_DONE
+    with _RUNTIME_CLEANUP_LOCK:
+        if _RUNTIME_CLEANUP_DONE:
+            return
+        _RUNTIME_CLEANUP_DONE = True
+    try:
+        _CLIP_THUMBNAIL_EXECUTOR.shutdown(wait=wait, cancel_futures=True)
+    finally:
+        with _CLIP_THUMBNAIL_LOCK:
+            _CLIP_THUMBNAILS_PENDING.clear()
+        _release_instance_lock()
+
+
+atexit.register(shutdown_runtime_resources)
 
 
 def schedule_clip_thumbnail(clip_path):
     """Queue one thumbnail extraction per source file and return immediately."""
+    if _RUNTIME_CLEANUP_DONE:
+        return False
     try:
         path, thumbnail, key = _clip_thumbnail_target(clip_path)
     except (OSError, FileNotFoundError):
@@ -6070,15 +6230,27 @@ class AppRoutes:
             u = urllib.parse.urlparse(self.path)
             path = u.path
             if path == "/api/session":
+                # Token bootstrap is permitted only for the app's own browser fetch.
+                if self.headers.get("Sec-Fetch-Site", "").strip().lower() != "same-origin":
+                    return self._send(403, {"error": "same-origin app session required"})
                 origin = self.headers.get("Origin", "").strip()
                 if origin:
                     try:
-                        origin_host = urllib.parse.urlsplit(origin).hostname or ""
+                        parsed_origin = urllib.parse.urlsplit(origin)
                     except ValueError:
-                        origin_host = ""
-                    if origin_host.lower().rstrip(".") not in ("127.0.0.1", "localhost", "::1"):
-                        return self._send(403, {"error": "forbidden"})
+                        parsed_origin = None
+                    request_host = self.headers.get("Host", "").strip().lower()
+                    if (
+                        parsed_origin is None
+                        or parsed_origin.scheme.lower() != "http"
+                        or parsed_origin.netloc.lower() != request_host
+                    ):
+                        return self._send(403, {"error": "same-origin app session required"})
                 return self._send(200, {"token": TOKEN})
+            if path.startswith("/api/") and path != "/api/health":
+                if not secrets.compare_digest(self.headers.get("X-Token", ""), TOKEN):
+                    self.close_connection = True
+                    return self._send(403, {"error": "forbidden"})
             if path == "/dashboard":
                 self.send_response(302)
                 self.send_header("Location", "/dashboard/")
@@ -6103,9 +6275,9 @@ class AppRoutes:
                         return self._send(404, {"error": "not found"})
                     requested = root_resolved / "index.html"
                 if requested.name == "index.html":
+                    # Never embed the process token in a page that any local HTTP
+                    # client can request. The browser obtains it via /api/session.
                     html = requested.read_text(encoding="utf-8-sig")
-                    html = html.replace('window.__STREAMSNIP_TOKEN__ = "";',
-                                        "window.__STREAMSNIP_TOKEN__ = " + json.dumps(TOKEN) + ";")
                     return self._send(200, html, "text/html; charset=utf-8")
                 content_type = mimetypes.guess_type(requested.name)[0] or "application/octet-stream"
                 if content_type.startswith("text/") or content_type in ("application/javascript", "application/json"):
@@ -6637,6 +6809,8 @@ def main():
     if server_thread.is_alive():
         server.force_exit = True
         server_thread.join(timeout=2)
+    # Keep the single-instance lock until the HTTP server has fully stopped.
+    shutdown_runtime_resources(wait=True)
 
 if __name__ == "__main__":
     main()

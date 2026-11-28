@@ -200,7 +200,10 @@ def create_app(
                 return JSONResponse(status_code=403, content={"error": "Same-origin app session required."})
             origin = request.headers.get("origin", "").strip()
             if origin:
-                parsed_origin = urlsplit(origin)
+                try:
+                    parsed_origin = urlsplit(origin)
+                except ValueError:
+                    return JSONResponse(status_code=403, content={"error": "Same-origin app session required."})
                 if (
                     parsed_origin.scheme.lower() != request.url.scheme.lower()
                     or parsed_origin.netloc.lower() != host.lower()

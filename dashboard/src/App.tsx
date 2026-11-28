@@ -393,7 +393,13 @@ export default function App() {
       const result = await apiPost<T>(path, body);
       await refreshWorkspace();
       return result;
-    } catch {
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The request could not be completed.";
+      setToast({
+        tone: "error",
+        title: "Could not complete " + key.replace(/-/g, " "),
+        message,
+      });
       return null;
     } finally { setBusy(""); }
   }, [refreshWorkspace]);

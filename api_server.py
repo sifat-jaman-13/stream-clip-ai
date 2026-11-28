@@ -66,7 +66,7 @@ def patch_windows_proactor_connection_reset() -> bool:
             self._sock = None
             server = self._server
             if server is not None:
-                server._detach(self)
+                server._detach()
                 self._server = None
             self._called_connection_lost = True
 

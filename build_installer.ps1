@@ -21,6 +21,8 @@ Push-Location $dashboard
 try {
     & npm.cmd ci
     if ($LASTEXITCODE -ne 0) { throw "Could not install dashboard build dependencies." }
+    & npm.cmd run test
+    if ($LASTEXITCODE -ne 0) { throw "Dashboard unit tests failed." }
     & npm.cmd run lint
     if ($LASTEXITCODE -ne 0) { throw "Dashboard lint failed." }
     & npm.cmd run build

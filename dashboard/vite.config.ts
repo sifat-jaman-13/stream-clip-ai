@@ -8,5 +8,5 @@ export default defineConfig({
     "/api": { target: "http://127.0.0.1:8204", changeOrigin: false },
     "/clips": { target: "http://127.0.0.1:8204", changeOrigin: false },
   }},
-  build: { outDir: "dist", emptyOutDir: true, sourcemap: true },
+  build: { outDir: "dist", emptyOutDir: true, sourcemap: false },
 });

@@ -1,3 +1,12 @@
+## [Unreleased]
+
+### Fixed
+- Preserve emoji-first creator initials without splitting UTF-16 surrogate pairs in the dashboard.
+- Fix Windows Proactor transport cleanup to call the actual asyncio server detach API without an extra transport argument.
+- Use singular and plural labels for session, creator, publishing, VOD, vocabulary, and activity counts.
+- Add frontend regression tests for Unicode creator initials and count wording, and run them in the dashboard and installer CI checks.
+- Exclude unused cross-platform pywebview backends and development test modules from the Windows installer; stop shipping production JavaScript source maps.
+
 ## [4.1.0] - 2026-11-28
 
 ### Added

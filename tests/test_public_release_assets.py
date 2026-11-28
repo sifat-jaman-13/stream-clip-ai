@@ -97,6 +97,24 @@ class PublicReleaseAssetTests(unittest.TestCase):
         self.assertIn("!models/face_detection_yunet_2023mar.onnx", gitignore)
         self.assertIn("custom_words.txt", gitignore)
 
+    def test_windows_desktop_bundle_excludes_unused_platforms_and_source_maps(self):
+        spec = (ROOT / "StreamSnipShell.spec").read_text(encoding="utf-8")
+        vite = (ROOT / "dashboard" / "vite.config.ts").read_text(encoding="utf-8")
+        self.assertIn("webview.platforms.edgechromium", spec)
+        self.assertIn("webview.platforms.winforms", spec)
+        self.assertIn("webview.platforms.android", spec)
+        self.assertIn("webview.platforms.cocoa", spec)
+        self.assertIn("webview.platforms.gtk", spec)
+        self.assertIn("webview.platforms.qt", spec)
+        self.assertIn('"pytest"', spec)
+        self.assertIn('"_pytest"', spec)
+        self.assertIn("endswith(\"pywebview-android.jar\")", spec)
+        self.assertIn('"webview.platforms.android"', spec)
+        self.assertIn('"webview.platforms.cocoa"', spec)
+        self.assertIn('"webview.platforms.gtk"', spec)
+        self.assertIn('"webview.platforms.qt"', spec)
+        self.assertIn("sourcemap: false", vite)
+
     def test_studio_dark_is_default_and_saved_theme_is_not_overwritten(self):
         html = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
         site_js = (ROOT / "docs" / "assets" / "site.js").read_text(encoding="utf-8")

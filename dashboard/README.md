@@ -74,6 +74,7 @@ In development, the frontend obtains the running process's session token from /a
 Run from the dashboard folder:
 
 ~~~powershell
+npm test
 npm run lint
 npm run build
 ~~~

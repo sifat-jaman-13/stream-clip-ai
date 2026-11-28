@@ -30,7 +30,7 @@ The installed desktop app uses FastAPI + React/TypeScript + pywebview. FastAPI i
 Screenshots below show the React Creator Studio interface.
 
 <p align="center">
-  <img src="docs/assets/product/dashboard.png" width="100%" alt="StreamSnip AI Dashboard in Studio Dark with the session rundown, local engine status, recent clips and creator monitors">
+  <img src="docs/assets/product/dashboard.png" width="100%" alt="StreamSnip AI 4.1.0 Studio overview in Studio Dark with session metrics, capture status, creator activity, and recent clips">
 </p>
 
 <details>
@@ -40,11 +40,11 @@ Screenshots below show the React Creator Studio interface.
     <tr>
       <td width="50%">
         <p align="center"><strong>Live Studio</strong></p>
-        <img src="docs/assets/product/live-studio.png" width="100%" alt="StreamSnip AI Live Studio in Studio Dark with source selection and pre-capture configuration">
+        <img src="docs/assets/product/live-studio.png" width="100%" alt="StreamSnip AI 4.1.0 Live Studio with saved creator selection, session setup tabs, capture defaults, and session status">
       </td>
       <td width="50%">
         <p align="center"><strong>Creator monitoring</strong></p>
-        <img src="docs/assets/product/creator-monitoring.png" width="100%" alt="StreamSnip AI Creators page in Studio Dark showing independent live and recorded VOD monitors">
+        <img src="docs/assets/product/creator-monitoring.png" width="100%" alt="StreamSnip AI 4.1.0 Creators workspace showing creator monitoring status, VOD inbox, clip counts, and actions">
       </td>
     </tr>
     <tr>
@@ -54,7 +54,7 @@ Screenshots below show the React Creator Studio interface.
       </td>
       <td width="50%">
         <p align="center"><strong>Publisher</strong></p>
-        <img src="docs/assets/product/publishing.png" width="100%" alt="StreamSnip AI Publisher in Studio Dark with five Zernio connection slots">
+        <img src="docs/assets/product/publishing.png" width="100%" alt="StreamSnip AI 4.1.0 Publisher with Zernio connections, selected clip panel, and publishing controls">
       </td>
     </tr>
   </table>
@@ -195,6 +195,7 @@ python -m pip install -e ".[dev,live]"
 
 cd dashboard
 npm ci
+npm test
 npm run lint
 npm run build
 cd ..

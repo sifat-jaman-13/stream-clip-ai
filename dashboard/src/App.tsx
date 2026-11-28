@@ -12,6 +12,7 @@ import { apiPost, installWindowLeaseLifecycle } from "./api";
 import { useWorkspace, type AppSettings, type Workspace } from "./workspace";
 import MultiZernioConnections from "./features/publishing/MultiZernioConnections";
 import type { Clip, Creator, LogEntry } from "./types";
+import { creatorInitial, quantity } from "./uiText";
 import "./App.css";
 
 type PageId = "overview" | "live" | "creators" | "clips" | "published" | "publishing" | "words" | "activity" | "settings" | "help" | "about";
@@ -589,8 +590,8 @@ function OverviewPage({ workspace, navigate, openClip }: { workspace: Workspace;
     <div className="summary-strip">
       <Stat label="Ready to review" value={count(state.clip_total)} detail="Unpublished clips" />
       <Stat label="Scheduled" value={count(state.scheduled_total)} detail="Scheduled and completed Zernio posts" />
-      <Stat label="Active creators" value={count(active.length)} detail={count(creators.length) + " configured"} />
-      <Stat label="Current session" value={duration(state.session.elapsed)} detail={count(state.session.clips) + " clips · " + count(state.session.chunks) + " chunks"} />
+      <Stat label="Active creators" value={count(active.length)} detail={quantity(creators.length, "creator") + " configured"} />
+      <Stat label="Current session" value={duration(state.session.elapsed)} detail={quantity(state.session.clips, "clip") + " · " + quantity(state.session.chunks, "chunk")} />
     </div>
     <div className="overview-grid">
       <div className="overview-main">
@@ -613,7 +614,7 @@ function OverviewPage({ workspace, navigate, openClip }: { workspace: Workspace;
             const captureActive = isCreatorCaptureActive(creator, workspace);
             const activeNow = creator.running || captureActive;
             return <div className="monitor-compact-row" key={creator.id}>
-              <span className="creator-initial">{creator.name.trim().slice(0, 1).toUpperCase() || "C"}</span>
+              <span className="creator-initial">{creatorInitial(creator.name)}</span>
               <span className="creator-compact-copy"><strong>{creator.name}</strong><small>{captureActive ? "Recording in Live Studio" : creator.status || creator.phase || "Saved source"}</small></span>
               <StatusPill tone={activeNow ? "live" : "neutral"}>{captureActive ? "Recording" : creator.running ? "Monitoring" : "Idle"}</StatusPill>
             </div>;
@@ -780,7 +781,7 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
         <div className="live-creator-picker-heading"><div><strong>Choose a creator</strong><small>Saved creators keep their live recordings and clips in their own folders.</small></div><Button size="small" onClick={() => navigate("creators")}><Users size={14} />Manage creators</Button></div>
         {workspace.creators.length ? <div className="live-creator-list" role="listbox" aria-label="Saved creators">
           {workspace.creators.map((creator) => <button type="button" role="option" aria-selected={selectedCreator?.id === creator.id} key={creator.id} className={"live-creator-option" + (selectedCreator?.id === creator.id ? " selected" : "")} onClick={() => { setSelectedCreatorId(creator.id); setTarget(creator.target); setOutputPreview(""); setFacecamResult(null); }}>
-            <span className="creator-initial">{creator.name.trim().slice(0, 1).toUpperCase() || "C"}</span><span className="live-creator-option-copy"><strong>{creator.name}</strong><small>{isCreatorCaptureActive(creator, workspace) ? "Recording in Live Studio" : creator.status || creator.phase || creator.target}</small></span><StatusPill tone={isCreatorCaptureActive(creator, workspace) || creator.running ? "live" : "neutral"}>{isCreatorCaptureActive(creator, workspace) ? "Recording" : creator.running ? "Monitoring" : "Saved"}</StatusPill><span className="creator-select-mark"><Check size={15}/></span>
+            <span className="creator-initial">{creatorInitial(creator.name)}</span><span className="live-creator-option-copy"><strong>{creator.name}</strong><small>{isCreatorCaptureActive(creator, workspace) ? "Recording in Live Studio" : creator.status || creator.phase || creator.target}</small></span><StatusPill tone={isCreatorCaptureActive(creator, workspace) || creator.running ? "live" : "neutral"}>{isCreatorCaptureActive(creator, workspace) ? "Recording" : creator.running ? "Monitoring" : "Saved"}</StatusPill><span className="creator-select-mark"><Check size={15}/></span>
           </button>)}
         </div> : <EmptyState icon={Users} title="No saved creators yet" description="Add a Twitch or YouTube creator first. Your saved channels will appear here." action={<Button onClick={() => navigate("creators")}>Add a creator</Button>} />}
         {selectedCreator ? <div className="studio-source-meta"><div className="studio-channel-detection"><span>Selected creator</span><strong>{selectedCreator.name}</strong><small>{selectedCreator.target}</small></div><StatusPill tone={isCreatorCaptureActive(selectedCreator, workspace) || selectedCreator.running ? "live" : "success"}>{isCreatorCaptureActive(selectedCreator, workspace) ? "Capture active" : selectedCreator.running ? "Monitoring" : "Ready"}</StatusPill></div> : null}
@@ -952,7 +953,7 @@ function CreatorsPage({ workspace, busy, post, navigate, onCaptureCreator }: { w
       <Field label="Twitch or YouTube URL"><input value={target} onChange={(event) => { const value = event.target.value; setTarget(value); if (!nameEdited) setName(inferCreatorTag(value).replace(/^@/, "")); }} required placeholder="https://www.twitch.tv/channel" /></Field>
       <div className="form-actions"><Button kind="primary" type="submit" disabled={!name.trim() || !target.trim() || !!busy}><Plus size={15} />Save creator</Button><Button onClick={() => { setFormOpen(false); setName(""); setNameEdited(false); setTarget(""); }}>Cancel</Button></div>
     </form></Panel> : null}
-    <div className="creator-toolbar"><span>{count(creators.length)} configured creator{creators.length === 1 ? "" : "s"}</span><span>{count(activeSources)} active live source{activeSources === 1 ? "" : "s"}</span></div>
+    <div className="creator-toolbar"><span>{quantity(creators.length, "configured creator")}</span><span>{quantity(activeSources, "active live source")}</span></div>
     {creators.length ? <div className="creator-table">
       <div className="creator-table-head"><span>Creator</span><span>Live activity</span><span>VOD inbox</span><span>Library</span><span>Actions</span></div>
       {creators.map((creator) => {
@@ -962,10 +963,10 @@ function CreatorsPage({ workspace, busy, post, navigate, onCaptureCreator }: { w
           ? (creator.running ? "Live Studio capture and background monitor are active." : "Recording in Live Studio · Background monitor stopped.")
           : creator.status || "Saved source";
         return <div className="creator-table-row" key={creator.id}>
-          <div className="creator-identity"><span className={"creator-avatar" + (activeNow ? " active" : "")}>{creator.name.trim().slice(0, 1).toUpperCase() || "C"}</span><span><strong>{creator.name}</strong><small title={creator.target}>{creator.target}</small></span></div>
+          <div className="creator-identity"><span className={"creator-avatar" + (activeNow ? " active" : "")}>{creatorInitial(creator.name)}</span><span><strong>{creator.name}</strong><small title={creator.target}>{creator.target}</small></span></div>
           <div className="creator-status-cell"><StatusPill tone={activeNow ? "live" : creator.phase === "stopping" ? "warning" : "neutral"}>{captureActive ? "Capture active" : creator.running ? "Monitoring" : phaseLabel(creator.phase || "idle")}</StatusPill><small>{liveDetail}</small></div>
-          <div className="creator-status-cell"><StatusPill tone={creator.watching_vods ? "success" : "neutral"}>{creator.watching_vods ? "Watching" : "Paused"}</StatusPill><small>{creator.vod_status || count(creator.vod_pending) + " files waiting"}</small></div>
-          <div className="creator-counts"><span>{count(creator.live_clips)} live</span><span>{count(creator.vod_clips)} VOD</span></div>
+          <div className="creator-status-cell"><StatusPill tone={creator.watching_vods ? "success" : "neutral"}>{creator.watching_vods ? "Watching" : "Paused"}</StatusPill><small>{creator.vod_status || quantity(creator.vod_pending, "file") + " waiting"}</small></div>
+          <div className="creator-counts"><span>{quantity(creator.live_clips, "live clip")}</span><span>{quantity(creator.vod_clips, "VOD clip")}</span></div>
           <div className="creator-actions">
             {creator.running ? <Button size="small" kind="primary" onClick={() => void post("stop-" + creator.id, "/api/creators/stop", { id: creator.id })} disabled={!!busy || creator.phase === "stopping"}><Square size={13} />{creator.phase === "stopping" ? "Finishing…" : "Stop monitor"}</Button> : <Button size="small" kind="primary" onClick={() => void post("start-" + creator.id, "/api/creators/start", { id: creator.id })} disabled={!!busy}><Play size={13} />Start monitor</Button>}
             {!captureActive ? <Button size="small" onClick={() => { onCaptureCreator(creator.id); navigate("live"); }}><Radio size={13} />Capture this creator</Button> : <><Button size="small" onClick={() => navigate("live")}><Radio size={13} />View capture</Button><Button size="small" kind="warning" onClick={() => void post("stop-capture-" + creator.id, "/api/creators/stop-capture", { id: creator.id, force: false })} disabled={!!busy || !!creator.capture_stopping}><Square size={13} />{creator.capture_stopping ? "Finishing…" : "Stop capture"}</Button></>}
@@ -1258,12 +1259,12 @@ function ClipLibraryPage({ workspace, published, navigate, query, setQuery, sele
       </div>
     </div> : null}
     {confirmAutoSchedule && !published ? <div className="inline-confirm" role="alert">
-      <span>Schedule all {count(workspace.state.clip_total)} ready clips through the enabled Zernio accounts? The default spacing is 5 minutes when no interval is configured. Clips move here only after Zernio confirms acceptance.</span>
+      <span>Schedule all {quantity(workspace.state.clip_total, "ready clip")} through the enabled Zernio accounts? The default spacing is 5 minutes when no interval is configured. Clips move here only after Zernio confirms acceptance.</span>
       <Button kind="primary" size="small" onClick={() => void autoSchedule()} disabled={postingBlocked}>Schedule all</Button>
       <Button size="small" onClick={() => setConfirmAutoSchedule(false)}>Cancel</Button>
     </div> : null}
     {confirm ? <div className="inline-confirm" role="alert">
-      <span>{confirm === "all" ? "Permanently delete all " + count(total) + " clips in this tab?" : "Permanently delete the selected clip(s) and their caption files?"}</span>
+      <span>{confirm === "all" ? "Permanently delete all " + quantity(total, published ? "post" : "clip") + " in this tab?" : "Permanently delete the selected clip(s) and their caption files?"}</span>
       <Button kind="danger" size="small" onClick={() => void deleteNow()}>Confirm delete</Button>
       <Button size="small" onClick={() => setConfirm(null)}>Cancel</Button>
     </div> : null}
@@ -1313,8 +1314,8 @@ function PublishingPage({ workspace, clip, bulkNames, busy, post, openLibrary }:
         </Panel>
       </div>
       <aside className="publishing-aside">
-        <Panel title="Selected clip" description={bulkNames.length ? count(bulkNames.length) + " clips selected for publishing." : "Choose a clip from the library to prepare a post."}>
-          {clip ? <div className="publish-clip-card"><video src={clipUrl(clip.name)} muted playsInline preload="metadata" /><strong>{clip.title || clip.name}</strong><small>{clip.creator_name || clip.source || "Generated clip"} · {sizeLabel(clip.size_mb)}</small></div> : bulkNames.length ? <div className="bulk-selected"><Clapperboard size={20} /><strong>{count(bulkNames.length)} clips</strong><small>Publishing uses the saved caption metadata for each clip.</small></div> : <EmptyState icon={Video} title="No clip selected" description="Select one or more clips in the library to prepare a publishing job." action={<Button onClick={openLibrary}>Open clip library</Button>} />}
+        <Panel title="Selected clip" description={bulkNames.length ? quantity(bulkNames.length, "clip") + " selected for publishing." : "Choose a clip from the library to prepare a post."}>
+          {clip ? <div className="publish-clip-card"><video src={clipUrl(clip.name)} muted playsInline preload="metadata" /><strong>{clip.title || clip.name}</strong><small>{clip.creator_name || clip.source || "Generated clip"} · {sizeLabel(clip.size_mb)}</small></div> : bulkNames.length ? <div className="bulk-selected"><Clapperboard size={20} /><strong>{quantity(bulkNames.length, "clip")}</strong><small>Publishing uses the saved caption metadata for each clip.</small></div> : <EmptyState icon={Video} title="No clip selected" description="Select one or more clips in the library to prepare a publishing job." action={<Button onClick={openLibrary}>Open clip library</Button>} />}
           {clip || bulkNames.length ? <div className="publishing-job-actions">
             {clip ? <><Field label="Post title"><input maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} /></Field><Field label="Post description"><textarea rows={5} maxLength={2200} value={description} onChange={(event) => setDescription(event.target.value)} /></Field></> : null}
             <Button kind="primary" onClick={() => void publish()} disabled={!selectedCount || !!busy}><Send size={15} />Queue with Zernio</Button>
@@ -1349,13 +1350,13 @@ function HypeWordsPage({ workspace }: { workspace: Workspace }) {
     <div className="settings-layout">
       <div className="settings-main-column"><Panel title="Custom words and phrases" description="One phrase per line. Add an optional score after a vertical bar, for example: no way bro | 3">
         <Field label="Custom phrase list"><textarea className="words-editor" rows={18} value={text} onChange={(event) => setText(event.target.value)} /></Field>
-        <div className="save-status"><span>{count(validEntries.length)} valid entries · {count(invalidCount)} invalid</span><span>{saving ? "Saving…" : "Scores: 0.1–10"}</span></div>
-        {invalidCount ? <div className="form-error" role="alert">{invalidCount} invalid line(s). Use phrase or phrase | score, with a score from 0.1 to 10.</div> : null}
+        <div className="save-status"><span>{quantity(validEntries.length, "valid entry", "valid entries")} · {quantity(invalidCount, "invalid line")}</span><span>{saving ? "Saving…" : "Scores: 0.1–10"}</span></div>
+        {invalidCount ? <div className="form-error" role="alert">{quantity(invalidCount, "invalid line")}. Use phrase or phrase | score, with a score from 0.1 to 10.</div> : null}
         <div className="hype-preview"><strong>Preview</strong>{validEntries.slice(0, 5).map((entry) => <span key={entry.raw}>{entry.phrase}<small>{entry.score}×</small></span>)}{!validEntries.length ? <small>No valid phrases yet.</small> : null}</div>
         <Button kind="primary" onClick={() => void save()} disabled={saving || invalidCount > 0}><Check size={15} />Save phrase list</Button>
       </Panel></div>
       <aside className="settings-side-column"><Panel title="Built-in scoring vocabulary" description="These built-in terms affect highlight ranking only; they are not caption text.">
-        <div className="vocabulary-counts"><div><strong>{count(workspace.words.words.length)}</strong><span>Words</span></div><div><strong>{count(workspace.words.phrases.length)}</strong><span>Phrases</span></div></div>
+        <div className="vocabulary-counts"><div><strong>{count(workspace.words.words.length)}</strong><span>{workspace.words.words.length === 1 ? "Word" : "Words"}</span></div><div><strong>{count(workspace.words.phrases.length)}</strong><span>{workspace.words.phrases.length === 1 ? "Phrase" : "Phrases"}</span></div></div>
         <div className="chip-cloud">{workspace.words.words.slice(0, 24).map((word) => <span key={word}>{word}</span>)}</div>
       </Panel><div className="storage-note"><Info size={16} /><span><strong>Scoring only</strong><small>Matching phrases add weight during highlight detection. They do not become caption text, titles, or descriptions.</small></span></div></aside>
     </div>
@@ -1382,7 +1383,7 @@ function ActivityPage({ workspace, busy, post }: { workspace: Workspace; busy: s
   const visibleLogs = filtered.slice().reverse().slice((pageNumber - 1) * pageSize, pageNumber * pageSize);
   return <div className="page-stack">
     <PageHeading title="Activity" description="Messages from capture, transcription, rendering, creator monitors, and publishing." actions={<a className="button button-secondary" href="/api/log/download"><Download size={15} />Download log</a>} />
-    <Panel title="Engine events" description={count(filtered.length) + " messages shown."} action={<div className="activity-toolbar">
+    <Panel title="Engine events" description={quantity(filtered.length, "message") + " shown."} action={<div className="activity-toolbar">
       <div className="activity-filter-tabs" role="tablist" aria-label="Activity filter">
         <button type="button" role="tab" aria-selected={view === "all"} className={view === "all" ? "selected" : ""} onClick={() => { setView("all"); setPageNumber(1); }}>All events</button>
         <button type="button" role="tab" aria-selected={view === "problems"} className={view === "problems" ? "selected" : ""} onClick={() => { setView("problems"); setPageNumber(1); }}>Problems only{problemCount ? <b>{count(problemCount)}</b> : null}</button>
@@ -1390,7 +1391,7 @@ function ActivityPage({ workspace, busy, post }: { workspace: Workspace; busy: s
       <label className="library-search"><Search size={15} /><input value={filter} onChange={(event) => { setFilter(event.target.value); setPageNumber(1); }} placeholder="Filter events" />{filter ? <button type="button" className="search-clear-btn" aria-label="Clear event filter" onClick={() => setFilter("")}><X size={13} /></button> : null}</label>
     </div>}>
       {filtered.length ? <><div className="activity-list">{visibleLogs.map((log) => <ActivityRow key={log.id} log={log} post={post} busy={busy} />)}</div>
-        <div className="pagination-row"><span>Page {pageNumber} of {pageCount} · {count(filtered.length)} messages</span><div><Button size="small" disabled={pageNumber <= 1} onClick={() => setPageNumber((current) => Math.max(1, current - 1))}><ChevronLeft size={15} />Previous</Button><Button size="small" disabled={pageNumber >= pageCount} onClick={() => setPageNumber((current) => Math.min(pageCount, current + 1))}>Next<ChevronRight size={15} /></Button></div></div></> : <EmptyState icon={Activity} title={view === "problems" ? "No problems recorded" : "No activity found"} description={view === "problems" ? "Errors and warnings from capture, AI, or publishing will appear here." : "Engine messages appear here when capture, processing, or publishing work begins."} action={filter ? <Button onClick={() => setFilter("")}>Clear filter</Button> : undefined} />}
+        <div className="pagination-row"><span>Page {pageNumber} of {pageCount} · {quantity(filtered.length, "message")}</span><div><Button size="small" disabled={pageNumber <= 1} onClick={() => setPageNumber((current) => Math.max(1, current - 1))}><ChevronLeft size={15} />Previous</Button><Button size="small" disabled={pageNumber >= pageCount} onClick={() => setPageNumber((current) => Math.min(pageCount, current + 1))}>Next<ChevronRight size={15} /></Button></div></div></> : <EmptyState icon={Activity} title={view === "problems" ? "No problems recorded" : "No activity found"} description={view === "problems" ? "Errors and warnings from capture, AI, or publishing will appear here." : "Engine messages appear here when capture, processing, or publishing work begins."} action={filter ? <Button onClick={() => setFilter("")}>Clear filter</Button> : undefined} />}
     </Panel>
   </div>;
 }

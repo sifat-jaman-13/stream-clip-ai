@@ -28,6 +28,7 @@ python -m pip install "pytest>=8"
 
 Set-Location .\dashboard
 npm ci
+npm test
 npm run lint
 npm run build
 Set-Location ..

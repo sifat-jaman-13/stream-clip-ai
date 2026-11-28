@@ -326,7 +326,7 @@ class APIServerTests(unittest.TestCase):
         class FakeServer:
             detached = False
 
-            def _detach(self, _transport):
+            def _detach(self):
                 self.detached = True
 
         class FakeTransport(transport_base):

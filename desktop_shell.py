@@ -149,7 +149,14 @@ class DesktopShell:
         if not self.base_url:
             return
         try:
-            with urllib.request.urlopen(self.base_url + "api/session", timeout=3) as response:  # nosec B310
+            # The API intentionally permits token bootstrap only to a same-origin
+            # document.  This shutdown request originates in the native shell,
+            # so identify it as that local app context too.
+            session_request = urllib.request.Request(
+                self.base_url + "api/session",
+                headers={"Sec-Fetch-Site": "same-origin"},
+            )
+            with urllib.request.urlopen(session_request, timeout=3) as response:  # nosec B310
                 token = json.loads(response.read().decode("utf-8")).get("token", "")
             if not token:
                 return

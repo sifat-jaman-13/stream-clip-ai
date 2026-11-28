@@ -1,7 +1,8 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import autoclip
+import desktop_shell
 
 
 class NativeHostLaunchTests(unittest.TestCase):
@@ -19,6 +20,24 @@ class NativeHostLaunchTests(unittest.TestCase):
         with patch.dict(autoclip.os.environ, {}, clear=False):
             autoclip.os.environ.pop("STREAMSNIP_NATIVE_HOST", None)
             self.assertFalse(autoclip.should_open_browser_window("0.0.0.0"))
+
+    def test_native_shell_shutdown_bootstraps_a_same_origin_session(self):
+        shell = desktop_shell.DesktopShell()
+        shell.base_url = "http://127.0.0.1:8765/"
+
+        session_response = MagicMock()
+        session_response.read.return_value = b'{"token":"process-token"}'
+        session_response.__enter__.return_value = session_response
+        quit_response = MagicMock()
+        quit_response.__enter__.return_value = quit_response
+
+        with patch.object(desktop_shell.urllib.request, "urlopen", side_effect=[session_response, quit_response]) as urlopen:
+            shell._request_backend_quit()
+
+        session_request = urlopen.call_args_list[0].args[0]
+        self.assertEqual(session_request.get_header("Sec-fetch-site"), "same-origin")
+        quit_request = urlopen.call_args_list[1].args[0]
+        self.assertEqual(quit_request.get_header("X-token"), "process-token")
 
 
 if __name__ == "__main__":

@@ -64,6 +64,17 @@ function Refresh-ProcessPath {
     $env:Path = $parts -join ";"
 }
 
+function Get-Sha256([string]$Path) {
+    $stream = [IO.File]::OpenRead($Path)
+    $algorithm = [Security.Cryptography.SHA256]::Create()
+    try {
+        return ([BitConverter]::ToString($algorithm.ComputeHash($stream))).Replace("-", "").ToLowerInvariant()
+    } finally {
+        $algorithm.Dispose()
+        $stream.Dispose()
+    }
+}
+
 function Test-SupportedPython([string]$File, [string[]]$Prefix = @()) {
     if (-not $File) { return $null }
     $previousErrorActionPreference = $ErrorActionPreference
@@ -229,7 +240,7 @@ function Install-PythonStable([string]$RequirementsPath) {
     Write-Host "Installing the stable Python 3.14.10 runtime privately for StreamSnip AI..." -ForegroundColor Cyan
     try {
         Invoke-WebRequest -Uri $downloadUrl -OutFile $installerPath -UseBasicParsing
-        $actualSha256 = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $actualSha256 = Get-Sha256 $installerPath
         if ($actualSha256 -ne $expectedSha256) {
             throw "The downloaded Python installer failed its SHA-256 verification."
         }
@@ -539,7 +550,15 @@ try {
         throw ("The StreamSnip AI package is incomplete. Missing: " + ($missingSourceFiles -join ", ") + ". Reinstall the application.")
     }
 
-    $python = Find-SupportedPython $requirements
+    # An existing app runtime is already isolated from the user's Python
+    # installations. Reuse it when it is valid so an update is not blocked by
+    # a broken global Python launcher or by a temporary-environment probe.
+    $python = Test-SupportedPython $runtimePython
+    if ($python) {
+        Write-Host "Reusing the existing StreamSnip AI runtime: $($python.Version)" -ForegroundColor Green
+    } else {
+        $python = Find-SupportedPython $requirements
+    }
     if (-not $python -and -not $CheckOnly) { $python = Install-PythonStable $requirements }
     if (-not $python) { throw "A stable 64-bit Python 3.10 or newer is required." }
     Write-Host "Python $($python.Version): $($python.Executable)" -ForegroundColor Green
@@ -609,7 +628,7 @@ try {
             }
         }
 
-        $requirementsHash = (Get-FileHash $requirements -Algorithm SHA256).Hash.ToLowerInvariant()
+        $requirementsHash = Get-Sha256 $requirements
         $expectedMarker = "$RuntimeSchema|$requirementsHash"
         $savedMarker = if (Test-Path $runtimeMarker) { (Get-Content $runtimeMarker -Raw).Trim() } else { "" }
         $dependencyProbe = & $runtimePython -c "import importlib.util,sys; sys.exit(0 if all(importlib.util.find_spec(x) for x in ('numpy','faster_whisper','streamlink','cv2','fastapi','uvicorn','annotated_doc','anyio','attrs','annotated_types')) else 1)" 2>$null

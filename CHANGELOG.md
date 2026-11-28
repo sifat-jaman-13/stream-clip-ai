@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+## [4.1.3] - 2026-11-29
+
+### Fixed
+- Let the native shell identify its local shutdown token request as same-origin, so closing the app completes the normal backend shutdown path instead of waiting for a forced termination fallback.
+- Add a native-shell regression test for authenticated graceful shutdown.
+- Reuse a valid installed runtime during an update, so a broken global Python probe cannot block an otherwise healthy app installation.
+- Use .NET SHA-256 hashing in setup instead of assuming the PowerShell `Get-FileHash` command is available.
+
 ### Fixed
 - Preserve emoji-first creator initials without splitting UTF-16 surrogate pairs in the dashboard.
 - Fix Windows Proactor transport cleanup to call the actual asyncio server detach API without an extra transport argument.

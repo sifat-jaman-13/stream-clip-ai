@@ -167,10 +167,10 @@ class PublicReleaseAssetTests(unittest.TestCase):
             import tomli as tomllib
         project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         installer = (ROOT / "installer" / "StreamSnipAI.iss").read_text(encoding="utf-8")
+        version = project["project"]["version"]
         self.assertIn("secret_store", project["tool"]["setuptools"]["py-modules"])
         self.assertIn('Source: "..\\secret_store.py"', installer)
-        self.assertIn('APP_VERSION = "4.1.0"', (ROOT / "autoclip.py").read_text(encoding="utf-8"))
-        self.assertIn('version = "4.1.0"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        self.assertIn(f'APP_VERSION = "{version}"', (ROOT / "autoclip.py").read_text(encoding="utf-8"))
         self.assertIn("#error MyAppVersion must be supplied", installer)
 
     def test_installer_build_clears_inherited_npm_lifecycle_context(self):

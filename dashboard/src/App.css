@@ -1553,3 +1553,19 @@ html[data-theme="studio-light"] .app-footer {
   color: var(--muted);
   font-size: 11px;
 }
+
+
+/* Contrast floors for semantic borders and hover labels across all themes. */
+:root { --line-strong:#696969; --accent-hover:#E7395B; }
+html[data-theme="studio-dark"] { --line-strong:#696969; --accent-hover:#E7395B; }
+html[data-theme="studio-light"] { --line-strong:#87919B; }
+html[data-theme="github"] { --line-strong:#656B72; }
+html[data-theme="odysseus-paper"] { --line-strong:#839088; }
+html[data-theme="odysseus-dark"] { --line-strong:#557582; }
+html[data-theme="nord"] { --line-strong:#8892A2; }
+html[data-theme="ocean"] { --line-strong:#5B7685; }
+html[data-theme="forest"] { --line-strong:#5E7868; }
+html[data-theme="solarized"] { --line-strong:#988D73; }
+html[data-theme="rose-graphite"] { --line-strong:#846E78; }
+html[data-theme="ember"] { --line-strong:#7E6F5D; }
+html[data-theme="slate"] { --line-strong:#717D86; }

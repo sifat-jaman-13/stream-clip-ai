@@ -46,7 +46,7 @@ jobs:
           "opencv-contrib-python-headless>=4.10,<5"
 
       - name: Compile Python modules
-        run: python -m py_compile autoclip.py api_server.py ai_highlights.py post_metadata.py zernio_poster.py zernio_connections.py facecam_detect.py
+        run: python -m py_compile autoclip.py api_server.py ai_highlights.py post_metadata.py zernio_poster.py zernio_connections.py facecam_detect.py secret_store.py desktop_shell.py
 
       - name: Run regression suite
         run: python -m pytest -q

@@ -918,7 +918,8 @@ class RegressionTests(unittest.TestCase):
             result = ai_highlights.select_moments("custom", words, 400, config)
         self.assertEqual(result, [])
         self.assertEqual(backend.call_count, 3)
-        self.assertEqual(config["_ai_window"], (360, 400))
+        self.assertNotIn("_ai_window", config)
+        self.assertEqual(backend.call_args_list[-1].args[1]["_ai_window"], (360, 400))
 
     def test_openai_highlight_provider_uses_the_selected_chatgpt_model(self):
         config = {

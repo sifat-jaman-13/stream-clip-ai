@@ -116,7 +116,9 @@ $configFiles = @(
     @{ Relative = "Library\ai_settings.json"; Target = "Library\ai_settings.json" },
     @{ Relative = "Library\zernio.json"; Target = "Library\zernio.json" },
     @{ Relative = "Library\publishing.json"; Target = "Library\publishing.json" },
-    @{ Relative = "Library\custom_words.txt"; Target = "Library\custom_words.txt" }
+    @{ Relative = "Library\custom_words.txt"; Target = "Library\custom_words.txt" },
+    @{ Relative = "Library\streamsnip.db"; Target = "Library\streamsnip.db" },
+    @{ Relative = "Library\streamsnip.db-wal"; Target = "Library\streamsnip.db-wal" }
 )
 
 $backupRoot = ""
@@ -128,7 +130,8 @@ if ($KeepConfig -and $localRoot) {
     $backupRoot = Join-Path $env:TEMP "StreamSnipAI-config-$backupKey"
     New-Item -ItemType Directory -Force -Path $backupRoot | Out-Null
 
-    # desktop-shell.json, streamsnip.db recordings, clips and dependency ownership are deliberately not preserved.
+    # Preserve the canonical SQLite workspace and WAL along with legacy preferences.
+    # Recordings, clips, transient SQLite SHM files, and dependency ownership are not configuration.
 # A pre-existing backup is authoritative after an interrupted uninstall. Never overwrite it.
     foreach ($entry in $configFiles) {
         $sourcePath = Join-Path $localRoot $entry.Relative

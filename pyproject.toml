@@ -54,6 +54,8 @@ desktop = [
 ]
 gpu = [
   "nvidia-cublas-cu12; platform_system == 'Windows'",
+  "nvidia-cuda-runtime-cu12; platform_system == 'Windows'",
+  "nvidia-cudnn-cu12>=9,<10; platform_system == 'Windows'",
 ]
 live = [
   "streamlink",
@@ -61,6 +63,8 @@ live = [
 all = [
   "streamlink",
   "nvidia-cublas-cu12; platform_system == 'Windows'",
+  "nvidia-cuda-runtime-cu12; platform_system == 'Windows'",
+  "nvidia-cudnn-cu12>=9,<10; platform_system == 'Windows'",
 ]
 
 [project.scripts]

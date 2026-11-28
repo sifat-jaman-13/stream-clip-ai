@@ -483,6 +483,12 @@ def _official_github_release_asset_url(value):
     return text
 
 
+def _version_key(value):
+    """Compare numeric release components while treating omitted trailing zeroes equally."""
+    components = tuple(int(part) for part in re.findall(r"\d+", str(value)))
+    return components + (0,) * max(0, 4 - len(components)) if components else ()
+
+
 def check_app_update():
     """Check the installed native app against the latest GitHub Release."""
     request = urllib.request.Request(
@@ -494,8 +500,7 @@ def check_app_update():
     installed = _installed_app_info()
     current = str(installed.get("version") or APP_VERSION)
     latest = str(release.get("tag_name", "")).lstrip("v") or APP_VERSION
-    version_key = lambda value: tuple(int(part) for part in re.findall(r"\d+", str(value)))
-    update_available = bool(version_key(latest) and version_key(latest) > version_key(current))
+    update_available = bool(_version_key(latest) and _version_key(latest) > _version_key(current))
     assets = release.get("assets") if isinstance(release.get("assets"), list) else []
     installer = next((
         asset for asset in assets
@@ -1365,7 +1370,13 @@ def load_settings():
         else:
             _set_sql_setting("global_settings", raw, SETTINGS_FILE)
     # Version 1 stored min_score on a 0-5 scale. Version 2 uses 0-100.
-    if int(raw.get("_settings_version", 1)) < SETTINGS_VERSION:
+    # A partially-written or manually edited version marker must not prevent
+    # the application from opening its otherwise recoverable settings.
+    try:
+        settings_version = int(raw.get("_settings_version", 1))
+    except (TypeError, ValueError, OverflowError):
+        settings_version = 1
+    if settings_version < SETTINGS_VERSION:
         try:
             old_score = float(raw.get("min_score"))
             if 0 < old_score <= 5:
@@ -1377,13 +1388,19 @@ def load_settings():
     return clean_cfg(raw)
 
 
+class SettingsPersistenceError(RuntimeError):
+    """Raised when durable settings storage fails; callers must not report success."""
+
+
 def save_settings(cfg):
+    stored = dict(cfg)
+    stored["_settings_version"] = SETTINGS_VERSION
     try:
-        stored = dict(cfg)
-        stored["_settings_version"] = SETTINGS_VERSION
         _set_sql_setting("global_settings", stored, SETTINGS_FILE)
     except Exception as exc:
         print(f"Could not save settings: {exc}", file=sys.stderr)
+        raise SettingsPersistenceError(f"Could not save settings: {exc}") from exc
+
 
 def _credential_store_for(path):
     # Credentials share the canonical application database; no parallel credential DB.
@@ -1392,24 +1409,32 @@ def _credential_store_for(path):
 
 
 def _migrate_zernio_secrets(cfg, store):
-    """Move any legacy plaintext Zernio keys into the encrypted credential DB."""
+    """Move legacy plaintext Zernio keys only after encrypted round-trip verification."""
     if not isinstance(cfg, dict):
         return False
     changed = False
-    legacy_key = str(cfg.pop("api_key", "") or "").strip()
+    legacy_key = str(cfg.get("api_key", "") or "").strip()
     if legacy_key:
         store.set("zernio", "legacy", legacy_key)
+        if not secrets.compare_digest(str(store.get("zernio", "legacy") or ""), legacy_key):
+            raise RuntimeError("Could not verify the encrypted legacy Zernio credential; the plaintext copy was retained.")
+        cfg.pop("api_key", None)
         changed = True
     connections = cfg.get("connections")
     if isinstance(connections, list):
         for connection in connections:
             if not isinstance(connection, dict):
                 continue
-            key = str(connection.pop("api_key", "") or "").strip()
+            key = str(connection.get("api_key", "") or "").strip()
             connection_id = str(connection.get("id", "") or "").strip()
             _register_runtime_log_secret(key)
+            # Keep credentials intact if their connection cannot be identified.
             if key and connection_id:
-                store.set("zernio", f"connection:{connection_id}", key)
+                credential_name = f"connection:{connection_id}"
+                store.set("zernio", credential_name, key)
+                if not secrets.compare_digest(str(store.get("zernio", credential_name) or ""), key):
+                    raise RuntimeError(f"Could not verify the encrypted Zernio credential for connection {connection_id}; the plaintext copy was retained.")
+                connection.pop("api_key", None)
                 changed = True
     return changed
 
@@ -1541,6 +1566,8 @@ def save_publishing_settings(cfg):
     if legacy_key:
         _register_runtime_log_secret(legacy_key)
         store.set("zernio", "legacy", legacy_key)
+        if not secrets.compare_digest(str(store.get("zernio", "legacy") or ""), legacy_key):
+            raise RuntimeError("Could not verify the encrypted legacy Zernio credential; saved publishing settings were not changed.")
         keep.add("legacy")
 
     connections = zernio.get("connections")
@@ -1556,7 +1583,10 @@ def save_publishing_settings(cfg):
             key = str(connection.pop("api_key", "") or "").strip()
             if key:
                 _register_runtime_log_secret(key)
-                store.set("zernio", f"connection:{connection_id}", key)
+                credential_name = f"connection:{connection_id}"
+                store.set("zernio", credential_name, key)
+                if not secrets.compare_digest(str(store.get("zernio", credential_name) or ""), key):
+                    raise RuntimeError(f"Could not verify the encrypted Zernio credential for connection {connection_id}; saved publishing settings were not changed.")
             keep.add(f"connection:{connection_id}")
 
     store.prune("zernio", keep)
@@ -2031,14 +2061,22 @@ def load_ai_settings():
         legacy_secret = str(data.get(key, "") or "").strip()
         if legacy_secret:
             store.set("ai", key, legacy_secret)
+            secret = str(store.get("ai", key) or "")
+            if not secrets.compare_digest(secret, legacy_secret):
+                raise RuntimeError(
+                    f"Could not verify encrypted AI setting '{key}'. "
+                    "The original plaintext settings file was retained."
+                )
             migrated_legacy_secret = True
-        secret = store.get("ai", key)
+        else:
+            secret = str(store.get("ai", key) or "")
         if key == "huggingface_token" and not secret:
             secret = os.environ.get("HF_TOKEN", os.environ.get("HUGGING_FACE_HUB_TOKEN", ""))
         defaults[key] = secret
         _register_runtime_log_secret(secret)
 
     if migrated_legacy_secret:
+        # Scrub legacy plaintext only after every secret has passed round-trip verification.
         atomic_json_write(AI_SETTINGS_FILE, _safe_ai_settings_payload(data))
 
     # AI-written titles, descriptions, and tags are the normal workflow. Migrate
@@ -2659,19 +2697,23 @@ def make_ass(words, start, end, path, cfg):
 
 # ------------------------------------------------------------------ engine
 _model, _model_key, _nvenc = None, None, None
+_MODEL_LOCK = threading.RLock()
+_NVENC_LOCK = threading.Lock()
+
 
 def has_nvenc():
     global _nvenc
-    if _nvenc is None:
-        r = run([ffmpeg_exe(), "-v", "quiet", "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.1",
-                 "-frames:v", "1", "-c:v", "h264_nvenc", "-f", "null", "-"], capture_output=True)
-        _nvenc = r.returncode == 0
-    if not _nvenc and nvidia_gpu_present():
-        raise RuntimeError(
-            "An NVIDIA GPU is installed, but FFmpeg could not initialize NVENC. "
-            "CPU video encoding is disabled while a GPU is available. Check the NVIDIA driver and FFmpeg build."
-        )
-    return _nvenc
+    with _NVENC_LOCK:
+        if _nvenc is None:
+            r = run([ffmpeg_exe(), "-v", "quiet", "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.1",
+                     "-frames:v", "1", "-c:v", "h264_nvenc", "-f", "null", "-"], capture_output=True)
+            _nvenc = r.returncode == 0
+        if not _nvenc and nvidia_gpu_present():
+            raise RuntimeError(
+                "An NVIDIA GPU is installed, but FFmpeg could not initialize NVENC. "
+                "CPU video encoding is disabled while a GPU is available. Check the NVIDIA driver and FFmpeg build."
+            )
+        return _nvenc
 
 def _find_streamlink_exe():
     # Prefer the console script installed beside this interpreter. PATH can point
@@ -3111,6 +3153,12 @@ class Engine:
         return words
 
     def get_model(self, name):
+        # Whisper model initialization downloads and loads multi-GB weights.
+        # Serialize cache misses so concurrent creator workers share one model.
+        with _MODEL_LOCK:
+            return self._get_model_locked(name)
+
+    def _get_model_locked(self, name):
         global _model, _model_key
         device = preferred_speech_device()
         cache_key = (name, device)
@@ -6168,7 +6216,7 @@ class AppRoutes:
                 CORE.push(f"API SERVER ERROR [GET {request_path}]: {type(e).__name__}: {e}")
             except Exception:
                 pass
-            try: self._send(500, {"error": str(e)})
+            try: self._send(500, {"error": "The request failed. See Activity for local diagnostics."})
             except Exception: pass
 
     def do_POST(self):
@@ -6235,11 +6283,11 @@ class AppRoutes:
                     if creator_id and creator_id in CORE.creators:
                         CORE.save_creator_settings(creator_id, cfg)
                     else:
+                        save_settings(cfg)
+                        if not CORE.running: apply_storage_paths(cfg)
                         CORE.settings = cfg
                         CORE.default_settings = clean_cfg(cfg)
                         CORE.default_settings.pop("creator_id", None)
-                        if not CORE.running: apply_storage_paths(cfg)
-                        save_settings(cfg)
                     return self._send(200, {"ok": True})
                 if path == "/api/stop":
                     CORE.stop(bool(body.get("force"))); return self._send(200, {"ok": True})
@@ -6432,6 +6480,9 @@ class AppRoutes:
                     self._send(200, {"ok": True, "shutting_down": True})
                     schedule_quit_after_response()
                     return
+            except SettingsPersistenceError:
+                # A storage failure is a server error, not invalid user input.
+                raise
             except (ValueError, RuntimeError, AIProviderError) as e:
                 CORE.push(f"API VALIDATION ERROR [POST {path}]: {e}")
                 return self._send(400, {"error": str(e)})
@@ -6444,7 +6495,7 @@ class AppRoutes:
                 CORE.push(f"API SERVER ERROR [POST {request_path}]: {type(e).__name__}: {e}")
             except Exception:
                 pass
-            try: self._send(500, {"error": str(e)})
+            try: self._send(500, {"error": "The request failed. See Activity for local diagnostics."})
             except Exception: pass
 
 def open_window(url):

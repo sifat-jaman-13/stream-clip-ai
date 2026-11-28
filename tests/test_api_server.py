@@ -114,7 +114,9 @@ class APIServerTests(unittest.TestCase):
             product_name=autoclip.PRODUCT_NAME,
             version=autoclip.APP_VERSION,
         )
-        status, _headers, body = asyncio.run(asgi_request(app, path="/api/session"))
+        status, _headers, body = asyncio.run(asgi_request(
+            app, path="/api/session", headers={"Sec-Fetch-Site": "same-origin"}
+        ))
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["token"], autoclip.TOKEN)
 
@@ -224,7 +226,9 @@ class APIServerTests(unittest.TestCase):
             product_name=autoclip.PRODUCT_NAME,
             version=autoclip.APP_VERSION,
         )
-        status, _headers, body = asyncio.run(asgi_request(app, path="/api/config"))
+        status, _headers, body = asyncio.run(asgi_request(
+            app, path="/api/config", headers={"X-Token": autoclip.TOKEN}
+        ))
         self.assertEqual(status, 200)
         payload = json.loads(body)
         self.assertEqual(payload["settings"], autoclip.CORE.default_settings)
@@ -236,10 +240,31 @@ class APIServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(headers["content-type"].split(";")[0], "application/json")
         self.assertEqual(json.loads(body)["status"], "ok")
+        self.assertIn("content-security-policy", headers)
+        self.assertEqual(headers["x-content-type-options"], "nosniff")
+        self.assertEqual(headers["referrer-policy"], "no-referrer")
+
+    def test_api_get_requires_the_process_session_token(self):
+        app = self.create_app()
+        status, _headers, body = asyncio.run(asgi_request(app, path="/api/legacy"))
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(body), {"error": "Forbidden."})
+
+    def test_session_bootstrap_rejects_non_browser_and_cross_origin_requests(self):
+        app = self.create_app()
+        status, _headers, _body = asyncio.run(asgi_request(app, path="/api/session"))
+        self.assertEqual(status, 403)
+        status, _headers, _body = asyncio.run(asgi_request(
+            app, path="/api/session",
+            headers={"Sec-Fetch-Site": "same-origin", "Origin": "http://evil.example"},
+        ))
+        self.assertEqual(status, 403)
 
     def test_existing_get_routes_are_forwarded_to_legacy_handler(self):
         app = self.create_app()
-        status, _headers, body = asyncio.run(asgi_request(app, path="/api/legacy?since=12"))
+        status, _headers, body = asyncio.run(asgi_request(
+            app, path="/api/legacy?since=12", headers={"X-Token": "test-token"}
+        ))
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), {"legacy": "get", "path": "/api/legacy?since=12"})
 

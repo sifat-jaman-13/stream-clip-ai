@@ -192,7 +192,35 @@ def create_app(
             is_loopback = False
         if not is_loopback:
             return JSONResponse(status_code=403, content={"error": "Local requests only."})
-        return await call_next(request)
+
+        path = request.url.path
+        if path == "/api/session":
+            # Only the app's own browser document may bootstrap the process token.
+            if request.method != "GET" or request.headers.get("sec-fetch-site", "").lower() != "same-origin":
+                return JSONResponse(status_code=403, content={"error": "Same-origin app session required."})
+            origin = request.headers.get("origin", "").strip()
+            if origin:
+                parsed_origin = urlsplit(origin)
+                if (
+                    parsed_origin.scheme.lower() != request.url.scheme.lower()
+                    or parsed_origin.netloc.lower() != host.lower()
+                ):
+                    return JSONResponse(status_code=403, content={"error": "Same-origin app session required."})
+        elif path.startswith("/api/") and path != "/api/health" and request.method == "GET":
+            supplied_token = request.headers.get("x-token", "")
+            if not secrets.compare_digest(supplied_token, token):
+                return JSONResponse(status_code=403, content={"error": "Forbidden."})
+
+        response = await call_next(request)
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; "
+            "font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+        )
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        return response
 
     @app.get("/api/health", tags=["system"])
     async def health():

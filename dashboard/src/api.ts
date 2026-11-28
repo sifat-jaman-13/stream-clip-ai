@@ -150,7 +150,17 @@ export function installWindowLeaseLifecycle(): () => void {
 }
 
 export async function apiGet<T>(path: string): Promise<T> {
-  const response = await fetch(path, { cache: "no-store" });
+  let token = await getToken();
+  const send = (sessionToken: string) => fetch(path, {
+    cache: "no-store",
+    headers: { "X-Token": sessionToken },
+  });
+  let response = await send(token);
+  if (response.status === 403) {
+    // A restarted engine invalidates the process token; refresh once, just as POST does.
+    token = await refreshSessionToken(token);
+    response = await send(token);
+  }
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     const message = (payload as { error?: string }).error || ("Request failed (" + response.status + ")");

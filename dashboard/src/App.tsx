@@ -327,7 +327,7 @@ export default function App() {
     document.documentElement.style.setProperty("--font-family", selected.family);
     try {
       localStorage.setItem("streamsnip.font", font);
-      localStorage.setItem("streamsnip.font-version", "8");
+      localStorage.setItem("streamsnip.font-version", "9");
     } catch { /* Local storage may be disabled. */ }
   }, [font]);
 
@@ -485,10 +485,10 @@ export default function App() {
 
       <main className="page-content">
         {page === "overview" ? <OverviewPage workspace={workspace} navigate={navigate} openClip={(clip) => { setSelectedClip(clip); navigate("clips"); }} /> : null}
-        {page === "live" ? <LivePage key={String(workspace.settings?.mode || "") + "|" + String(workspace.settings?.target || "")} workspace={workspace} busy={busy} post={post} navigate={navigate} preferredCreatorId={preferredCreatorId} /> : null}
+        {page === "live" ? <LivePage workspace={workspace} busy={busy} post={post} navigate={navigate} preferredCreatorId={preferredCreatorId} /> : null}
         {page === "creators" ? <CreatorsPage workspace={workspace} busy={busy} post={post} navigate={navigate} onCaptureCreator={setPreferredCreatorId} /> : null}
         {page === "clips" || page === "published" ? <ClipLibraryPage key={page + "|" + workspace.clipOffset} workspace={workspace} published={page === "published"} navigate={navigate} query={clipSearch} setQuery={setClipSearch} selectedClip={selectedClip} setSelectedClip={setSelectedClip} openBulkPublishing={openBulkPublishing} busy={busy} post={post} /> : null}
-        {page === "publishing" ? <PublishingPage key={(publishClip?.name || "bulk") + "|" + bulkNames.join(",") + "|" + JSON.stringify(workspace.publishing)} workspace={workspace} clip={publishClip} bulkNames={bulkNames} busy={busy} post={post} openLibrary={() => navigate("clips")} /> : null}
+        {page === "publishing" ? <PublishingPage key={(publishClip?.name || "bulk") + "|" + bulkNames.join(",")} workspace={workspace} clip={publishClip} bulkNames={bulkNames} busy={busy} post={post} openLibrary={() => navigate("clips")} /> : null}
         {page === "words" ? <HypeWordsPage key={workspace.words.text} workspace={workspace} /> : null}
         {page === "activity" ? <ActivityPage workspace={workspace} busy={busy} post={post} /> : null}
         {page === "settings" ? <SettingsPage workspace={workspace} theme={theme} setTheme={setTheme} customAccent={customAccent} setCustomAccent={setCustomAccent} font={font} setFont={setFont} busy={busy} post={post} navigate={navigate} /> : null}
@@ -666,6 +666,25 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
   const [frameSize, setFrameSize] = useState({ width: 16, height: 9 });
   const [facecamBox, setFacecamBox] = useState({ x: Number(settings.cam_x ?? 70), y: Number(settings.cam_y ?? 4), w: Number(settings.cam_w ?? 29), h: Number(settings.cam_h ?? 37) });
   const [gameBox, setGameBox] = useState({ x: Number(settings.game_area_x ?? 23.6), y: Number(settings.game_area_y ?? 0), w: Number(settings.game_area_w ?? 52.8), h: Number(settings.game_area_h ?? 100) });
+  // Creator profiles load asynchronously. Reconcile their geometry during
+  // render so the preview never displays stale framing or causes an effect loop.
+  const creatorGeometryKey = [
+    settings.cam_x ?? 70, settings.cam_y ?? 4, settings.cam_w ?? 29, settings.cam_h ?? 37,
+    settings.game_area_x ?? 23.6, settings.game_area_y ?? 0,
+    settings.game_area_w ?? 52.8, settings.game_area_h ?? 100,
+  ].join(":");
+  const [appliedCreatorGeometryKey, setAppliedCreatorGeometryKey] = useState(creatorGeometryKey);
+  if (appliedCreatorGeometryKey !== creatorGeometryKey) {
+    setAppliedCreatorGeometryKey(creatorGeometryKey);
+    setFacecamBox({
+      x: Number(settings.cam_x ?? 70), y: Number(settings.cam_y ?? 4),
+      w: Number(settings.cam_w ?? 29), h: Number(settings.cam_h ?? 37),
+    });
+    setGameBox({
+      x: Number(settings.game_area_x ?? 23.6), y: Number(settings.game_area_y ?? 0),
+      w: Number(settings.game_area_w ?? 52.8), h: Number(settings.game_area_h ?? 100),
+    });
+  }
   const [facecamResult, setFacecamResult] = useState<RecordLike | null>(null);
   const [detectingFacecam, setDetectingFacecam] = useState(false);
   const [drag, setDrag] = useState<{ region: "facecam" | "game"; mode: "move" | "resize"; startX: number; startY: number; box: typeof facecamBox } | null>(null);

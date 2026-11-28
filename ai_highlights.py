@@ -22,7 +22,8 @@ def _gemini_cache_id(secret):
         alias = _GEMINI_CACHE_IDS.get(value)
         if alias is None:
             if len(_GEMINI_CACHE_IDS) >= 8:
-                _old_secret, old_alias = _GEMINI_CACHE_IDS.pop(next(iter(_GEMINI_CACHE_IDS)))
+                old_secret = next(iter(_GEMINI_CACHE_IDS))
+                old_alias = _GEMINI_CACHE_IDS.pop(old_secret)
                 _GEMINI_MODEL_CACHE.pop(old_alias, None)
                 _GEMINI_ACTIVE_CACHE.pop(old_alias, None)
             alias = secrets.token_hex(32)
@@ -309,21 +310,27 @@ def _gemini(prompt, config):
     cache_id = _gemini_cache_id(key)
     cached_models = config.get("_gemini_fallback_models")
     if cached_models is None:
-        try:
-            cached_models = _gemini_available_models(key)
-        except AIProviderError as exc:
-            if not exc.retryable:
-                raise
-            cached_models = _GEMINI_MODEL_CACHE.get(cache_id, [])
-        config["_gemini_fallback_models"] = cached_models
-        if len(_GEMINI_MODEL_CACHE) >= 8 and cache_id not in _GEMINI_MODEL_CACHE:
-            _GEMINI_MODEL_CACHE.pop(next(iter(_GEMINI_MODEL_CACHE)))
-        _GEMINI_MODEL_CACHE[cache_id] = cached_models
+        with _GEMINI_CACHE_IDS_LOCK:
+            cached_models = list(_GEMINI_MODEL_CACHE.get(cache_id, [])) or None
+        if cached_models is None:
+            try:
+                cached_models = _gemini_available_models(key)
+            except AIProviderError as exc:
+                if not exc.retryable:
+                    raise
+                with _GEMINI_CACHE_IDS_LOCK:
+                    cached_models = list(_GEMINI_MODEL_CACHE.get(cache_id, []))
+        config["_gemini_fallback_models"] = list(cached_models)
+        with _GEMINI_CACHE_IDS_LOCK:
+            if len(_GEMINI_MODEL_CACHE) >= 8 and cache_id not in _GEMINI_MODEL_CACHE:
+                _GEMINI_MODEL_CACHE.pop(next(iter(_GEMINI_MODEL_CACHE)))
+            _GEMINI_MODEL_CACHE[cache_id] = list(cached_models)
     active = str(config.get("_gemini_active_model", "")).strip()
     # The user's explicitly selected model must always get first refusal.
     # A previously successful alternate is useful only after the selected model
     # exhausts its retries, and must never silently outrank the current setting.
-    cached_choice = _GEMINI_ACTIVE_CACHE.get(cache_id)
+    with _GEMINI_CACHE_IDS_LOCK:
+        cached_choice = _GEMINI_ACTIVE_CACHE.get(cache_id)
     sticky_model = cached_choice[1] if cached_choice and cached_choice[0] == selected else ""
     models = list(dict.fromkeys(
         model for model in [selected, sticky_model, active, DEFAULT_GEMINI_MODEL, *(cached_models or [])]
@@ -359,9 +366,10 @@ def _gemini(prompt, config):
                         raise AIProviderError("Gemini returned no highlight response: " + detail,
                                               retryable=True) from exc
                     config["_gemini_active_model"] = model
-                    if len(_GEMINI_ACTIVE_CACHE) >= 8 and cache_id not in _GEMINI_ACTIVE_CACHE:
-                        _GEMINI_ACTIVE_CACHE.pop(next(iter(_GEMINI_ACTIVE_CACHE)))
-                    _GEMINI_ACTIVE_CACHE[cache_id] = (selected, model)
+                    with _GEMINI_CACHE_IDS_LOCK:
+                        if len(_GEMINI_ACTIVE_CACHE) >= 8 and cache_id not in _GEMINI_ACTIVE_CACHE:
+                            _GEMINI_ACTIVE_CACHE.pop(next(iter(_GEMINI_ACTIVE_CACHE)))
+                        _GEMINI_ACTIVE_CACHE[cache_id] = (selected, model)
                     if model != selected:
                         config["_gemini_using_alternate"] = model
                     if callable(report):
@@ -704,6 +712,9 @@ def select_moments(provider, words, duration, config, log=lambda _message: None,
     }.get(provider)
     if backend is None:
         raise AIProviderError("Unknown highlight provider.")
+    # Per-window diagnostic values are ephemeral. Never leak them back into the
+    # caller's reusable settings dictionary.
+    config = dict(config)
     if provider == "gemini":
         config["_gemini_log"] = log
         config["_gemini_cancelled"] = cancelled

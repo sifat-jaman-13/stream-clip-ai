@@ -1,0 +1,231 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import ai_highlights
+import autoclip
+
+
+class AuditRegressionTests(unittest.TestCase):
+    def test_settings_version_corruption_falls_back_to_legacy_migration(self):
+        raw = {"min_score": 3, "_settings_version": "not-a-number"}
+        writes = []
+        with patch.object(autoclip, "_get_sql_setting", return_value=raw), \
+             patch.object(autoclip, "_legacy_json", return_value=None), \
+             patch.object(autoclip, "_set_sql_setting", side_effect=lambda *args: writes.append(args)):
+            loaded = autoclip.load_settings()
+        self.assertEqual(loaded["min_score"], 100.0)
+        self.assertTrue(writes)
+
+    def test_save_settings_surfaces_database_write_failure(self):
+        with patch.object(autoclip, "_set_sql_setting", side_effect=OSError("disk unavailable")):
+            with self.assertRaisesRegex(RuntimeError, "Could not save settings"):
+                autoclip.save_settings({"target": "https://twitch.tv/example"})
+
+    def test_publishing_credential_save_requires_encrypted_roundtrip(self):
+        class MismatchedCredentialStore:
+            def set(self, *_args):
+                pass
+
+            def get(self, *_args):
+                return "different-secret"
+
+        cfg = {"zernio": {"connections": [{"id": "slot-1", "api_key": "preserve-this-key"}]}}
+        with patch.object(autoclip, "_credential_store_for", return_value=MismatchedCredentialStore()), \
+             patch.object(autoclip, "_set_sql_setting") as save_sql:
+            with self.assertRaisesRegex(RuntimeError, "publishing settings were not changed"):
+                autoclip.save_publishing_settings(cfg)
+        save_sql.assert_not_called()
+        self.assertEqual(cfg["zernio"]["connections"][0]["api_key"], "preserve-this-key")
+
+    def test_version_keys_normalize_trailing_zero_components(self):
+        self.assertEqual(autoclip._version_key("4.1"), autoclip._version_key("v4.1.0"))
+        self.assertGreater(autoclip._version_key("4.1.1"), autoclip._version_key("4.1.0"))
+
+    def test_gemini_cache_handles_ninth_distinct_credential(self):
+        with patch.dict(ai_highlights._GEMINI_CACHE_IDS, {}, clear=True), \
+             patch.dict(ai_highlights._GEMINI_MODEL_CACHE, {}, clear=True), \
+             patch.dict(ai_highlights._GEMINI_ACTIVE_CACHE, {}, clear=True):
+            aliases = [ai_highlights._gemini_cache_id(f"secret-{index}") for index in range(9)]
+            self.assertEqual(len(aliases), 9)
+            self.assertEqual(len(ai_highlights._GEMINI_CACHE_IDS), 8)
+            self.assertEqual(len(set(aliases)), 9)
+
+    def test_select_moments_does_not_mutate_callers_config(self):
+        config = {"ai_window_minutes": 3, "custom_api_base": "https://example.com"}
+        original = dict(config)
+        with patch.object(ai_highlights, "_call_backend", return_value={"moments": [{"time": 1, "score": 90}]}):
+            ai_highlights.select_moments("ollama", [(1, 2, "wow")], 60, config)
+        self.assertEqual(config, original)
+
+    def test_zernio_secret_without_connection_id_is_not_removed(self):
+        cfg = {"connections": [{"api_key": "keep-this-secret"}]}
+
+        class Store:
+            def set(self, *_args):
+                raise AssertionError("A connection without an ID must not be stored.")
+
+            def get(self, *_args):
+                return ""
+
+        changed = autoclip._migrate_zernio_secrets(cfg, Store())
+        self.assertFalse(changed)
+        self.assertEqual(cfg["connections"][0]["api_key"], "keep-this-secret")
+
+    def test_zernio_secret_is_not_removed_when_encrypted_store_write_fails(self):
+        cfg = {"api_key": "keep-this-secret"}
+
+        class Store:
+            def set(self, *_args):
+                raise OSError("DPAPI unavailable")
+
+            def get(self, *_args):
+                return ""
+
+        with self.assertRaises(OSError):
+            autoclip._migrate_zernio_secrets(cfg, Store())
+        self.assertEqual(cfg["api_key"], "keep-this-secret")
+
+
+    def test_ai_secret_migration_does_not_scrub_plaintext_when_roundtrip_verification_fails(self):
+        class MismatchedCredentialStore:
+            def set(self, _provider, _name, _value):
+                pass
+
+            def get(self, _provider, _name):
+                return "different-secret"
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ai_settings.json"
+            path.write_text(json.dumps({
+                "provider": "gemini",
+                "gemini_api_key": "keep-this-key",
+            }), encoding="utf-8")
+            with patch.object(autoclip, "AI_SETTINGS_FILE", path),  \
+                 patch.object(autoclip, "_credential_store_for", return_value=MismatchedCredentialStore()):
+                with self.assertRaisesRegex(RuntimeError, "plaintext settings file was retained"):
+                    autoclip.load_ai_settings()
+            stored = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(stored["gemini_api_key"], "keep-this-key")
+
+    def test_zernio_delivery_keeps_first_connection_for_duplicate_remote_post(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "out"
+            output.mkdir()
+            clip = output / "connection_refresh.mp4"
+            clip.write_bytes(b"video")
+            with patch.multiple(
+                autoclip,
+                _data_root=root,
+                DATABASE_FILE=root / "streamsnip.db",
+                OUT=output,
+                POSTED_FILE=root / "posted.json",
+                SCHEDULED_FILE=root / "scheduled.json",
+                CORE=None,
+            ):
+                autoclip.invalidate_clip_cache()
+                autoclip.record_zernio_posted(
+                    clip.name,
+                    records=[{
+                        "connection_id": "old-slot",
+                        "account_id": "yt-1",
+                        "platform": "youtube",
+                        "post_id": "remote-post-1",
+                        "published_at": 1000,
+                        "status": "published",
+                    }],
+                )
+                autoclip.record_zernio_posted(
+                    clip.name,
+                    records=[{
+                        "connection_id": "new-slot",
+                        "account_id": "yt-1",
+                        "platform": "youtube",
+                        "post_id": "remote-post-1",
+                        "published_at": 1001,
+                        "status": "published",
+                    }],
+                )
+                with autoclip._database_connection() as db:
+                    rows = db.execute(
+                        "SELECT connection_id FROM clip_deliveries WHERE post_id=?",
+                        ("remote-post-1",),
+                    ).fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["connection_id"], "old-slot")
+
+
+class AuditSourceRegressionTests(unittest.TestCase):
+    ROOT = Path(__file__).resolve().parents[1]
+
+    def test_live_studio_and_publisher_pages_do_not_remount_on_each_keystroke_or_poll(self):
+        app = (self.ROOT / "dashboard" / "src" / "App.tsx").read_text(encoding="utf-8")
+        self.assertNotRegex(app, r"<LivePage\s+key=")
+        self.assertNotRegex(app, r"<PublishingPage\s+key=.*JSON\.stringify\(workspace\.publishing\)")
+        self.assertIn("setFacecamBox({", app)
+        self.assertIn("setGameBox({", app)
+
+    def test_keep_config_backup_includes_sqlite_database_and_wal(self):
+        uninstaller = (self.ROOT / "installer" / "uninstall_windows.ps1").read_text(encoding="utf-8")
+        self.assertIn(r'Relative = "Library\streamsnip.db"', uninstaller)
+        self.assertIn(r'Relative = "Library\streamsnip.db-wal"', uninstaller)
+
+    def test_gpu_extra_matches_cuda_runtime_packages_used_by_installer(self):
+        pyproject = (self.ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        requirements = (self.ROOT / "requirements.txt").read_text(encoding="utf-8")
+        for package in ("nvidia-cublas-cu12", "nvidia-cuda-runtime-cu12", "nvidia-cudnn-cu12"):
+            self.assertIn(package, pyproject)
+            self.assertIn(package, requirements)
+
+    def test_font_preference_storage_uses_one_version(self):
+        app = (self.ROOT / "dashboard" / "src" / "App.tsx").read_text(encoding="utf-8")
+        self.assertEqual(app.count('localStorage.setItem("streamsnip.font-version", "9")'), 3)
+        self.assertNotIn('localStorage.setItem("streamsnip.font-version", "8")', app)
+
+    def test_all_theme_border_and_accent_hover_contrasts_meet_ui_thresholds(self):
+        import re
+
+        css = (self.ROOT / "dashboard" / "src" / "App.css").read_text(encoding="utf-8")
+        palettes = {}
+        pattern = re.compile(r'(?m)(^:root|^html\[data-theme="([^"]+)"\])\s*\{([^}]*)\}')
+        for match in pattern.finditer(css):
+            name = match.group(2) or "root"
+            values = dict(re.findall(r'(--[\w-]+)\s*:\s*([^;]+);', match.group(3)))
+            palettes.setdefault(name, {}).update(values)
+
+        def luminance(value):
+            channels = [int(value[index:index + 2], 16) / 255 for index in (1, 3, 5)]
+            channels = [channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4 for channel in channels]
+            return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+        def ratio(first, second):
+            high, low = sorted((luminance(first), luminance(second)), reverse=True)
+            return (high + 0.05) / (low + 0.05)
+
+        self.assertGreaterEqual(len(palettes), 12)
+        for name, values in palettes.items():
+            with self.subTest(theme=name):
+                self.assertGreaterEqual(ratio(values["--surface"], values["--line-strong"]), 3.0)
+                self.assertGreaterEqual(ratio(values["--accent-hover"], values["--accent-ink"]), 4.5)
+
+    def test_live_studio_geometry_tracks_loaded_creator_settings(self):
+        app = (self.ROOT / "dashboard" / "src" / "App.tsx").read_text(encoding="utf-8")
+        self.assertIn("setFacecamBox({", app)
+        self.assertIn("setGameBox({", app)
+        self.assertIn("settings.game_area_w ?? 52.8", app)
+        self.assertIn("settings.game_area_h ?? 100", app)
+
+    def test_api_get_uses_session_token_and_retries_expired_sessions(self):
+        api = (self.ROOT / "dashboard" / "src" / "api.ts").read_text(encoding="utf-8")
+        get_body = api.split("export async function apiGet", 1)[1].split("type AppToastTone", 1)[0]
+        self.assertIn('"X-Token": sessionToken', get_body)
+        self.assertIn("refreshSessionToken(token)", get_body)
+
+
+if __name__ == "__main__":
+    unittest.main()

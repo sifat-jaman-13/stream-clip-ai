@@ -16,7 +16,7 @@ import { creatorInitial, quantity } from "./uiText";
 import "./App.css";
 
 type PageId = "overview" | "live" | "creators" | "clips" | "published" | "publishing" | "words" | "activity" | "settings" | "help" | "about";
-type ThemeId = "odysseus-dark" | "studio-light" | "studio-dark" | "github" | "nord" | "odysseus-paper" | "ocean" | "forest" | "solarized" | "rose-graphite" | "ember" | "slate";
+type ThemeId = "studio-dark" | "studio-light" | "solarized";
 type FontId = "jetbrains-mono" | "manrope" | "inter" | "segoe-ui" | "aptos" | "arial" | "tahoma" | "verdana" | "trebuchet-ms" | "consolas" | "georgia" | "times-new-roman";
 type StudioSetupTab = "capture" | "framing" | "ai" | "speech" | "captions";
 type RecordLike = Record<string, any>;
@@ -26,15 +26,6 @@ const themes: Array<{ id: ThemeId; name: string; description: string; colors: st
   { id: "studio-dark", name: "Studio Dark", description: "Default · signal red", colors: ["#0f0f0f", "#181818", "#303030", "#ff0033"] },
   { id: "studio-light", name: "Studio Light", description: "Porcelain surfaces · slate ink", colors: ["#f3f5f8", "#ffffff", "#cad5e0", "#b42318"] },
   { id: "solarized", name: "Solarized Paper", description: "Warm paper · forest ink · deep teal", colors: ["#f2eedf", "#fffcf3", "#cfc4a7", "#17635e"] },
-  { id: "odysseus-dark", name: "Odysseus", description: "Graphite · arctic cyan · coral", colors: ["#282c34", "#1b2028", "#355a66", "#e06c75"] },
-  { id: "github", name: "GitHub Dark", description: "Midnight slate · signal red", colors: ["#0d1117", "#161b22", "#30363d", "#f85149"] },
-  { id: "nord", name: "Nord", description: "Blue-gray · frost · soft cyan", colors: ["#2e3440", "#3b4252", "#4c566a", "#88c0d0"] },
-  { id: "odysseus-paper", name: "Odysseus Paper", description: "Navy rail · mist green · coral", colors: ["#eef2ef", "#fafcfa", "#cbd8d0", "#a3452d"] },
-  { id: "ocean", name: "Ocean Depths", description: "Deep blue · sea glass · cyan", colors: ["#101c27", "#162635", "#2d4656", "#42b9cc"] },
-  { id: "forest", name: "Forest Night", description: "Evergreen · moss · mint", colors: ["#111b17", "#182720", "#2e4737", "#83c99a"] },
-  { id: "rose-graphite", name: "Rose Graphite", description: "Warm charcoal · muted rose", colors: ["#211c20", "#2c242a", "#49353f", "#dd8ea4"] },
-  { id: "ember", name: "Ember Studio", description: "Dark umber · copper · amber", colors: ["#1d1a16", "#28231d", "#4a3b2a", "#e8a34b"] },
-  { id: "slate", name: "Slate Studio", description: "Cool graphite · steel blue", colors: ["#20262d", "#272f38", "#3c4853", "#8bb9d8"] },
 ];
 
 const fontOptions: Array<{ id: FontId; name: string; family: string; kind: string }> = [
@@ -169,8 +160,23 @@ const initialTheme = (): ThemeId => {
   try {
     const saved = localStorage.getItem("streamsnip.theme") || "";
     const aliases: Record<string, ThemeId> = {
-      light: "studio-light", studio: "studio-light", dark: "studio-dark",
-      midnight: "github", graphite: "github", odyssey: "odysseus-dark", odysseus: "odysseus-dark", odysseas: "odysseus-paper",
+      light: "studio-light",
+      studio: "studio-light",
+      dark: "studio-dark",
+      midnight: "studio-dark",
+      graphite: "studio-dark",
+      github: "studio-dark",
+      nord: "studio-dark",
+      ocean: "studio-dark",
+      forest: "studio-dark",
+      "rose-graphite": "studio-dark",
+      ember: "studio-dark",
+      slate: "studio-dark",
+      "odysseus-dark": "studio-dark",
+      odyssey: "studio-dark",
+      odysseus: "studio-dark",
+      odysseas: "solarized",
+      "odysseus-paper": "solarized",
     };
     const resolved = aliases[saved] || saved;
     if (themes.some((item) => item.id === resolved)) return resolved as ThemeId;
@@ -451,11 +457,8 @@ export default function App() {
             <button className="theme-trigger" aria-label={"Appearance: " + selectedTheme.name} aria-expanded={themeOpen} onClick={() => setThemeOpen((value) => !value)}><Palette size={16} /><span>{selectedTheme.name}</span><ChevronDown size={13} /></button>
             {themeOpen ? <div className="theme-popover" role="dialog" aria-label="Workspace appearance">
               <div className="theme-popover-title"><strong>Appearance</strong><span>Saved on this device</span></div>
-              {themes.slice(0, 3).map((item) => <ThemeOption key={item.id} item={item} selected={theme === item.id} select={() => { setTheme(item.id); }} />)}
-              <details className="theme-advanced">
-                <summary>Advanced themes ({themes.length - 3})</summary>
-                <div>{themes.slice(3).map((item) => <ThemeOption key={item.id} item={item} selected={theme === item.id} select={() => { setTheme(item.id); }} />)}</div>
-              </details>
+              {themes.map((item) => <ThemeOption key={item.id} item={item} selected={theme === item.id} select={() => { setTheme(item.id); }} />)}
+
               <div className="theme-accent-picker">
                 <div className="theme-accent-copy">
                   <label htmlFor="workspace-accent">Accent color</label>
@@ -1636,16 +1639,11 @@ function AppearanceSettings({ theme, setTheme, customAccent, setCustomAccent, fo
   setFont: (font: FontId) => void;
 }) {
   const selectedTheme = themes.find((item) => item.id === theme) || themes[0];
-  return <Panel title="Workspace appearance" description="Choose a curated palette or reveal advanced palettes, then set your own accent color. Appearance is saved on this device.">
-    <div className="theme-grid">{themes.slice(0, 3).map((item) => <button key={item.id} className={"theme-card" + (theme === item.id ? " selected" : "")} onClick={() => setTheme(item.id)}>
+  return <Panel title="Workspace appearance" description="Choose one of three curated palettes and customize your accent color. Appearance is saved on this device.">
+    <div className="theme-grid">{themes.map((item) => <button key={item.id} className={"theme-card" + (theme === item.id ? " selected" : "")} onClick={() => setTheme(item.id)}>
       <span className="theme-preview"><i style={{ background: item.colors[0] }} /><i style={{ background: item.colors[1] }} /><i style={{ background: item.colors[item.colors.length - 1] }} /></span><span className="theme-card-copy"><strong>{item.name}</strong><small>{item.description}</small></span>{theme === item.id ? <CheckCircle2 size={17} /> : null}
     </button>)}</div>
-    <details className="theme-advanced-grid">
-      <summary>Advanced themes ({themes.length - 3})</summary>
-      <div className="theme-grid">{themes.slice(3).map((item) => <button key={item.id} className={"theme-card" + (theme === item.id ? " selected" : "")} onClick={() => setTheme(item.id)}>
-        <span className="theme-preview"><i style={{ background: item.colors[0] }} /><i style={{ background: item.colors[1] }} /><i style={{ background: item.colors[item.colors.length - 1] }} /></span><span className="theme-card-copy"><strong>{item.name}</strong><small>{item.description}</small></span>{theme === item.id ? <CheckCircle2 size={17} /> : null}
-      </button>)}</div>
-    </details>
+
     <div className="theme-accent-picker">
       <div className="theme-accent-copy">
         <label htmlFor="settings-workspace-accent">Custom accent color</label>

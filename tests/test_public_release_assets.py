@@ -129,7 +129,10 @@ class PublicReleaseAssetTests(unittest.TestCase):
         self.assertIn('localStorage.getItem("streamsnip.theme")', react)
         self.assertIn('return "studio-dark";', react)
         self.assertIn('html[data-theme="studio-dark"]', css)
-        self.assertIn("Advanced themes", react)
+        self.assertIn('type ThemeId = "studio-dark" | "studio-light" | "solarized";', react)
+        self.assertNotIn("Advanced themes", react)
+        self.assertNotIn("themes.slice(3)", react)
+        self.assertIn('["studio-dark", "studio-light", "solarized"].includes(resolvedTheme)', (ROOT / "dashboard" / "index.html").read_text(encoding="utf-8"))
 
     def test_react_font_picker_has_three_bundled_fonts_and_system_fonts(self):
         app = (ROOT / "dashboard" / "src" / "App.tsx").read_text(encoding="utf-8")

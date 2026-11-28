@@ -109,6 +109,8 @@ class PublicReleaseAssetTests(unittest.TestCase):
         self.assertIn('"pytest"', spec)
         self.assertIn('"_pytest"', spec)
         self.assertIn("endswith(\"pywebview-android.jar\")", spec)
+        self.assertIn('"pywebview-android.jar" not in str(entry[0])', spec)
+        self.assertIn("a.datas = [", spec)
         self.assertIn('"webview.platforms.android"', spec)
         self.assertIn('"webview.platforms.cocoa"', spec)
         self.assertIn('"webview.platforms.gtk"', spec)
@@ -167,6 +169,13 @@ class PublicReleaseAssetTests(unittest.TestCase):
         self.assertIn('APP_VERSION = "4.1.0"', (ROOT / "autoclip.py").read_text(encoding="utf-8"))
         self.assertIn('version = "4.1.0"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertIn("#error MyAppVersion must be supplied", installer)
+
+    def test_installer_build_clears_inherited_npm_lifecycle_context(self):
+        build = (ROOT / "build_installer.ps1").read_text(encoding="utf-8")
+        self.assertIn(
+            "npm_(package_|lifecycle_|execpath$|node_execpath$|command$|config_local_prefix$)",
+            build,
+        )
 
     def test_installer_and_workflow_use_one_pywebview_build(self):
         installer = (ROOT / "installer" / "StreamSnipAI.iss").read_text(encoding="utf-8")

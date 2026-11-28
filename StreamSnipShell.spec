@@ -44,6 +44,13 @@ a = Analysis(
     noarchive=False,
     optimize=1,
 )
+# pywebview's built-in hook appends the Android APK after the spec data list;
+# remove that hook-provided payload because this installer targets Windows.
+a.datas = [
+    entry for entry in a.datas
+    if "pywebview-android.jar" not in str(entry[0])
+]
+
 pyz = PYZ(a.pure)
 
 exe = EXE(

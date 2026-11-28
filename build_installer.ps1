@@ -1,6 +1,16 @@
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
+# A parent npx/npm process can leave its own package root in child environment
+# variables. Remove that lifecycle context before invoking this project's npm.
+$staleNpmVariables = @(Get-ChildItem Env: | Where-Object {
+    $_.Name -match '^(npm_(package_|lifecycle_|execpath$|node_execpath$|command$|config_local_prefix$)|NPM_(PACKAGE_|LIFECYCLE_|PREFIX_))'
+})
+foreach ($variable in $staleNpmVariables) {
+    Remove-Item ("Env:" + $variable.Name) -ErrorAction SilentlyContinue
+}
+
+
 $dashboard = Join-Path $PSScriptRoot "dashboard"
 $dist = Join-Path $PSScriptRoot "dist"
 $shellDist = Join-Path $dist "StreamSnipAI"

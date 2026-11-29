@@ -128,6 +128,8 @@ class DesktopShellInstallerTests(unittest.TestCase):
         self.assertIn('@("-m", "venv", "--without-pip", $runtime)', runtime_creation)
         self.assertIn('& $runtimePython -m pip --version 2>$null | Out-Null', setup)
         self.assertIn("The existing StreamSnip AI runtime is missing pip; it will be rebuilt.", setup)
+        self.assertNotIn('-m pip install --upgrade pip', setup)
+        self.assertIn('$runtimePython -m pip --version', setup)
         self.assertIn("Install-StreamSnipBootstrapPip $python $runtimePython", runtime_creation)
         self.assertIn("pip.__file__", support)
         self.assertIn('glob("pip-*.dist-info")', support)

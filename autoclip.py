@@ -530,7 +530,14 @@ def check_app_update():
         "current": current,
         "latest": latest,
         "update": update_available,
-        "can_install": bool(update_available and installer_url and (digest or checksum_url)),
+        "installed": bool(installed.get("installed")),
+        "can_install": bool(
+            os.name == "nt"
+            and installed.get("installed")
+            and update_available
+            and installer_url
+            and (digest or checksum_url)
+        ),
         "url": release.get("html_url") or APP_RELEASES_URL,
         "installer_url": installer_url,
         "installer_name": installer_name,

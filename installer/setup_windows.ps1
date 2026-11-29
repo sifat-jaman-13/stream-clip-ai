@@ -57,16 +57,39 @@ function Mark-DependencyInstalled([string]$Name) {
 }
 
 function Remove-UntrustedPathEntries {
-    # The Codex desktop app can inject a virtual mount into PATH. When pip
-    # traverses that mount during wheel installation, Windows can raise
-    # WinError 448 ("untrusted mount point"). Exclude only this transient
-    # entry from the installer process; never change the user's saved PATH.
+    # The Codex desktop app can inject a virtual mount into PATH. Pip can
+    # raise WinError 448 when it traverses that mount during wheel install.
+    # Filter only that transient child-process entry; never edit saved PATH.
     $safeEntries = New-Object System.Collections.Generic.List[string]
     $removedTransientMount = $false
     foreach ($entry in ($env:Path -split ";")) {
-        $candidate = ([string]$entry).Trim().Trim('"').TrimEnd("\")
+        $candidate = ([string]$entry).Trim().Trim([char]34).TrimEnd([char]92)
         if (-not $candidate) { continue }
-        if ($candidate -match '(?i)\\OpenAI\\Codex\\bin
+        $leafName = Split-Path -LiteralPath $candidate -Leaf
+        $parentPath = Split-Path -LiteralPath $candidate -Parent
+        $parentName = Split-Path -LiteralPath $parentPath -Leaf
+        $grandparentPath = Split-Path -LiteralPath $parentPath -Parent
+        $grandparentName = Split-Path -LiteralPath $grandparentPath -Leaf
+        if ($leafName -ieq "bin" -and $parentName -ieq "Codex" -and $grandparentName -ieq "OpenAI") {
+            $removedTransientMount = $true
+            continue
+        }
+        $safeEntries.Add($candidate)
+    }
+    if ($removedTransientMount) {
+        $env:Path = $safeEntries -join ";"
+        Write-Host "Excluded a transient Codex virtual mount from this setup process PATH; Windows user and system PATH values were not changed." -ForegroundColor DarkGray
+    }
+}
+
+function Refresh-ProcessPath {
+    $machine = [Environment]::GetEnvironmentVariable("Path", "Machine")
+    $user = [Environment]::GetEnvironmentVariable("Path", "User")
+    $current = $env:Path
+    $parts = @($machine, $user, $current) | Where-Object { $_ }
+    $env:Path = $parts -join ";"
+    Remove-UntrustedPathEntries
+}
 function Get-Sha256([string]$Path) {
     $stream = [IO.File]::OpenRead($Path)
     $algorithm = [Security.Cryptography.SHA256]::Create()

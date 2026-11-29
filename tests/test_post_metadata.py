@@ -503,11 +503,9 @@ class PostMetadataTests(unittest.TestCase):
         self.assertIn("running away", result["description"].lower())
         self.assertFalse(result["needs_review"])
 
-    def test_short_transcript_uses_grounded_highlight_reason_for_gemini_copy(self):
+    def test_short_transcript_does_not_let_highlight_reason_validate_guessed_copy(self):
         transcript = "Oh my god why did that shit stop bro?"
-        reason = (
-            "A sudden stream stop makes the streamer ask why everything stopped mid-sentence."
-        )
+        reason = "A sudden stream stop makes the streamer ask why everything stopped mid-sentence."
         response = {
             "title": "A Sudden Stream Stop Leaves Him Confused",
             "description": (
@@ -518,15 +516,28 @@ class PostMetadataTests(unittest.TestCase):
             "hashtags": ["#streamer"],
         }
         with patch.object(post_metadata, "_provider_response", return_value=response) as request:
-            result = post_metadata.generate_social_copy(
-                transcript, "@ohnepixel", {"provider": "gemini"},
+            with self.assertRaisesRegex(post_metadata.AIProviderError, "too little speech context"):
+                post_metadata.generate_social_copy(
+                    transcript, "@ohnepixel", {"provider": "gemini"}, highlight_reason=reason,
+                )
+        request.assert_not_called()
+
+    def test_highlight_reason_cannot_validate_invented_race_details(self):
+        transcript = "I can't believe that happened bro, what was that?"
+        reason = "A race car launches at the start of the Monaco Grand Prix and crashes."
+        with self.assertRaisesRegex(post_metadata.AIProviderError, "two concrete details"):
+            post_metadata._validate_transcript_grounding(
+                "Immediate Chaos at the Start of the Race",
+                "The race car launches at the Monaco Grand Prix before a dramatic crash.",
+                transcript,
                 highlight_reason=reason,
             )
-        self.assertEqual(result["provider"], "gemini")
-        self.assertEqual(result["title"], response["title"])
-        self.assertEqual(result["description"], response["description"])
-        request.assert_called_once()
 
+    def test_title_anchor_suggestions_never_copy_facts_from_highlight_reason(self):
+        transcript = "I can't believe that happened bro, what was that?"
+        reason = "A race car launches at the start of the Monaco Grand Prix."
+        anchors = post_metadata._grounded_title_anchor_phrases(transcript, reason)
+        self.assertFalse(any(term in " ".join(anchors) for term in ("race", "Monaco", "Grand Prix")))
     def test_gemini_title_retry_includes_grounded_anchor_phrases(self):
         transcript = (
             "It can't stash outfits guys that's the difference to a car. "
@@ -578,7 +589,7 @@ class PostMetadataTests(unittest.TestCase):
             correction,
         )
         self.assertIn("two-seater", correction.lower())
-        self.assertIn("quick-kiss", correction.lower())
+        self.assertIn("quick kiss", correction.lower())
 
     def test_generate_social_copy_uses_specific_reason_when_gemini_and_ollama_fail(self):
         transcript = (

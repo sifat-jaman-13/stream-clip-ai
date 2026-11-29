@@ -52,10 +52,10 @@ class HighlightContextFlowTests(unittest.TestCase):
             "Everyone started laughing and the streamer could not believe it."
         )
         response = {
-            "title": "The Car Takes an Unexpected Trip Downhill",
+            "title": "The Car Rolls Down the Hill and Everyone Laughs",
             "description": (
-                "A routine drive turns into an uncontrolled downhill roll, catching the player completely off guard. "
-                "The sudden loss of control turns the car into the punchline and sparks laughter."
+                "The player thinks the car is safe, but it rolls down the hill. "
+                "Everyone starts laughing as the streamer reacts to the unexpected roll."
             ),
             "hashtags": ["#gaming", "#funny"],
         }
@@ -163,7 +163,7 @@ class HighlightContextFlowTests(unittest.TestCase):
         ]
         events = []
         ai_copy = {
-            "title": "The Car Takes an Unexpected Trip Downhill",
+            "title": "The Car Rolls Down the Hill and Everyone Laughs",
             "description": (
                 "A routine drive turns into an uncontrolled downhill roll, catching the player off guard. "
                 "The sudden loss of control turns the car into the punchline and sparks laughter."

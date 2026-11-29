@@ -45,8 +45,10 @@ def build_copy_prompt(transcript, creator_credit="", correction="", viral_score=
             "\nSELECTED VIRAL MOMENT — THIS IS THE MOMENT YOU ARE WRITING ABOUT:\n"
             f"Final viral score: {score_text}. This score has already passed the user's selection threshold.\n"
             f"Highlight analysis reason: {reason or 'No separate reason was returned.'}\n"
-            "Use this analysis as the editorial brief for the selected beat. Keep every factual claim grounded "
-            "in the transcript; the reason is context, not permission to invent visuals or events.\n"
+            "Use this analysis only to identify which already-selected beat deserves emphasis. It is NOT evidence. "
+            "The transcript is the only source of facts: do not introduce any person, object, game, location, action, "
+            "cause, outcome, or visual detail unless the transcript itself supports it. If the transcript is unclear, "
+            "write conservative copy or request review instead of guessing.\n"
         )
 
     return (
@@ -444,7 +446,9 @@ def _grounded_title_anchor_phrases(transcript, highlight_reason=""):
         "after", "about", "here", "there", "really", "just", "like",
     }
     candidates = {}
-    for source_text in (highlight_reason, transcript):
+    # Highlight analysis can be mistaken or overstate the moment. Only exact phrases from the
+    # selected clip transcript may be suggested as factual title anchors.
+    for source_text in (transcript,):
         words = re.findall(r"[A-Za-z0-9]+(?:[-'][A-Za-z0-9]+)*", str(source_text or ""))
         for size in (3, 2, 1):
             for start in range(max(0, len(words) - size + 1)):
@@ -475,8 +479,9 @@ def _grounded_title_anchor_phrases(transcript, highlight_reason=""):
 def _validate_transcript_grounding(title, description, transcript, highlight_reason=""):
     """Reject generic headlines and unsupported claims in selected-moment copy."""
     source = re.sub(r"\s+", " ", str(transcript or "")).lower()
-    grounding_source = source + " " + re.sub(r"\s+", " ", str(highlight_reason or "")).lower()
-    source_tokens = _grounding_tokens(grounding_source)
+    # Never let the AI-generated highlight explanation validate its own claims.
+    # It is an editorial hint only; the clip transcript is the sole evidence source.
+    source_tokens = _grounding_tokens(source)
     title_lower = str(title or "").strip().lower()
     if re.match(
         r"^(?:the moment\b|what happened next\b|the most chaotic way\b|"
@@ -710,14 +715,9 @@ def generate_social_copy(transcript, creator_credit, config, log=lambda _message
     transcript_word_count = len(re.findall(r"[A-Za-z0-9']+", transcript))
     if transcript_word_count < 10:
         transcript_anchors = _grounding_tokens(transcript)
-        reason_anchors = _grounding_tokens(highlight_reason)
-        reason_has_context = (
-            len(reason_anchors) >= 6
-            and bool(transcript_anchors.intersection(reason_anchors))
-        )
-        if not reason_has_context:
+        if len(transcript_anchors) < 5:
             raise AIProviderError(
-                "Transcript has too little speech context and no grounded highlight reason; review the clip instead."
+                "Transcript has too little speech context to support publishable copy; review the clip instead."
             )
     config = dict(config or {})
     provider = str(config.get("provider", "gemini")).strip().lower()

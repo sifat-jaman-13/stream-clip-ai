@@ -91,6 +91,40 @@ class DesktopShellInstallerTests(unittest.TestCase):
         self.assertIn("CAPTURE_RUNTIME_SMOKE_PASS", setup)
         self.assertIn("RENDER_RUNTIME_SMOKE_PASS", setup)
 
+    def test_setup_validates_the_packaged_dashboard_before_optional_authentication(self):
+        setup = (ROOT / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")
+        build = (ROOT / "build_installer.ps1").read_text(encoding="utf-8")
+        self.assertIn('"dashboard\\dist\\index.html"', setup)
+        self.assertLess(setup.index("$missingSourceFiles"), setup.rindex("Request-HuggingFaceToken"))
+        self.assertIn('(Join-Path $dashboard "dist\\index.html")', build)
+        self.assertLess(build.index("npm.cmd run build"), build.index("$required in @("))
+
+    def test_python_installer_probe_works_when_ensurepip_venv_bootstrap_is_broken(self):
+        setup = (ROOT / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")
+        compatibility = setup.split("function Test-PythonDependencyCompatibility", 1)[1].split(
+            "\nfunction Find-SupportedPython", 1
+        )[0]
+        runtime_creation = setup.split("if (-not $runtimeMatchesSelectedPython)", 1)[1].split(
+            "$requirementsHash", 1
+        )[0]
+
+        # The disposable probe bypasses ensurepip and seeds pip without touching
+        # the user's global Python environment.
+        self.assertIn('@("-m", "venv", "--without-pip", $probeRoot)', compatibility)
+        self.assertIn(
+            '@("-m", "pip", "--python", $probePython, "install", "--upgrade", "pip"',
+            compatibility,
+        )
+        self.assertIn("--dry-run", compatibility)
+        self.assertNotIn('@("-m", "venv", $probeRoot)', compatibility)
+
+        # The application runtime follows the same isolated bootstrap strategy.
+        self.assertIn('@("-m", "venv", "--without-pip", $runtime)', runtime_creation)
+        self.assertIn(
+            '@("-m", "pip", "--python", $runtimePython, "install", "--upgrade", "pip")',
+            runtime_creation,
+        )
+
     def test_user_python_and_ffmpeg_are_never_claimed_or_removed_without_ownership(self):
         setup = (ROOT / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")
         cleanup = (ROOT / "installer" / "uninstall_windows.ps1").read_text(encoding="utf-8")

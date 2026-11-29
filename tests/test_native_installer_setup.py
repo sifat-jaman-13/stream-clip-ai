@@ -160,7 +160,8 @@ class DesktopShellInstallerTests(unittest.TestCase):
             "\nfunction Get-Sha256", 1
         )[0]
 
-        self.assertIn('Split-Path -LiteralPath $candidate -Leaf', filter_function)
+        self.assertIn('[IO.Path]::GetFileName($candidate)', filter_function)
+        self.assertIn('[IO.Path]::GetDirectoryName($candidate)', filter_function)
         self.assertIn('$leafName -ieq "bin"', filter_function)
         self.assertIn('$parentName -ieq "Codex"', filter_function)
         self.assertIn('$grandparentName -ieq "OpenAI"', filter_function)

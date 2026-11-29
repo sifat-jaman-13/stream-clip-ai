@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+## [4.1.5] - 2026-11-29
+
+### Fixed
+- Exclude the transient OpenAI Codex virtual mount from the installer process PATH before pip installs. This prevents Windows `WinError 448` without modifying the user's persistent PATH.
+- Add a Windows PowerShell regression test for dependency installation with the untrusted mount present.
+
+
 ## [4.1.4] - 2026-11-29
 
 ### Fixed

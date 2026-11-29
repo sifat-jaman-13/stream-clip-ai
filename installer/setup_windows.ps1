@@ -104,23 +104,32 @@ function Test-SupportedPython([string]$File, [string[]]$Prefix = @()) {
 }
 
 function Test-PythonDependencyCompatibility($Python, [string]$RequirementsPath) {
-    # Resolve requirements in a disposable venv so the check never installs
-    # or upgrades packages in a user's global Python environment.
+    # Resolve requirements in a disposable venv. Create it without ensurepip:
+    # some valid newer CPython builds fail while ensurepip bootstraps its seed
+    # pip, even though the base interpreter's pip works correctly.
     $profilePath = New-StreamSnipRequirementsProfile $Python.Version $RequirementsPath
     $probeRoot = Join-Path $env:TEMP ("streamsnip-python-probe-" + [guid]::NewGuid().ToString("N"))
     $probePython = Join-Path $probeRoot "Scripts\python.exe"
     $ErrorActionPreference = "Continue"
     try {
-        $venvArgs = @($Python.Prefix) + @("-m", "venv", $probeRoot)
-        & $Python.File @venvArgs *> $null
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $probePython)) {
-            Write-Host "Skipping Python $($Python.Version): could not create a clean test environment." -ForegroundColor DarkYellow
+        $venvArgs = @($Python.Prefix) + @("-m", "venv", "--without-pip", $probeRoot)
+        $venvOutput = & $Python.File @venvArgs 2>&1
+        $venvExitCode = $LASTEXITCODE
+        if ($venvExitCode -ne 0 -or -not (Test-Path -LiteralPath $probePython)) {
+            $detail = @($venvOutput | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() } | Select-Object -Last 1)
+            $detailText = if ($detail.Count) { ": " + $detail[-1] } else { "" }
+            Write-Host "Skipping Python $($Python.Version): isolated environment creation failed$detailText" -ForegroundColor DarkYellow
             return $false
         }
 
-        & $probePython -m pip install --upgrade pip --disable-pip-version-check --quiet *> $null
+        # Seed pip in the disposable venv using the base interpreter. This
+        # avoids the ensurepip bootstrap that fails on some valid CPython builds.
+        $pipBootstrap = @($Python.Prefix) + @("-m", "pip", "--python", $probePython, "install", "--upgrade", "pip", "--disable-pip-version-check", "--quiet")
+        $bootstrapOutput = & $Python.File @pipBootstrap 2>&1
         if ($LASTEXITCODE -ne 0) {
-            Write-Host "Skipping Python $($Python.Version): pip could not be prepared in the temporary test environment." -ForegroundColor DarkYellow
+            $detail = @($bootstrapOutput | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() } | Select-Object -Last 1)
+            $detailText = if ($detail.Count) { ": " + $detail[-1] } else { "" }
+            Write-Host "Skipping Python $($Python.Version): isolated pip bootstrap failed$detailText" -ForegroundColor DarkYellow
             return $false
         }
 
@@ -532,7 +541,6 @@ try {
 
     Write-Host "StreamSnip AI setup" -ForegroundColor Cyan
     Write-Host "Setup log: $logPath"
-    Request-HuggingFaceToken
     $requiredSourceFiles = @(
         "autoclip.py",
         "api_server.py",
@@ -547,8 +555,9 @@ try {
     )
     $missingSourceFiles = @($requiredSourceFiles | Where-Object { -not (Test-Path (Join-Path $source $_)) })
     if ($missingSourceFiles.Count -gt 0) {
-        throw ("The StreamSnip AI package is incomplete. Missing: " + ($missingSourceFiles -join ", ") + ". Reinstall the application.")
+        throw ("The StreamSnip AI package is incomplete. Missing: " + ($missingSourceFiles -join ", ") + ". Rebuild and reinstall the application package.")
     }
+    Request-HuggingFaceToken
 
     # An existing app runtime is already isolated from the user's Python
     # installations. Reuse it when it is valid so an update is not blocked by
@@ -605,9 +614,13 @@ try {
             }
             try {
                 Write-Host "Creating StreamSnip AI's isolated runtime with Python $($python.Version)..." -ForegroundColor Cyan
-                $venvResult = Invoke-Python $python @("-m", "venv", $runtime)
+                $venvResult = Invoke-Python $python @("-m", "venv", "--without-pip", $runtime)
                 if ($venvResult -ne 0 -or -not (Test-Path $runtimePython)) {
                     throw "Could not create the StreamSnip AI Python runtime."
+                }
+                $pipSeedResult = Invoke-Python $python @("-m", "pip", "--python", $runtimePython, "install", "--upgrade", "pip")
+                if ($pipSeedResult -ne 0) {
+                    throw "Could not bootstrap pip into the isolated StreamSnip AI runtime."
                 }
                 $runtimeInfo = Test-SupportedPython $runtimePython
                 if (-not $runtimeInfo) { throw "The StreamSnip AI Python runtime is invalid." }

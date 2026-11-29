@@ -657,8 +657,11 @@ try {
         $dependenciesReady = ($LASTEXITCODE -eq 0)
         if ($savedMarker -ne $expectedMarker -or -not $dependenciesReady) {
             Write-Host "Installing StreamSnip AI dependencies. The first setup can take several minutes..." -ForegroundColor Cyan
-            & $runtimePython -m pip install --upgrade pip
-            if ($LASTEXITCODE -ne 0) { throw "Could not upgrade pip in the StreamSnip AI runtime." }
+            # Keep the tested bootstrap pip in place. Self-upgrading pip on
+            # Windows can traverse blocked virtual mount points in PATH and
+            # fail with WinError 448 before dependency installation begins.
+            & $runtimePython -m pip --version
+            if ($LASTEXITCODE -ne 0) { throw "The StreamSnip AI runtime pip bootstrap is not available." }
             Install-StreamSnipDependencies $runtimePython $requirements $python.Version
             if ($LASTEXITCODE -ne 0) { throw "Could not install StreamSnip AI dependencies." }
             Test-StreamSnipDependencyConsistency $runtimePython $python.Version

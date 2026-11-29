@@ -35,9 +35,10 @@ from ai_highlights import (AIAnalysisCancelled, AIProviderError, DEFAULT_GEMINI_
                            DEFAULT_HUGGINGFACE_MODEL, RETIRED_GEMINI_MODELS,
                            ollama_models, select_moments, test_provider)
 from post_metadata import (DEFAULT_GEMINI_COPY_MODEL, build_hook_word_copy,
-                            build_transcript_fallback, generate_social_copy)
+                            build_transcript_fallback, generate_social_copy,
+                            social_copy_provider_configured)
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.2.1"
+APP_VERSION = "4.2.2"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -3369,6 +3370,35 @@ class Engine:
                 raise
         return []
 
+    def transcribe_metadata_clip(self, path):
+        """Re-transcribe a rendered clip with large-v3 when the first pass cannot support post copy."""
+        audio = self.load_audio(path)
+        if audio is None:
+            return ""
+        try:
+            import onnxruntime  # noqa: F401
+            vad_filter = True
+        except ImportError:
+            vad_filter = False
+            self.log("ONNX Runtime is unavailable; high-accuracy metadata transcription will run without optional VAD.")
+        model = self.get_model("large-v3")
+        segments, _info = model.transcribe(
+            audio,
+            language="en",
+            word_timestamps=False,
+            vad_filter=vad_filter,
+            condition_on_previous_text=False,
+            beam_size=5,
+        )
+        text = re.sub(
+            r"\\s+",
+            " ",
+            " ".join(str(segment.text or "").strip() for segment in segments),
+        ).strip()
+        if text:
+            self.log(f"High-accuracy metadata transcription recovered {len(text.split())} word(s) from the rendered clip.")
+        return text
+
     # ---- moment detection
     def rms_per_second(self, path):
         cmd = [ffmpeg_exe(), "-v", "quiet", "-i", str(path), "-vn", "-ac", "1", "-ar", "8000", "-f", "f32le", "-"]
@@ -3555,7 +3585,14 @@ class Engine:
             # Reuse the exact provider selected for highlight detection; there is no separate copy provider.
             provider = str(ai_cfg.get("provider", "gemini")).strip().lower()
             if metadata_transcript and provider in {"ollama", "gemini", "huggingface", "custom", "openai", "anthropic"}:
-                post_copy = generate_social_copy(metadata_transcript, tag, ai_cfg, log=self.log)
+                if social_copy_provider_configured(ai_cfg):
+                    post_copy = generate_social_copy(metadata_transcript, tag, ai_cfg, log=self.log)
+                else:
+                    self.log(
+                        f"{provider.title()} social-copy credentials/model are not configured; "
+                        "using transcript-grounded fallback instead of claiming AI copy was generated."
+                    )
+                    post_copy = build_transcript_fallback(metadata_transcript, tag)
             elif metadata_transcript and provider == "hooks":
                 self.log("Hook words is selected; the strongest exact hook phrase is used as the title.")
                 hook_terms = dict(load_custom())
@@ -3569,6 +3606,28 @@ class Engine:
             )
             if transcript:
                 post_copy = build_transcript_fallback(transcript, tag)
+        if not post_copy or post_copy.get("needs_review"):
+            try:
+                self.log("First-pass post copy is incomplete; retrying metadata transcription on the rendered clip with Whisper large-v3.")
+                recovered_transcript = self.transcribe_metadata_clip(self.out_dir / tmp)
+                if recovered_transcript and recovered_transcript.casefold() != metadata_transcript.casefold():
+                    recovered_copy = None
+                    if social_copy_provider_configured(ai_cfg):
+                        try:
+                            recovered_copy = generate_social_copy(recovered_transcript, tag, ai_cfg, log=self.log)
+                        except Exception as exc:
+                            self.log(f"High-accuracy AI post copy was unavailable; using transcript-grounded copy: {str(exc)[:180]}")
+                    if not recovered_copy:
+                        recovered_copy = build_transcript_fallback(recovered_transcript, tag)
+                    if recovered_copy:
+                        post_copy = recovered_copy
+                        metadata_transcript = recovered_transcript
+                        transcript = recovered_transcript
+                        self.log("Replaced the generic first-pass review copy with metadata from the recovered clip transcript.")
+            except Stopped:
+                raise
+            except Exception as exc:
+                self.log(f"High-accuracy metadata retry could not complete; retaining review copy: {str(exc)[:220]}")
         if post_copy and post_copy.get("needs_review"):
             self.log("Transcript copy is low-confidence. Review this clip's title and description before posting.")
         if post_copy and cfg.get("profanity_filter_enabled", True):

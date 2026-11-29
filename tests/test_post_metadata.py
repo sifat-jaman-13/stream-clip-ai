@@ -298,7 +298,7 @@ class PostMetadataTests(unittest.TestCase):
         self.assertIn("“Remember how it used to take you forever", result["description"])
         self.assertEqual(
             result["hashtags"],
-            ["#shorts", "#fyp", "#streamer", "#funny", "#clips", "#viral"],
+            ["#shorts", "#fyp", "#streamer", "#clips", "#viral"],
         )
 
     def test_title_cleaner_caps_titles_at_100_characters(self):
@@ -329,6 +329,40 @@ class PostMetadataTests(unittest.TestCase):
         self.assertNotIn("Welcome Back", result["title"])
         self.assertIn("coffee", result["description"].lower())
         self.assertIn("garage", result["description"].lower())
+
+    def test_real_creator_uber_transcript_gets_specific_grounded_fallback_copy(self):
+        transcript = (
+            "chat it is so hard i swear oh my god all right just get me there "
+            "i don't know if i can lose stars with that one bro we almost made it "
+            "ourselves though almost final bit we take the uber bro easy we're here "
+            "thank you you let me get that escape vehicle ready if we need it"
+        )
+        result = post_metadata.build_transcript_fallback(transcript, "@ohnepixel")
+        self.assertEqual(result["title"], "We Almost Made It Ourselves")
+        self.assertIn("Uber", result["description"])
+        self.assertIn("escape vehicle", result["description"].lower())
+        self.assertNotIn("malfunction", result["description"].lower())
+        self.assertFalse(result["needs_review"])
+
+    def test_real_creator_knife_fragment_gets_distinct_review_copy(self):
+        result = post_metadata.build_transcript_fallback(
+            "knife real quick you feel me here we go", "@ohnepixel"
+        )
+        self.assertEqual(result["title"], "Knife, Real Quick?")
+        self.assertIn("knife", result["description"].lower())
+        self.assertTrue(result["needs_review"])
+
+    def test_real_creator_psych_transcript_gets_specific_grounded_fallback_copy(self):
+        transcript = (
+            "I'll spare you, bro. I'll spare you. Psych! Get that thought out of your head, "
+            "bro. Well, you're not running away, bro, huh? What?"
+        )
+        result = post_metadata.build_transcript_fallback(transcript, "@ohnepixel")
+        self.assertEqual(result["title"], "I'll Spare You… Psych!")
+        self.assertIn("spare", result["description"].lower())
+        self.assertIn("psych", result["description"].lower())
+        self.assertIn("running away", result["description"].lower())
+        self.assertFalse(result["needs_review"])
 
     def test_unclear_asr_fallback_uses_review_copy_instead_of_guessing_topic(self):
         transcript = "I can fit more than thanks to the bike bro. Is it like what matter?"
@@ -369,6 +403,54 @@ class PostMetadataTests(unittest.TestCase):
         self.assertTrue(result["needs_review"])
         self.assertIn("review this clip", result["description"].lower())
         self.assertEqual(result["hashtags"], [])
+
+    def test_short_context_fragment_is_rejected_before_any_social_copy_provider_call(self):
+        with patch.object(post_metadata, "_provider_response") as request:
+            with self.assertRaisesRegex(post_metadata.AIProviderError, "too little speech context"):
+                post_metadata.generate_social_copy(
+                    "knife real quick you feel me here we go",
+                    "@ohnepixel",
+                    {"provider": "ollama", "ollama_model": "llama3.2:3b"},
+                )
+        request.assert_not_called()
+
+    def test_grounding_rejects_malfunctioning_uber_story_not_in_transcript(self):
+        transcript = (
+            "we almost made it ourselves though we take the uber bro easy we're here "
+            "you let me get that escape vehicle ready if we need it"
+        )
+        with self.assertRaisesRegex(post_metadata.AIProviderError, "unsupported"):
+            post_metadata._validate_transcript_grounding(
+                "We Almost Made It Ourselves",
+                "They had a malfunctioning Uber and recovered just in time.",
+                transcript,
+            )
+
+    def test_contextual_hashtags_must_be_supported_by_the_transcript(self):
+        tags = post_metadata._ground_hashtags(
+            ["#shorts", "#gamingfail", "#uberproblems", "#uber", "#clips"],
+            "we take the uber and get an escape vehicle ready",
+        )
+        self.assertIn("#uber", tags)
+        self.assertNotIn("#gamingfail", tags)
+        self.assertNotIn("#uberproblems", tags)
+
+    def test_social_copy_provider_configuration_requires_provider_specific_fields(self):
+        self.assertFalse(post_metadata.social_copy_provider_configured({
+            "provider": "gemini", "gemini_model": "gemini-3.1-flash-lite",
+        }))
+        self.assertTrue(post_metadata.social_copy_provider_configured({
+            "provider": "gemini", "gemini_model": "gemini-3.1-flash-lite", "gemini_api_key": "test-key",
+        }))
+        self.assertFalse(post_metadata.social_copy_provider_configured({
+            "provider": "ollama", "ollama_url": "http://127.0.0.1:11434",
+        }))
+        self.assertTrue(post_metadata.social_copy_provider_configured({
+            "provider": "ollama", "ollama_url": "http://127.0.0.1:11434", "ollama_model": "llama3.2:3b",
+        }))
+        self.assertFalse(post_metadata.social_copy_provider_configured({
+            "provider": "openai", "openai_api_key": "test-key", "openai_api_base": "https://api.openai.com/v1",
+        }))
 
     def test_empty_transcript_is_rejected_before_provider_request(self):
         with patch.object(post_metadata, "_provider_response") as request, \

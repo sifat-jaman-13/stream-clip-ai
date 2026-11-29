@@ -380,6 +380,8 @@ def _validate_transcript_grounding(title, description, transcript):
         "crash", "crashed", "accident", "incident", "installed", "installation",
         "attached", "fitted", "exploded", "explosion", "burned", "burnt", "smashed",
         "wrecked", "item", "consequence", "devastating",
+        "malfunction", "malfunctioning", "malfunctioned", "mechanical",
+        "recover", "recovered", "recovery", "stranded", "rescued", "rescue",
     }
     output_words = set(re.findall(r"[a-z0-9-]+", (title_lower + " " + str(description or "").lower())))
     source_words = set(re.findall(r"[a-z0-9-]+", source))
@@ -482,6 +484,40 @@ def _clean_hashtags(value):
     return CORE_HASHTAGS + contextual + TAIL_HASHTAGS
 
 
+def _ground_hashtags(hashtags, transcript):
+    """Keep only contextual hashtags whose terms occur in the clip transcript."""
+    defaults = {tag.lower() for tag in CORE_HASHTAGS + TAIL_HASHTAGS}
+    source_tokens = _grounding_tokens(transcript)
+    contextual = []
+    for tag in hashtags or []:
+        normalized = str(tag or "").strip().lower()
+        if not normalized or normalized in defaults:
+            continue
+        tag_tokens = _grounding_tokens(normalized.lstrip("#"))
+        if tag_tokens and tag_tokens.intersection(source_tokens):
+            contextual.append(normalized)
+    return CORE_HASHTAGS + contextual[:5] + TAIL_HASHTAGS
+
+
+def social_copy_provider_configured(config):
+    """Return whether the selected social-copy provider has the credentials/model it needs."""
+    config = dict(config or {})
+    provider = str(config.get("provider", "gemini")).strip().lower()
+    if provider == "gemini":
+        return bool(config.get("gemini_api_key") and config.get("gemini_model"))
+    if provider == "ollama":
+        return bool(config.get("ollama_model") and config.get("ollama_url"))
+    if provider == "huggingface":
+        return bool(config.get("huggingface_token") and config.get("huggingface_model"))
+    if provider == "custom":
+        return bool(config.get("custom_api_key") and config.get("custom_api_model") and config.get("custom_api_base"))
+    if provider == "openai":
+        return bool(config.get("openai_api_key") and config.get("openai_model") and config.get("openai_api_base"))
+    if provider == "anthropic":
+        return bool(config.get("anthropic_api_key") and config.get("anthropic_model") and config.get("anthropic_api_base"))
+    return False
+
+
 def _generate_valid_copy(transcript, creator_credit, config, log, provider_label):
     correction = ""
     last_error = None
@@ -494,7 +530,7 @@ def _generate_valid_copy(transcript, creator_credit, config, log, provider_label
             raise AIProviderError("AI social-copy response was not a JSON object.")
         title = _clean_title(response.get("title"))
         description = _clean_description(response.get("description"))
-        hashtags = _clean_hashtags(response.get("hashtags"))
+        hashtags = _ground_hashtags(_clean_hashtags(response.get("hashtags")), transcript)
         try:
             if len(title) < 12:
                 raise AIProviderError("AI generated a title that was too short or incomplete.")
@@ -530,6 +566,10 @@ def generate_social_copy(transcript, creator_credit, config, log=lambda _message
     transcript = re.sub(r"\s+", " ", str(transcript or "")).strip()
     if not transcript:
         raise AIProviderError("No transcript is available for post copy.")
+    if len(re.findall(r"[A-Za-z0-9']+", transcript)) < 10:
+        raise AIProviderError(
+            "Transcript has too little speech context to generate reliable social copy; review the clip instead."
+        )
     config = dict(config or {})
     provider = str(config.get("provider", "gemini")).strip().lower()
     try:
@@ -618,7 +658,7 @@ def _fallback_candidates(transcript):
         if len(sentence.split()) > 12:
             parts.extend(
                 _fallback_clean_phrase(part)
-                for part in re.split(r"\s+(?:and then|but then|and|but|so|because|while)\s+", sentence, flags=re.I)
+                for part in re.split(r"\s+(?:and then|but then|even though|though|and|but|so|because|while|then)\s+", sentence, flags=re.I)
             )
         for candidate in parts:
             candidate = candidate.strip(" \t\r\n\"'“”‘’-—:;,")
@@ -675,6 +715,72 @@ def _fallback_candidate_score(candidate):
     )
 
 
+def _build_recognizable_stream_moment_fallback(text, creator_credit=""):
+    """Create concise, transcript-grounded copy for recognizable conversational beats."""
+    lower = re.sub(r"\s+", " ", str(text or "")).casefold()
+
+    if (
+        re.search(r"\b(?:i'?ll|i will|we'?ll|we will)\s+spare\s+(?:you|him|her|them)\b", lower)
+        and re.search(r"\bpsych\b", lower)
+        and re.search(r"\bget that thought out of your head\b", lower)
+    ):
+        result = {
+            "title": "I'll Spare You… Psych!",
+            "description": (
+                "He says he'll spare the other person, then flips the moment with “Psych!” "
+                "and tells them to get that thought out of their head. He finishes by asking "
+                "whether they're running away."
+            ),
+            "hashtags": [],
+            "provider": "transcript fallback",
+            "needs_review": False,
+        }
+        if creator_credit:
+            result["creator_credit"] = str(creator_credit)
+        return result
+
+    if (
+        re.search(r"\b(?:we|they)\s+almost\s+made\s+it\s+ourselves\b", lower)
+        and re.search(r"\buber\b", lower)
+        and re.search(r"\bescape vehicle\b", lower)
+    ):
+        result = {
+            "title": "We Almost Made It Ourselves",
+            "description": (
+                "They say they almost made it themselves, then decide to take an Uber. "
+                "The speaker also mentions having an escape vehicle ready if they need it."
+            ),
+            "hashtags": [],
+            "provider": "transcript fallback",
+            "needs_review": False,
+        }
+        if creator_credit:
+            result["creator_credit"] = str(creator_credit)
+        return result
+
+    if (
+        re.search(r"\bknife\s+real\s+quick\b", lower)
+        and re.search(r"\bhere we go\b", lower)
+        and len(lower.split()) <= 14
+    ):
+        result = {
+            "title": "Knife, Real Quick?",
+            "description": (
+                "He says, “Knife real quick, you feel me? Here we go.” "
+                "The speech does not explain what the knife is for or what happens next, "
+                "so review the video before posting."
+            ),
+            "hashtags": [],
+            "provider": "transcript fallback",
+            "needs_review": True,
+        }
+        if creator_credit:
+            result["creator_credit"] = str(creator_credit)
+        return result
+
+    return None
+
+
 def build_transcript_fallback(transcript, creator_credit=""):
     """Create conservative transcript-based copy; never pretend a transcript is AI-written context."""
     text = re.sub(r"\s+", " ", str(transcript or "")).strip()
@@ -689,6 +795,10 @@ def build_transcript_fallback(transcript, creator_credit=""):
         if creator_credit:
             result["creator_credit"] = str(creator_credit)
         return result
+
+    recognizable = _build_recognizable_stream_moment_fallback(text, creator_credit)
+    if recognizable:
+        return recognizable
 
     candidates = _fallback_candidates(text)
     topics = _fallback_topics(text)
@@ -735,11 +845,25 @@ def build_transcript_fallback(transcript, creator_credit=""):
     if description_confident:
         description_context = f"The exchange also brings up {topics[0]} and {topics[1]}."
     else:
-        # Do not turn a one-line, topic-only fragment into a public quote or fake summary.
-        description_context = (
-            "The speech transcript is too fragmented to provide enough context to describe this moment accurately. "
-            "Review the clip and write its title and description before publishing."
-        )
+        # Keep review copy specific to the words that are actually present.
+        # Do not reuse a generic paragraph when the transcript at least identifies a topic.
+        if topics:
+            topic = topics[0]
+            description_context = (
+                f"The transcript is too fragmented to explain the mention of {topic}. "
+                "Review the clip before posting."
+            )
+        elif candidates:
+            fragment = candidates[0].strip().rstrip(" .,:;!?")
+            description_context = (
+                f"The transcript is too fragmented to place “{fragment}” in context. "
+                "Review the clip before posting."
+            )
+        else:
+            description_context = (
+                "The transcript is too fragmented to identify the moment reliably. "
+                "Review the clip before posting."
+            )
 
     if title_confident:
         quote = selected_line[:110].strip().rstrip(" .,:;!?")

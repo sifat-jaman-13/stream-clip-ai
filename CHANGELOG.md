@@ -1,5 +1,19 @@
 ## [Unreleased]
 
+## [4.2.2] - 2026-11-29
+
+### Fixed
+- When first-pass clip speech cannot support reliable title/description copy, re-transcribe the rendered clip with Whisper large-v3 on the available GPU before creating fallback copy.
+- Run metadata retry without optional VAD when ONNX Runtime is unavailable, rather than failing the clip.
+- Produce specific, transcript-grounded fallback titles and descriptions for recognizable moments; retain review status for short fragments that do not provide enough context.
+- Make review descriptions refer to detected transcript topics/fragments instead of repeating the same generic paragraph across unrelated clips.
+- Reject unsupported AI-copy claims such as invented malfunction/recovery events, avoid generative requests for very short transcripts, and filter contextual hashtags that are not grounded in the transcript.
+- Verify the selected AI provider has its required key, model, and endpoint before generating social copy; use transparent transcript fallback when it is not configured.
+
+### Tests
+- Add real-creator transcript cases for the Uber/escape-vehicle exchange, the short knife fragment, and the “Psych!” exchange.
+- Add regression coverage for large-v3 metadata transcription, optional VAD absence, unsupported AI claims, and transcript-grounded hashtags.
+
 ## [4.2.1] - 2026-11-29
 
 ### Fixed

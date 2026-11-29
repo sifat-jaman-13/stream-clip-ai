@@ -1127,6 +1127,28 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(store.get("ai", "openai_api_key"), "openai-private-key")
         self.assertEqual(store.get("ai", "anthropic_api_key"), "anthropic-private-key")
 
+    def test_metadata_retry_uses_large_v3_and_disables_optional_vad_when_unavailable(self):
+        engine = object.__new__(autoclip.Engine)
+        engine.load_audio = MagicMock(return_value=autoclip.np.ones(32000, dtype=autoclip.np.float32))
+        engine.log = MagicMock()
+        model = MagicMock()
+        model.transcribe.return_value = (
+            iter([types.SimpleNamespace(text="I'll spare you. Psych! Get that thought out of your head.")]),
+            None,
+        )
+        engine.get_model = MagicMock(return_value=model)
+
+        with patch.dict(sys.modules, {"onnxruntime": None}):
+            transcript = engine.transcribe_metadata_clip("rendered.mp4")
+
+        self.assertEqual(
+            transcript,
+            "I'll spare you. Psych! Get that thought out of your head.",
+        )
+        engine.get_model.assert_called_once_with("large-v3")
+        self.assertFalse(model.transcribe.call_args.kwargs["vad_filter"])
+        self.assertEqual(model.transcribe.call_args.kwargs["beam_size"], 5)
+
     def test_creator_target_identity_normalizes_twitch_and_youtube_variants(self):
         self.assertEqual(
             autoclip.creator_target_identity("https://www.twitch.tv/Test_Channel/?ref=sidebar"),
@@ -1867,7 +1889,7 @@ class RegressionTests(unittest.TestCase):
             "compute_device": "cpu",
         })
         engine = autoclip.Engine(cfg, lambda *_: None)
-        engine.ai_cfg_for_render = {"provider": "gemini", "metadata_copy_enabled": "false"}
+        engine.ai_cfg_for_render = {"provider": "gemini", "gemini_api_key": "test-key", "gemini_model": "gemini-3.1-flash-lite", "metadata_copy_enabled": "false"}
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
 
@@ -1879,7 +1901,8 @@ class RegressionTests(unittest.TestCase):
                  patch.object(autoclip, "make_ass") as make_ass_mock, \
                  patch.object(autoclip, "run", side_effect=fake_run) as render_run, \
                  patch.object(autoclip, "has_nvenc", return_value=False), \
-                 patch.object(autoclip, "ffmpeg_exe", return_value="ffmpeg"), \
+                 patch.object(autoclip, "ffmpeg_exe", return_value="ffmpeg"),  \
+                 patch.object(autoclip, "ffmpeg_cuda_decode_args", return_value=[]),  \
                  patch.object(autoclip, "load_ai_settings", return_value={
                      "provider": "gemini", "metadata_copy_enabled": "false"
                  }), \
@@ -1943,7 +1966,8 @@ class RegressionTests(unittest.TestCase):
         })
         logs = []
         engine = autoclip.Engine(cfg, lambda kind, value: logs.append((kind, value)))
-        engine.ai_cfg_for_render = {"provider": "gemini"}
+        engine.ai_cfg_for_render = {"provider": "gemini", "gemini_api_key": "test-key", "gemini_model": "gemini-3.1-flash-lite"}
+        engine.transcribe_metadata_clip = MagicMock(return_value="That was unbelievable!")
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
 
@@ -3817,7 +3841,7 @@ class RegressionTests(unittest.TestCase):
     def test_renderer_beeps_profanity_and_sanitizes_ai_generated_metadata(self):
         cfg = autoclip.clean_cfg({})
         engine = autoclip.Engine(cfg, lambda *_: None)
-        engine.ai_cfg_for_render = {"provider": "gemini"}
+        engine.ai_cfg_for_render = {"provider": "gemini", "gemini_api_key": "test-key", "gemini_model": "gemini-3.1-flash-lite"}
         words = [
             (10.2, 10.6, "This"),
             (10.6, 11.2, "fucking"),

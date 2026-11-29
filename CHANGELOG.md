@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+## [4.1.4] - 2026-11-29
+
+### Fixed
+- Fix Python 3.15 pip bootstrap under Windows PowerShell 5.1 by running the quoted probe from a temporary script file instead of passing multiline code through `-c`.
+- Keep the working runtime pip in place instead of self-upgrading through Windows virtual mount points that can fail with WinError 448.
+- Wire Settings' app-update action to the native updater: verify the official GitHub installer SHA-256, close the app gracefully, install, and relaunch.
+- Restrict automatic native installer handoff to registered desktop installations; source checkouts are directed to the official release page.
+
+
 ## [4.1.3] - 2026-11-29
 
 ### Fixed

@@ -1,3 +1,13 @@
+## [4.2.5] - 2026-11-30
+
+### Fixed
+- Make Clip Library > Open folder open the shared creator-records directory, where each creator's live clips, recordings, and VOD clips are stored, instead of the unrelated legacy output folder.
+- Keep the filesystem path internal; the Open folder action reports success without exposing a local path to the UI.
+
+### Tests
+- Verify the authenticated Clip Library open-folder API delegates to the creator-records directory.
+- Verify the creator-records folder helper opens the shared creator root.
+
 ## [Unreleased]
 
 ## [4.2.4] - 2026-11-29

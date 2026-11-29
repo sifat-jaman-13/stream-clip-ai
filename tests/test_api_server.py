@@ -234,6 +234,30 @@ class APIServerTests(unittest.TestCase):
         self.assertEqual(payload["settings"], autoclip.CORE.default_settings)
         self.assertNotIn("gemini_api_key", payload["ai"])
 
+    def test_clip_library_open_folder_opens_creator_records_root(self):
+        app = create_app(
+            autoclip.AppRoutes,
+            token=autoclip.TOKEN,
+            quit_event=autoclip.QUIT,
+            begin_window_lease=autoclip.begin_window_lease,
+            end_window_lease=autoclip.end_window_lease,
+            find_clip_path=autoclip.find_clip_path,
+            clip_regex=autoclip.CLIP_RE,
+            product_name=autoclip.PRODUCT_NAME,
+            version=autoclip.APP_VERSION,
+        )
+        with patch.object(autoclip.CORE, "open_creators_folder", return_value={"ok": True}) as open_root:
+            status, _headers, body = asyncio.run(asgi_request(
+                app,
+                method="POST",
+                path="/api/open_folder",
+                headers={"X-Token": autoclip.TOKEN, "Content-Type": "application/json"},
+                body=b"{}",
+            ))
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"ok": True})
+        open_root.assert_called_once_with()
+
     def test_health_endpoint_reports_running_api(self):
         app = self.create_app()
         status, headers, body = asyncio.run(asgi_request(app, path="/api/health"))

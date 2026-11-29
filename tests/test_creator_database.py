@@ -95,7 +95,7 @@ class CreatorDatabaseTests(unittest.TestCase):
                     result = core.open_creators_folder()
                     expected = Path(folder) / "creators"
                     self.assertTrue(expected.is_dir())
-                    self.assertEqual(result["path"], str(expected))
+                    self.assertEqual(result, {"ok": True})
                     open_folder.assert_called_once_with(expected)
 
     def test_legacy_creator_json_is_migrated_and_removed(self):

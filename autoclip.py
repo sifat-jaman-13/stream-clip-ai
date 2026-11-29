@@ -37,7 +37,7 @@ from ai_highlights import (AIAnalysisCancelled, AIProviderError, DEFAULT_GEMINI_
 from post_metadata import (DEFAULT_GEMINI_COPY_MODEL, build_metadata_failure_copy,
                             generate_social_copy, social_copy_provider_configured)
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.2.4"
+APP_VERSION = "4.2.5"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -4426,7 +4426,7 @@ class Core:
         folder = _data_root / "creators"
         folder.mkdir(parents=True, exist_ok=True)
         open_folder(folder)
-        return {"ok": True, "path": str(folder)}
+        return {"ok": True}
 
     def start_vod_watch(self, creator_id):
         creator_id = re.sub(r"[^A-Za-z0-9_-]", "", str(creator_id))[:48]
@@ -6853,7 +6853,7 @@ class AppRoutes:
                     CORE.push(f"Updated SQL clip metadata for {name}")
                     return self._send(200, {"ok": True, **saved})
                 if path == "/api/open_folder":
-                    open_folder(OUT); return self._send(200, {"ok": True})
+                    return self._send(200, CORE.open_creators_folder())
                 if path == "/api/output-preview":
                     return self._send(200, {"video": grab_output_preview(
                         str(body.get("mode", "live")), str(body.get("target", "")), body.get("settings")

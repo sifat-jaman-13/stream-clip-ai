@@ -151,6 +151,21 @@ class DesktopShellInstallerTests(unittest.TestCase):
         self.assertIn('$ErrorActionPreference = "Continue"', bootstrap)
         self.assertIn('Remove-Item -LiteralPath $probePath', bootstrap)
 
+    def test_setup_filters_only_transient_codex_mount_from_process_path(self):
+        setup = (ROOT / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")
+        filter_function = setup.split("function Remove-UntrustedPathEntries", 1)[1].split(
+            "\nfunction Refresh-ProcessPath", 1
+        )[0]
+        refresh_function = setup.split("function Refresh-ProcessPath", 1)[1].split(
+            "\nfunction Get-Sha256", 1
+        )[0]
+
+        self.assertIn(r"\\OpenAI\\Codex\\bin$", filter_function)
+        self.assertIn('$env:Path = $safeEntries -join ";"', filter_function)
+        self.assertIn("Remove-UntrustedPathEntries", refresh_function)
+        self.assertIn("user and system PATH values were not changed", filter_function)
+        self.assertNotIn("SetEnvironmentVariable", filter_function)
+
     def test_user_python_and_ffmpeg_are_never_claimed_or_removed_without_ownership(self):
         setup = (ROOT / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")
         cleanup = (ROOT / "installer" / "uninstall_windows.ps1").read_text(encoding="utf-8")

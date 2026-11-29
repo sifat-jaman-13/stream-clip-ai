@@ -1,3 +1,13 @@
+## [4.3.1] - 2026-11-30
+
+### Fixed
+- Allow a short clip transcript to use the selected AI highlight reason as additional grounded context for Gemini title/description generation.
+- Keep the normal title, description, and grounding validators active; short transcripts without a sufficiently detailed, transcript-linked highlight reason still require review.
+
+### Tests
+- Verify a short reaction can receive validated Gemini social copy when the selected highlight reason supplies concrete context.
+- Verify short transcript-only fragments remain blocked from unsupported social-copy generation.
+
 ## [4.3.0] - 2026-11-30
 
 ### Fixed

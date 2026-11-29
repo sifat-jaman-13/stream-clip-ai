@@ -442,6 +442,30 @@ class PostMetadataTests(unittest.TestCase):
         self.assertIn("running away", result["description"].lower())
         self.assertFalse(result["needs_review"])
 
+    def test_short_transcript_uses_grounded_highlight_reason_for_gemini_copy(self):
+        transcript = "Oh my god why did that shit stop bro?"
+        reason = (
+            "A sudden stream stop makes the streamer ask why everything stopped mid-sentence."
+        )
+        response = {
+            "title": "A Sudden Stream Stop Leaves Him Confused",
+            "description": (
+                "A sudden stream stop interrupts the moment, and the streamer immediately asks "
+                "why it stopped. The abrupt interruption leaves the reaction short and confused, "
+                "with no further context in the clip."
+            ),
+            "hashtags": ["#streamer"],
+        }
+        with patch.object(post_metadata, "_provider_response", return_value=response) as request:
+            result = post_metadata.generate_social_copy(
+                transcript, "@ohnepixel", {"provider": "gemini"},
+                highlight_reason=reason,
+            )
+        self.assertEqual(result["provider"], "gemini")
+        self.assertEqual(result["title"], response["title"])
+        self.assertEqual(result["description"], response["description"])
+        request.assert_called_once()
+
     def test_generate_social_copy_uses_specific_reason_when_gemini_and_ollama_fail(self):
         transcript = (
             "It can't stash outfits guys that's the difference to a car. "

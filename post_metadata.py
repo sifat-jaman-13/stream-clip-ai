@@ -612,10 +612,18 @@ def generate_social_copy(transcript, creator_credit, config, log=lambda _message
     transcript = re.sub(r"\s+", " ", str(transcript or "")).strip()
     if not transcript:
         raise AIProviderError("No transcript is available for post copy.")
-    if len(re.findall(r"[A-Za-z0-9']+", transcript)) < 10:
-        raise AIProviderError(
-            "Transcript has too little speech context to generate reliable social copy; review the clip instead."
+    transcript_word_count = len(re.findall(r"[A-Za-z0-9']+", transcript))
+    if transcript_word_count < 10:
+        transcript_anchors = _grounding_tokens(transcript)
+        reason_anchors = _grounding_tokens(highlight_reason)
+        reason_has_context = (
+            len(reason_anchors) >= 6
+            and bool(transcript_anchors.intersection(reason_anchors))
         )
+        if not reason_has_context:
+            raise AIProviderError(
+                "Transcript has too little speech context and no grounded highlight reason; review the clip instead."
+            )
     config = dict(config or {})
     provider = str(config.get("provider", "gemini")).strip().lower()
     try:

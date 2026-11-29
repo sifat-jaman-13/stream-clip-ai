@@ -1,3 +1,15 @@
+## [4.3.4] - 2026-11-30
+
+### Fixed
+- Apply full Gemini text-model discovery and failover to clip title/description generation as well as highlight scoring.
+- Keep the last Gemini model that successfully generated valid social copy at the front of the queue for later clips, and move off it only when it becomes unavailable.
+- Skip Gemini models immediately on model-not-found or unsupported-model responses; retry transient service failures before moving to the next model.
+- Keep the Gemini copy model list and active model in process-local caches without storing API keys in cache keys or logs.
+
+### Tests
+- Verify social-copy generation discovers models beyond the hardcoded fallback list.
+- Verify a successful Gemini fallback remains preferred on the next clip and failover resumes when that model disappears.
+- Verify the legacy media-migration test always uses one isolated SQLite database path across platforms.
 ## [4.3.3] - 2026-11-30
 
 ### Fixed

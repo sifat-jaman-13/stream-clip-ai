@@ -3,13 +3,18 @@ import re
 import time
 import urllib.parse
 
-from ai_highlights import AIProviderError, _extract_json, _json_request, ollama_models
+from ai_highlights import (
+    AIProviderError, _extract_json, _json_request, ollama_models,
+    _gemini_available_models, _gemini_cache_id, _GEMINI_ACTIVE_CACHE,
+    _GEMINI_MODEL_CACHE, _GEMINI_CACHE_IDS_LOCK,
+)
 
 # Keep creator-copy generation on the user's low-cost Gemini model by default.
 # An explicit model saved in AI settings always takes precedence.
 DEFAULT_GEMINI_COPY_MODEL = "gemini-3.1-flash-lite"
 # If the selected model is temporarily unavailable, stay on Gemini and retry supported text models.
 GEMINI_COPY_FALLBACK_MODELS = ("gemini-3.8-flash", "gemini-3.5-flash-lite")
+GEMINI_COPY_ATTEMPTS_PER_MODEL = 2
 
 
 def build_copy_prompt(transcript, creator_credit="", correction="", viral_score=None,
@@ -99,12 +104,39 @@ def _provider_response(prompt, config, log=lambda _message: None):
 
     if provider == "gemini":
         key = str(config.get("gemini_api_key", "")).strip()
-        # Honour the selected model first, then use other Gemini text models
-        # only after retryable service/quota errors. Never switch providers.
         selected = str(config.get("gemini_model", "")).strip() or DEFAULT_GEMINI_COPY_MODEL
         if not key or not selected:
             raise AIProviderError("Gemini key or model is missing in AI settings.")
-        models = list(dict.fromkeys((selected, *GEMINI_COPY_FALLBACK_MODELS)))
+
+        cache_id = _gemini_cache_id(key)
+        with _GEMINI_CACHE_IDS_LOCK:
+            available = list(_GEMINI_MODEL_CACHE.get(cache_id, []))
+            sticky_choice = _GEMINI_ACTIVE_CACHE.get(cache_id)
+        if not available:
+            try:
+                available = _gemini_available_models(key)
+            except AIProviderError as exc:
+                if not exc.retryable:
+                    raise
+                if callable(log):
+                    log("Gemini model discovery is temporarily unavailable; trying the configured and known fallback text models.")
+            if available:
+                with _GEMINI_CACHE_IDS_LOCK:
+                    if len(_GEMINI_MODEL_CACHE) >= 8 and cache_id not in _GEMINI_MODEL_CACHE:
+                        _GEMINI_MODEL_CACHE.pop(next(iter(_GEMINI_MODEL_CACHE)))
+                    _GEMINI_MODEL_CACHE[cache_id] = list(available)
+
+        sticky_model = (
+            sticky_choice[1]
+            if sticky_choice and sticky_choice[0] == selected
+            else ""
+        )
+        models = list(dict.fromkeys(
+            model for model in [
+                sticky_model, selected, *(available or []), *GEMINI_COPY_FALLBACK_MODELS,
+            ]
+            if model
+        ))
         headers = {"Content-Type": "application/json", "x-goog-api-key": key}
         last_error = None
         for model_index, model in enumerate(models):
@@ -112,10 +144,15 @@ def _provider_response(prompt, config, log=lambda _message: None):
                 "https://generativelanguage.googleapis.com/v1beta/models/" +
                 urllib.parse.quote(model, safe=".-") + ":generateContent"
             )
-            for attempt in range(1, 3):
+            for attempt in range(1, GEMINI_COPY_ATTEMPTS_PER_MODEL + 1):
                 if callable(log):
-                    role = "selected" if model_index == 0 else "Gemini fallback"
-                    log(f"Generating clip metadata with {role} model {model} (attempt {attempt}/2).")
+                    role = "last successful" if model == sticky_model else (
+                        "selected" if model == selected else "available fallback"
+                    )
+                    log(
+                        f"Generating clip metadata with Gemini {role} model {model} "
+                        f"(attempt {attempt}/{GEMINI_COPY_ATTEMPTS_PER_MODEL})."
+                    )
                 try:
                     data = _json_request(url, {
                         "contents": [{"parts": [{"text": prompt}]}],
@@ -132,24 +169,33 @@ def _provider_response(prompt, config, log=lambda _message: None):
                             f"Gemini model {model} returned no social-copy response.", retryable=True
                         ) from exc
                     result = _extract_json(raw)
-                    if model_index and callable(log):
-                        log(f"Gemini fallback model {model} successfully generated the required title and description.")
+                    with _GEMINI_CACHE_IDS_LOCK:
+                        _GEMINI_ACTIVE_CACHE[cache_id] = (selected, model)
+                    if model != selected and callable(log):
+                        log(f"Gemini model {model} successfully generated the required title and description; keeping it active for subsequent clips.")
                     return result
                 except AIProviderError as exc:
                     last_error = exc
                     retryable = bool(exc.retryable or exc.quota)
-                    if retryable and attempt < 2:
+                    if not retryable:
+                        raise
+                    detail = str(exc).lower()
+                    model_unavailable = "http 404" in detail or (
+                        "http 400" in detail and any(term in detail for term in (
+                            "model", "not found", "not supported", "unsupported", "unavailable",
+                        ))
+                    )
+                    if model_unavailable:
                         if callable(log):
-                            log(f"Gemini model {model} returned a temporary error; retrying that same model once.")
-                        time.sleep(0.5)
-                        continue
-                    if retryable and model_index + 1 < len(models):
-                        if callable(log):
-                            log(f"Gemini model {model} is unavailable after retries; switching to Gemini model {models[model_index + 1]}.")
+                            log(f"Gemini model {model} is unavailable for this key/request. Skipping directly to the next model.")
                         break
-                    raise
+                    if attempt < GEMINI_COPY_ATTEMPTS_PER_MODEL:
+                        if callable(log):
+                            log(f"Gemini model {model} returned a temporary error; retrying that same model.")
+                        time.sleep(0.5)
+                    elif model_index + 1 < len(models) and callable(log):
+                        log(f"Gemini model {model} exhausted its retries; switching to {models[model_index + 1]}.")
         raise last_error or AIProviderError("Gemini did not return the required title and description.")
-
     if provider == "ollama":
         base = str(config.get("ollama_url", "http://127.0.0.1:11434")).rstrip("/")
         models = ollama_models(base)

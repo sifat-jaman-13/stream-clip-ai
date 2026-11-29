@@ -1791,7 +1791,7 @@ class RegressionTests(unittest.TestCase):
             with patch.multiple(
                 autoclip, _data_root=root, OUT=out_dir, SRC=src_dir, REC=src_dir,
                 DATABASE_FILE=root / "streamsnip.db",
-            ):
+            ), patch.object(autoclip, "_database_path", return_value=root / "streamsnip.db"):
                 autoclip.save_clip_metadata(old_clip, "Migrated title", "Migrated description")
                 result = core._migrate_shared_media()
                 moved_clip = out_dir / old_clip.name

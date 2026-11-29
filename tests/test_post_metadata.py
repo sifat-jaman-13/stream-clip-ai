@@ -8,6 +8,8 @@ import post_metadata
 
 class PostMetadataTests(unittest.TestCase):
     def setUp(self):
+        ai_highlights._GEMINI_MODEL_CACHE.clear()
+        ai_highlights._GEMINI_ACTIVE_CACHE.clear()
         self.transcript = (
             "The player thought the car was safe, then it suddenly rolled down the hill. "
             "Everyone started laughing and the streamer could not believe it."
@@ -151,7 +153,8 @@ class PostMetadataTests(unittest.TestCase):
             "gemini_api_key": "secret-test-key",
             "gemini_model": "gemini-3.1-flash-lite",
         }
-        with patch.object(post_metadata, "_json_request", return_value=self.payload) as request:
+        with patch.object(post_metadata, "_gemini_available_models", return_value=["gemini-3.1-flash-lite"]), \
+             patch.object(post_metadata, "_json_request", return_value=self.payload) as request:
             result = post_metadata.generate_social_copy(self.transcript, "@creator", config)
         self.assertEqual(request.call_count, 1)
         url = request.call_args.args[0]
@@ -167,7 +170,8 @@ class PostMetadataTests(unittest.TestCase):
             "gemini_model": "gemini-3.1-flash-lite",
         }
         temporary = post_metadata.AIProviderError("HTTP 503: temporarily unavailable", retryable=True)
-        with patch.object(post_metadata, "_json_request", side_effect=[temporary, self.payload]) as request:
+        with patch.object(post_metadata, "_gemini_available_models", return_value=["gemini-3.1-flash-lite"]), \
+             patch.object(post_metadata, "_json_request", side_effect=[temporary, self.payload]) as request:
             response = post_metadata._provider_response("prompt", config)
         self.assertEqual(response["title"], self.valid_response["title"])
         self.assertEqual(request.call_count, 2)
@@ -181,7 +185,8 @@ class PostMetadataTests(unittest.TestCase):
             "gemini_model": "gemini-3.1-flash-lite",
         }
         temporary = post_metadata.AIProviderError("HTTP 503: temporarily unavailable", retryable=True)
-        with patch.object(post_metadata, "_json_request", side_effect=[temporary, temporary, self.payload]) as request:
+        with patch.object(post_metadata, "_gemini_available_models", return_value=["gemini-3.1-flash-lite", "gemini-3.8-flash"]), \
+             patch.object(post_metadata, "_json_request", side_effect=[temporary, temporary, self.payload]) as request:
             response = post_metadata._provider_response("prompt", config)
         self.assertEqual(response["title"], self.valid_response["title"])
         urls = [call.args[0] for call in request.call_args_list]
@@ -189,6 +194,62 @@ class PostMetadataTests(unittest.TestCase):
         self.assertIn("gemini-3.1-flash-lite:generateContent", urls[1])
         self.assertIn("gemini-3.8-flash:generateContent", urls[2])
 
+    def test_gemini_copy_discovers_all_models_and_pins_successful_fallback(self):
+        config = {
+            "provider": "gemini",
+            "gemini_api_key": "copy-sticky-key",
+            "gemini_model": "gemini-3.1-flash-lite",
+        }
+        temporary = post_metadata.AIProviderError("HTTP 503: temporarily unavailable", retryable=True)
+        calls = []
+
+        def fake_request(url, payload=None, headers=None, timeout=90):
+            calls.append(url)
+            if "gemini-3.1-flash-lite" in url:
+                raise temporary
+            return self.payload
+
+        with patch.object(post_metadata, "_gemini_available_models",
+                          return_value=["gemini-3.1-flash-lite", "gemini-new-flash-model"]), \
+             patch.object(post_metadata, "_json_request", side_effect=fake_request):
+            first = post_metadata._provider_response("prompt", config)
+            second = post_metadata._provider_response("prompt", config)
+
+        self.assertEqual(first["title"], self.valid_response["title"])
+        self.assertEqual(second["title"], self.valid_response["title"])
+        self.assertEqual(len(calls), 4)
+        self.assertIn("gemini-3.1-flash-lite", calls[0])
+        self.assertIn("gemini-3.1-flash-lite", calls[1])
+        self.assertIn("gemini-new-flash-model", calls[2])
+        self.assertIn("gemini-new-flash-model", calls[3])
+
+    def test_gemini_copy_skips_unavailable_model_and_fails_over_when_sticky_model_is_gone(self):
+        config = {
+            "provider": "gemini",
+            "gemini_api_key": "copy-unavailable-key",
+            "gemini_model": "gemini-3.1-flash-lite",
+        }
+        cache_id = ai_highlights._gemini_cache_id(config["gemini_api_key"])
+        ai_highlights._GEMINI_ACTIVE_CACHE[cache_id] = (
+            config["gemini_model"], "gemini-sticky-backup"
+        )
+        calls = []
+
+        def fake_request(url, payload=None, headers=None, timeout=90):
+            calls.append(url)
+            if "gemini-sticky-backup" in url:
+                raise post_metadata.AIProviderError("HTTP 404: model not found", retryable=True)
+            return self.payload
+
+        with patch.object(post_metadata, "_gemini_available_models",
+                          return_value=["gemini-3.1-flash-lite", "gemini-sticky-backup"]), \
+             patch.object(post_metadata, "_json_request", side_effect=fake_request):
+            response = post_metadata._provider_response("prompt", config)
+
+        self.assertEqual(response["title"], self.valid_response["title"])
+        self.assertEqual(len(calls), 2)
+        self.assertIn("gemini-sticky-backup", calls[0])
+        self.assertIn("gemini-3.1-flash-lite", calls[1])
     def test_gemini_copy_fallback_models_are_text_models_and_prompt_blocks_unsupported_events(self):
         self.assertEqual(
             post_metadata.GEMINI_COPY_FALLBACK_MODELS,

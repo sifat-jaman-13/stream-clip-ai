@@ -1899,6 +1899,7 @@ class RegressionTests(unittest.TestCase):
                 )
 
             self.assertTrue((output / "fallback_clip.mp4").is_file())
+            self.assertTrue(autoclip.clip_needs_review(output / "fallback_clip.mp4"))
             sidecar = (output / "fallback_clip.txt").read_text(encoding="utf-8")
             self.assertEqual(sidecar.splitlines()[0], "That Was Unbelievable!")
             self.assertIn("That was unbelievable!", sidecar)
@@ -3557,6 +3558,36 @@ class RegressionTests(unittest.TestCase):
         self.assertNotIn("#clips", metadata)
         self.assertNotIn("#viral", metadata)
         self.assertNotIn("#shorts", metadata)
+
+    def test_low_confidence_clip_metadata_blocks_automatic_publishing_until_review(self):
+        with tempfile.TemporaryDirectory() as directory:
+            clip = Path(directory) / "needs-review.mp4"
+            clip.write_bytes(b"video")
+            autoclip.set_clip_needs_review(clip, True)
+            self.assertTrue(autoclip.clip_needs_review(clip))
+            core = object.__new__(autoclip.Core)
+            core.publisher = MagicMock()
+            core.publishing = {"provider": "zernio"}
+            core.push = MagicMock()
+            core._submit_clip_if_approved(clip)
+            core.publisher.submit.assert_not_called()
+            core.push.assert_called_once()
+            self.assertIn("needs manual review", core.push.call_args.args[0].lower())
+            autoclip.set_clip_needs_review(clip, False)
+            self.assertFalse(autoclip.clip_needs_review(clip))
+            core._submit_clip_if_approved(clip)
+            core.publisher.submit.assert_called_once_with(clip)
+
+    def test_unlink_clip_pair_removes_internal_review_marker(self):
+        with tempfile.TemporaryDirectory() as directory:
+            clip = Path(directory) / "review.mp4"
+            clip.write_bytes(b"video")
+            clip.with_suffix(".txt").write_text("title", encoding="utf-8")
+            autoclip.set_clip_needs_review(clip, True)
+            autoclip._unlink_clip_pair(clip)
+            self.assertFalse(clip.exists())
+            self.assertFalse(clip.with_suffix(".txt").exists())
+            self.assertFalse(autoclip.clip_needs_review(clip))
 
     def test_clip_metadata_title_stays_within_youtube_limit_and_keeps_full_text(self):
         transcript = (

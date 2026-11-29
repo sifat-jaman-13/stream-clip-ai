@@ -218,6 +218,17 @@ class PostMetadataTests(unittest.TestCase):
         self.assertIn("generic clickbait template", correction_prompt)
         self.assertEqual(result["title"], corrected["title"])
 
+    def test_topic_only_hospital_quote_stays_in_review_even_when_more_topics_exist(self):
+        transcript = "You don't have the hospital, baby. The suspect is male."
+        with patch.object(post_metadata, "_fallback_candidates", return_value=["You don't have the hospital, baby."]), \
+             patch.object(post_metadata, "_fallback_topics", return_value=["the hospital", "the suspect"]):
+            result = post_metadata.build_transcript_fallback(transcript)
+        self.assertEqual(result["title"], "A Stream Moment Needs Review")
+        self.assertTrue(result["needs_review"])
+        self.assertNotIn("“", result["description"])
+        self.assertNotIn("transcript mentions", result["description"].lower())
+        self.assertEqual(result["hashtags"], [])
+
     def test_quote_must_be_exact_contiguous_transcript_text(self):
         invalid = dict(self.valid_response)
         invalid["description"] = (

@@ -714,11 +714,12 @@ def build_transcript_fallback(transcript, creator_credit=""):
         selected_line
         and len(selected_line.split()) <= 12
         and (len(set(selected_words)) >= 3 or short_complete_reaction)
-        and (clear_event_action or len(topics) >= 2 or short_complete_reaction)
+        and (clear_event_action or short_complete_reaction)
         and not re.search(r"\b(?:more than|less than)\s+thanks\b", selected_line, flags=re.I)
         and not any(term in selected_line.lower() for term in ("leave a like", "subscribe", "today's episode"))
         and "****" not in selected_line
     )
+    description_confident = bool(title_confident and len(topics) >= 2)
 
     if title_confident:
         title_source = selected_line.strip().rstrip(" .,:;")
@@ -731,13 +732,8 @@ def build_transcript_fallback(transcript, creator_credit=""):
     else:
         title = "A Stream Moment Needs Review"
 
-    if title_confident and len(topics) >= 2:
+    if description_confident:
         description_context = f"The exchange also brings up {topics[0]} and {topics[1]}."
-    elif title_confident and topics:
-        description_context = (
-            f"The transcript mentions {topics[0]}, but the surrounding wording is unclear. "
-            "Review the clip for the full context."
-        )
     else:
         # Do not turn a one-line, topic-only fragment into a public quote or fake summary.
         description_context = (
@@ -763,9 +759,9 @@ def build_transcript_fallback(transcript, creator_credit=""):
     result = {
         "title": title,
         "description": _clean_description(description),
-        "hashtags": [hashtag] if hashtag and title_confident else [],
+        "hashtags": [hashtag] if hashtag and description_confident else [],
         "provider": "transcript fallback",
-        "needs_review": not title_confident,
+        "needs_review": not description_confident,
     }
     if creator_credit:
         result["creator_credit"] = str(creator_credit)

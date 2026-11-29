@@ -37,7 +37,7 @@ from ai_highlights import (AIAnalysisCancelled, AIProviderError, DEFAULT_GEMINI_
 from post_metadata import (DEFAULT_GEMINI_COPY_MODEL, build_hook_word_copy,
                             build_transcript_fallback, generate_social_copy)
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.1.7"
+APP_VERSION = "4.1.8"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -1320,9 +1320,28 @@ def _atomic_text_write(path, content):
         temporary.unlink(missing_ok=True)
 
 
+def clip_review_marker_path(clip_path):
+    """Return the hidden sidecar used to keep low-confidence copy out of auto-post."""
+    return pathlib.Path(clip_path).with_suffix(".review")
+
+
+def set_clip_needs_review(clip_path, needs_review):
+    """Persist whether a clip requires human title/description review before posting."""
+    marker = clip_review_marker_path(clip_path)
+    if needs_review:
+        marker.write_text("needs_review", encoding="utf-8")
+    else:
+        marker.unlink(missing_ok=True)
+    return marker.is_file()
+
+
+def clip_needs_review(clip_path):
+    return clip_review_marker_path(clip_path).is_file()
+
+
 def _unlink_clip_pair(clip_path):
-    """Remove a clip MP4 and its TXT sidecar, surfacing Windows file-lock guidance."""
-    for target in (clip_path, clip_path.with_suffix(".txt")):
+    """Remove a clip MP4 and its TXT/review sidecars, surfacing Windows file-lock guidance."""
+    for target in (clip_path, clip_path.with_suffix(".txt"), clip_review_marker_path(clip_path)):
         try:
             target.unlink(missing_ok=True)
         except OSError as exc:
@@ -3544,6 +3563,7 @@ class Engine:
         except Exception:
             final_video.unlink(missing_ok=True)
             raise
+        set_clip_needs_review(final_video, not post_copy or bool(post_copy.get("needs_review")))
         self.emit("clip", final_video.name)
 
     def process(self, path):
@@ -4472,6 +4492,25 @@ class Core:
                     engine.stop(force=True)
         return len(active)
 
+    def _submit_clip_if_approved(self, clip_path, label=""):
+        """Auto-post only clips whose generated title and description passed review."""
+        publisher = getattr(self, "publisher", None)
+        if not publisher:
+            return False
+        path = pathlib.Path(clip_path)
+        prefix = (str(label).strip() + " ") if label else (
+            str(getattr(self, "publishing", {}).get("provider", "Publisher")).title() + " "
+        )
+        if clip_needs_review(path):
+            self.push(prefix + "Auto-post skipped: this clip needs manual review of its title and description.")
+            return False
+        try:
+            publisher.submit(path)
+            return True
+        except Exception as exc:
+            self.push(prefix + "Auto-post error: " + str(exc))
+            return False
+
     def emit_vod(self, creator_id, kind, payload):
         with self.lock:
             profile = self.creators.get(creator_id, {"name": creator_id})
@@ -4488,13 +4527,9 @@ class Core:
             self.push(f"[{profile['name']} · VOD] {payload}")
         elif kind == "clip":
             self.push(f"[{profile['name']} · VOD] Clip ready: {payload}")
-            if self.publisher:
-                try:
-                    clip_path = find_clip_path(payload)
-                    if clip_path:
-                        self.publisher.submit(clip_path)
-                except Exception as exc:
-                    self.push(f"[{profile['name']} · VOD] Auto-post error: {exc}")
+            clip_path = find_clip_path(payload)
+            if clip_path:
+                self._submit_clip_if_approved(clip_path, f"[{profile['name']} · VOD]")
         elif kind == "file_lock":
             self.push_file_lock(payload)
 
@@ -4518,13 +4553,9 @@ class Core:
             self.push(f"[{profile['name']}] {payload}")
         elif kind == "clip":
             self.push(f"[{profile['name']}] Clip ready: {payload}")
-            if self.publisher:
-                try:
-                    clip_path = find_clip_path(payload)
-                    if clip_path:
-                        self.publisher.submit(clip_path)
-                except Exception as exc:
-                    self.push(f"[{profile['name']}] Auto-post error: {exc}")
+            clip_path = find_clip_path(payload)
+            if clip_path:
+                self._submit_clip_if_approved(clip_path, f"[{profile['name']}]")
         elif kind == "file_lock":
             self.push_file_lock(payload)
         elif kind == "done":
@@ -4645,11 +4676,7 @@ class Core:
         elif kind == "clip":
             with self.lock: self.session["clips"] += 1
             self.push("Clip ready: " + payload)
-            if self.publisher:
-                try:
-                    self.publisher.submit(OUT / payload)
-                except Exception as e:
-                    self.push(f"{self.publishing.get('provider', 'Publisher').title()} auto-post error: " + str(e))
+            self._submit_clip_if_approved(OUT / payload)
         elif kind == "file_lock":
             self.push_file_lock(payload)
         elif kind == "chunk":

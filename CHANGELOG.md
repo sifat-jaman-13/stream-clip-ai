@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+## [4.1.8] - 2026-11-29
+
+### Fixed
+- Do not promote a topic-only quote because unrelated subjects appear elsewhere in the transcript. Fallback copy is publish-ready only when the chosen line is a clear action or complete reaction and the segment provides at least two supporting context cues; otherwise the clip stays in review.
+- Store a private review marker for low-confidence clips and skip automatic publishing across Live Studio, creator monitors, and VOD until the user reviews the clip.
+- Remove the private review marker when the clip is deleted; manual publishing remains available after review.
+
 ## [4.1.7] - 2026-11-29
 
 ### Fixed

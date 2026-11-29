@@ -1788,7 +1788,10 @@ class RegressionTests(unittest.TestCase):
             core = object.__new__(autoclip.Core)
             core.push = MagicMock()
             out_dir, src_dir = root / "out", root / "src"
-            with patch.multiple(autoclip, _data_root=root, OUT=out_dir, SRC=src_dir, REC=src_dir):
+            with patch.multiple(
+                autoclip, _data_root=root, OUT=out_dir, SRC=src_dir, REC=src_dir,
+                DATABASE_FILE=root / "streamsnip.db",
+            ):
                 autoclip.save_clip_metadata(old_clip, "Migrated title", "Migrated description")
                 result = core._migrate_shared_media()
                 moved_clip = out_dir / old_clip.name

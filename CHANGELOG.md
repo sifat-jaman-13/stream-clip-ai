@@ -5,6 +5,7 @@
 
 ### Tests
 - Reproduce a one-detail Gemini title rejection and verify the correction prompt includes grounded phrases such as the selected two-seater and quick-kiss details.
+- Isolate the legacy media-migration regression test's SQLite database so it behaves consistently across the Python CI matrix.
 
 ## [4.3.1] - 2026-11-30
 

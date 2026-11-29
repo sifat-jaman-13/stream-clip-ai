@@ -173,6 +173,19 @@ class PublicReleaseAssetTests(unittest.TestCase):
         self.assertIn(f'APP_VERSION = "{version}"', (ROOT / "autoclip.py").read_text(encoding="utf-8"))
         self.assertIn("#error MyAppVersion must be supplied", installer)
 
+    def test_settings_installs_verified_updates_and_exits_for_native_handoff(self):
+        app = (ROOT / "dashboard" / "src" / "App.tsx").read_text(encoding="utf-8")
+        handler = app.split("const checkAndInstallAppUpdate = async () => {", 1)[1].split(
+            "const update = (key: string", 1
+        )[0]
+        self.assertIn('"/api/check_app_update"', handler)
+        self.assertIn('"/api/install_app_update"', handler)
+        self.assertIn('"/api/quit"', handler)
+        self.assertIn("release.can_install", handler)
+        self.assertIn("SHA-256 checksum", handler)
+        self.assertIn("pending_restart", handler)
+        self.assertIn("Check & install update", app)
+
     def test_installer_build_clears_inherited_npm_lifecycle_context(self):
         build = (ROOT / "build_installer.ps1").read_text(encoding="utf-8")
         self.assertIn(

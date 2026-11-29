@@ -55,9 +55,25 @@ if not dist_infos:
 print(package)
 print(dist_infos[-1])
 '@
-    $probeArgs = @($Python.Prefix) + @("-c", $probe)
-    $pipPaths = & $Python.File @probeArgs 2>&1
-    $probeExitCode = $LASTEXITCODE
+    # Windows PowerShell 5.1 strips nested quotes when a multiline
+    # source string is passed as a native executable's -c argument. Run the
+    # probe from a UTF-8 script file so glob("pip-*.dist-info") arrives intact.
+    $probePath = Join-Path $env:TEMP ("streamsnip-pip-probe-" + [guid]::NewGuid().ToString("N") + ".py")
+    $previousErrorActionPreference = $ErrorActionPreference
+    $probeExitCode = 1
+    try {
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        [IO.File]::WriteAllText($probePath, $probe, $utf8NoBom)
+        # PowerShell 5.1 turns native stderr into a terminating ErrorRecord
+        # under Stop; Continue lets us retain the complete Python traceback.
+        $ErrorActionPreference = "Continue"
+        $probeArgs = @($Python.Prefix) + @($probePath)
+        $pipPaths = & $Python.File @probeArgs 2>&1
+        $probeExitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+        Remove-Item -LiteralPath $probePath -Force -ErrorAction SilentlyContinue
+    }
     if ($probeExitCode -ne 0) {
         $detail = @($pipPaths | ForEach-Object {
             if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { [string]$_ }

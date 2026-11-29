@@ -300,8 +300,12 @@ def _gemini(prompt, config):
     with _GEMINI_CACHE_IDS_LOCK:
         cached_choice = _GEMINI_ACTIVE_CACHE.get(cache_id)
     sticky_model = cached_choice[1] if cached_choice and cached_choice[0] == selected else ""
+    # Once a model has produced a valid response, keep it at the front of the
+    # queue for this API key and configured selection. Only move on when that
+    # known-good model starts failing; then try the configured/default models
+    # and every other text-generation model exposed by the key.
     models = list(dict.fromkeys(
-        model for model in [selected, sticky_model, active, DEFAULT_GEMINI_MODEL, *(cached_models or [])]
+        model for model in [sticky_model, active, selected, DEFAULT_GEMINI_MODEL, *(cached_models or [])]
         if model and model not in RETIRED_GEMINI_MODELS
     ))
     headers = {"Content-Type": "application/json", "x-goog-api-key": key}
@@ -350,12 +354,22 @@ def _gemini(prompt, config):
                         exc.retryable = True
                     if not exc.retryable:
                         raise
+                    detail = str(exc).lower()
+                    model_unavailable = "http 404" in detail or (
+                        "http 400" in detail and any(term in detail for term in (
+                            "model", "not found", "not supported", "unsupported", "unavailable",
+                        ))
+                    )
                     retry_log = config.get("_gemini_log")
                     if callable(retry_log):
-                        if model_attempt < GEMINI_ATTEMPTS_PER_MODEL:
+                        if model_unavailable:
+                            retry_log(f"Gemini model {model} is unavailable for this key/request. Skipping directly to the next model.")
+                        elif model_attempt < GEMINI_ATTEMPTS_PER_MODEL:
                             retry_log(f"Gemini model {model} failed ({str(exc)[:180]}). Staying on this model until its retries are exhausted.")
                         elif model_index + 1 < len(models):
                             retry_log(f"Gemini model {model} failed three times in rotation {rotation_round}. Switching to {models[model_index + 1]}.")
+                    if model_unavailable:
+                        break
                     if model_attempt < GEMINI_ATTEMPTS_PER_MODEL:
                         time.sleep(0.4 * model_attempt)
         if rotation_round < GEMINI_ROTATION_ROUNDS and callable(config.get("_gemini_log")):

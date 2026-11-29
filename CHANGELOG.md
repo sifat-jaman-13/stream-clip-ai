@@ -1,3 +1,14 @@
+## [4.3.3] - 2026-11-30
+
+### Fixed
+- Keep the last Gemini model that successfully generated a valid response at the front of the model queue for subsequent clips. Continue using it until it becomes unavailable, then fail over and pin the next model that succeeds.
+- Discover all text-generation-capable Gemini models exposed by the configured API key and try alternate models when the selected or previously working model is unavailable.
+- Skip models immediately on model-not-found or unsupported-model responses instead of wasting the full retry budget; retain bounded retries for transient service failures.
+
+### Tests
+- Verify a previously successful alternate is preferred on the next generation request.
+- Verify an unavailable Gemini model is skipped immediately and the next available text model succeeds.
+- Run the complete Python regression suite.
 ## [4.3.2] - 2026-11-30
 
 ### Fixed

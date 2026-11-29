@@ -1367,7 +1367,7 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(engine.stop_calls, [False])
         core.push.assert_called_once()
 
-    def test_selected_gemini_model_precedes_cached_successful_alternate(self):
+    def test_cached_successful_gemini_model_precedes_selected_model(self):
         selected = "gemini-3.1-flash-lite"
         alternate = "gemini-3.8-flash"
         key = "selected-model-order-test"
@@ -1390,8 +1390,8 @@ class RegressionTests(unittest.TestCase):
 
         self.assertEqual(result, {"moments": []})
         self.assertEqual(len(calls), 1)
-        self.assertIn("/" + selected + ":generateContent", calls[0])
-        self.assertNotIn("/" + alternate + ":generateContent", calls[0])
+        self.assertIn("/" + alternate + ":generateContent", calls[0])
+        self.assertNotIn("/" + selected + ":generateContent", calls[0])
 
     def test_creator_capture_can_be_stopped_without_stopping_another_creator(self):
         core = object.__new__(autoclip.Core)
@@ -3003,6 +3003,89 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(autoclip.clean_cfg({})["capture_bitrate_kbps"], 8000)
         self.assertEqual(autoclip.clean_cfg({"capture_bitrate_kbps": 6000})["capture_bitrate_kbps"], 8000)
 
+    def test_gemini_keeps_last_successful_model_first_until_it_fails(self):
+        cache_id = ai_highlights._gemini_cache_id("sticky-key")
+        calls = []
+
+        def fake_request(url, payload=None, headers=None, timeout=90):
+            calls.append(url)
+            if "/models?" in url:
+                return {"models": [
+                    {"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemini-backup-flash", "supportedGenerationMethods": ["generateContent"]},
+                ]}
+            if "gemini-backup-flash" in url:
+                return {"candidates": [{"content": {"parts": [{"text": '{"moments":[]}'}]}}]}
+            raise ai_highlights.AIProviderError("HTTP 503 unavailable", retryable=True)
+
+        with patch.dict(ai_highlights._GEMINI_ACTIVE_CACHE, {
+            cache_id: ("gemini-3.8-flash", "gemini-backup-flash")
+        }, clear=True), patch.dict(ai_highlights._GEMINI_MODEL_CACHE, {}, clear=True), \
+             patch.object(ai_highlights, "_json_request", side_effect=fake_request), \
+             patch.object(ai_highlights.time, "sleep"):
+            result = ai_highlights._gemini("transcript", {
+                "gemini_api_key": "sticky-key", "gemini_model": "gemini-3.8-flash",
+            })
+
+        self.assertEqual(result, {"moments": []})
+        generation_calls = [url for url in calls if ":generateContent" in url]
+        self.assertIn("gemini-backup-flash", generation_calls[0])
+        self.assertEqual(len(generation_calls), 1)
+    def test_gemini_moves_off_sticky_model_only_after_it_becomes_unavailable(self):
+        key = "sticky-model-outage-key"
+        cache_id = ai_highlights._gemini_cache_id(key)
+        calls = []
+
+        def fake_request(url, payload=None, headers=None, timeout=90):
+            if "/models?" in url:
+                return {"models": [
+                    {"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemini-backup-flash", "supportedGenerationMethods": ["generateContent"]},
+                ]}
+            calls.append(url)
+            if "gemini-backup-flash" in url:
+                raise ai_highlights.AIProviderError("HTTP 404: model unavailable", retryable=True)
+            return {"candidates": [{"content": {"parts": [{"text": '{"moments":[]}'}]}}]}
+
+        with patch.dict(ai_highlights._GEMINI_ACTIVE_CACHE, {
+            cache_id: ("gemini-3.8-flash", "gemini-backup-flash")
+        }, clear=True), patch.dict(ai_highlights._GEMINI_MODEL_CACHE, {}, clear=True), \
+             patch.object(ai_highlights, "_json_request", side_effect=fake_request), \
+             patch.object(ai_highlights.time, "sleep"):
+            result = ai_highlights._gemini("transcript", {
+                "gemini_api_key": key, "gemini_model": "gemini-3.8-flash",
+            })
+
+        self.assertEqual(result, {"moments": []})
+        self.assertEqual(len(calls), 2)
+        self.assertIn("gemini-backup-flash", calls[0])
+        self.assertIn("gemini-3.8-flash", calls[1])
+
+    def test_gemini_skips_unavailable_model_without_wasting_retries(self):
+        calls = []
+
+        def fake_request(url, payload=None, headers=None, timeout=90):
+            if "/models?" in url:
+                return {"models": [
+                    {"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemini-backup-flash", "supportedGenerationMethods": ["generateContent"]},
+                ]}
+            calls.append(url)
+            if "gemini-3.8-flash" in url:
+                raise ai_highlights.AIProviderError("HTTP 404: model not found", retryable=True)
+            return {"candidates": [{"content": {"parts": [{"text": '{"moments":[]}'}]}}]}
+
+        with patch.dict(ai_highlights._GEMINI_ACTIVE_CACHE, {}, clear=True), \
+             patch.dict(ai_highlights._GEMINI_MODEL_CACHE, {}, clear=True), \
+             patch.object(ai_highlights, "_json_request", side_effect=fake_request), \
+             patch.object(ai_highlights.time, "sleep"):
+            result = ai_highlights._gemini("transcript", {
+                "gemini_api_key": "missing-model-key", "gemini_model": "gemini-3.8-flash",
+            })
+
+        self.assertEqual(result, {"moments": []})
+        self.assertEqual(len(calls), 2)
+        self.assertIn("gemini-backup-flash", calls[1])
     def test_gemini_tries_other_available_models_after_temporary_failure(self):
         calls = []
         def fake_request(url, payload=None, headers=None, timeout=90):

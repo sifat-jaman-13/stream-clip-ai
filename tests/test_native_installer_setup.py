@@ -144,6 +144,7 @@ class DesktopShellInstallerTests(unittest.TestCase):
         self.assertIn('("streamsnip-pip-probe-"', bootstrap)
         self.assertIn("[IO.File]::WriteAllText($probePath, $probe, $utf8NoBom)", bootstrap)
         self.assertIn('$probeArgs = @($Python.Prefix) + @($probePath)', bootstrap)
+        self.assertIn('glob("pip-*.dist-info")', bootstrap)
         self.assertNotIn('@("-c", $probe)', bootstrap)
         self.assertIn('$ErrorActionPreference = "Continue"', bootstrap)
         self.assertIn('Remove-Item -LiteralPath $probePath', bootstrap)

@@ -37,7 +37,7 @@ from ai_highlights import (AIAnalysisCancelled, AIProviderError, DEFAULT_GEMINI_
 from post_metadata import (DEFAULT_GEMINI_COPY_MODEL, build_hook_word_copy,
                             build_transcript_fallback, generate_social_copy)
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.1.8"
+APP_VERSION = "4.1.9"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -5619,6 +5619,11 @@ def split_clip_post_copy(text):
     return parts[0].strip(), parts[1].strip() if len(parts) > 1 else ""
 
 
+def normalize_clip_title(text):
+    """Normalize title line breaks without deleting ordinary letters."""
+    return re.sub(r"[\r\n]+", " ", str(text or "")).strip()[:100]
+
+
 def get_clip_metadata(clip_path):
     """Return SQL-owned clip copy, importing an existing sidecar once."""
     path = pathlib.Path(clip_path).resolve()
@@ -6661,7 +6666,7 @@ class AppRoutes:
                         clip_path = pathlib.Path(stored_path) if stored_path else None
                     if clip_path is None:
                         raise ValueError("Clip metadata is no longer available.")
-                    title = re.sub(r"[\\r\n]+", " ", str(body.get("title", ""))).strip()[:100]
+                    title = normalize_clip_title(body.get("title", ""))
                     description = str(body.get("description", "")).replace("\\x00", "").strip()[:2200]
                     if not title:
                         raise ValueError("Add a title before saving clip metadata.")

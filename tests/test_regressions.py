@@ -26,6 +26,12 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(autoclip.split_clip_post_copy("Just a title"), ("Just a title", ""))
         self.assertEqual(autoclip.split_clip_post_copy(""), ("", ""))
 
+    def test_clip_title_normalization_preserves_letters_and_collapses_linebreaks(self):
+        self.assertEqual(
+            autoclip.normalize_clip_title("They Went Over!\r\nNew line"),
+            "They Went Over! New line",
+        )
+
     def test_transcript_fallback_never_publishes_long_asr_dump(self):
         transcript = (
             "Right you should and we're going oh wow Lou in you get "

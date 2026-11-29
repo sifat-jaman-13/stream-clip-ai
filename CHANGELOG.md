@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+## [4.1.9] - 2026-11-29
+
+### Fixed
+- Preserve ordinary r and n characters when editing clip titles; only CR/LF characters are normalized.
+- Add a regression test for title normalization and line-break handling.
+
 ## [4.1.8] - 2026-11-29
 
 ### Fixed

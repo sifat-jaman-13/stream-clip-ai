@@ -99,8 +99,9 @@ class DesktopShellInstallerTests(unittest.TestCase):
         self.assertIn('(Join-Path $dashboard "dist\\index.html")', build)
         self.assertLess(build.index("npm.cmd run build"), build.index("$required in @("))
 
-    def test_python_installer_probe_works_when_ensurepip_venv_bootstrap_is_broken(self):
+    def test_python_installer_avoids_ensurepip_and_pip_cross_interpreter_bootstrap(self):
         setup = (ROOT / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")
+        support = (ROOT / "installer" / "python315_support.ps1").read_text(encoding="utf-8")
         compatibility = setup.split("function Test-PythonDependencyCompatibility", 1)[1].split(
             "\nfunction Find-SupportedPython", 1
         )[0]
@@ -108,22 +109,23 @@ class DesktopShellInstallerTests(unittest.TestCase):
             "$requirementsHash", 1
         )[0]
 
-        # The disposable probe bypasses ensurepip and seeds pip without touching
-        # the user's global Python environment.
-        self.assertIn('@("-m", "venv", "--without-pip", $probeRoot)', compatibility)
-        self.assertIn(
-            '@("-m", "pip", "--python", $probePython, "install", "--upgrade", "pip"',
-            compatibility,
-        )
-        self.assertIn("--dry-run", compatibility)
-        self.assertNotIn('@("-m", "venv", $probeRoot)', compatibility)
+        # Compatibility is resolved by the selected interpreter's own pip,
+        # without an isolated probe venv or writes to the global environment.
+        self.assertIn('"--dry-run"', compatibility)
+        self.assertIn('"--ignore-installed"', compatibility)
+        self.assertIn('"--report", $reportPath', compatibility)
+        self.assertNotIn("venv", compatibility)
+        self.assertNotIn('"--python"', compatibility)
 
-        # The application runtime follows the same isolated bootstrap strategy.
+        # The actual runtime still has isolated site-packages, but pip is copied
+        # from the exact base interpreter instead of using ensurepip or pip --python.
         self.assertIn('@("-m", "venv", "--without-pip", $runtime)', runtime_creation)
-        self.assertIn(
-            '@("-m", "pip", "--python", $runtimePython, "install", "--upgrade", "pip")',
-            runtime_creation,
-        )
+        self.assertIn("Install-StreamSnipBootstrapPip $python $runtimePython", runtime_creation)
+        self.assertIn("pip.__file__", support)
+        self.assertIn('glob("pip-*.dist-info")', support)
+        self.assertIn("Copy-Item", support)
+        self.assertIn("& $RuntimePython -m pip --version", support)
+        self.assertNotIn('"--python"', support)
 
     def test_user_python_and_ffmpeg_are_never_claimed_or_removed_without_ownership(self):
         setup = (ROOT / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")

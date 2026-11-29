@@ -98,6 +98,8 @@ class PostMetadataTests(unittest.TestCase):
         ])
         topical = [tag for tag in tags if tag not in post_metadata.CORE_HASHTAGS + post_metadata.TAIL_HASHTAGS]
         self.assertEqual(topical, ["#funny", "#gaming", "#clutch", "#twitch", "#reaction"])
+        self.assertNotIn("#clips", tags)
+        self.assertNotIn("#viral", tags)
 
     def test_gemini_31_flash_lite_remains_the_default_free_model(self):
         self.assertEqual(ai_highlights.DEFAULT_GEMINI_MODEL, "gemini-3.8-flash")
@@ -220,6 +222,24 @@ class PostMetadataTests(unittest.TestCase):
         self.assertIn("generic clickbait template", correction_prompt)
         self.assertEqual(result["title"], corrected["title"])
 
+    def test_gemini_gets_third_corrective_attempt_for_ungrounded_title(self):
+        generic = dict(self.valid_response)
+        generic["title"] = "Caught Off Guard by a Massive Surprise"
+        corrected = dict(self.valid_response)
+        corrected["title"] = "The Car Suddenly Rolled Down the Hill"
+        config = {
+            "provider": "gemini",
+            "gemini_api_key": "test-key",
+            "gemini_model": "gemini-3.1-flash-lite",
+        }
+        with patch.object(post_metadata, "_provider_response",
+                          side_effect=[generic, generic, corrected]) as request:
+            result = post_metadata.generate_social_copy(self.transcript, "", config)
+        self.assertEqual(request.call_count, 3)
+        self.assertEqual(result["title"], corrected["title"])
+        third_prompt = request.call_args_list[2].args[0]
+        self.assertIn("CORRECTION REQUIRED", third_prompt)
+
     def test_topic_only_hospital_quote_stays_in_review_even_when_more_topics_exist(self):
         transcript = "You don't have the hospital, baby. The suspect is male."
         with patch.object(post_metadata, "_fallback_candidates", return_value=["You don't have the hospital, baby."]), \
@@ -300,7 +320,7 @@ class PostMetadataTests(unittest.TestCase):
         self.assertIn("“Remember how it used to take you forever", result["description"])
         self.assertEqual(
             result["hashtags"],
-            ["#shorts", "#fyp", "#streamer", "#clips", "#viral"],
+            ["#shorts", "#fyp", "#streamer"],
         )
 
     def test_title_cleaner_caps_titles_at_100_characters(self):

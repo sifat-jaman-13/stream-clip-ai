@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "stream-clip-ai"
-version = "4.2.7"
+version = "4.2.8"
 description = "Local-first StreamSnip creator studio with FastAPI, React, pywebview, Whisper, FFmpeg and Zernio publishing"
 readme = "README.md"
 license = { file = "LICENSE" }

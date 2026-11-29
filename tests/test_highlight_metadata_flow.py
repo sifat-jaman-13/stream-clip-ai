@@ -99,15 +99,13 @@ class HighlightContextFlowTests(unittest.TestCase):
         self.assertEqual(engine.ai_highlight_reasons[35], reason)
 
 
-    def test_renderer_does_not_substitute_transcript_when_ai_provider_is_unconfigured(self):
+    def test_renderer_requires_ai_metadata_before_starting_video_render(self):
         engine = autoclip.Engine(autoclip.clean_cfg({"compute_device": "cpu"}), lambda *_: None)
         engine.ai_cfg_for_render = {
             "provider": "gemini",
             "gemini_model": "gemini-3.1-flash-lite",
         }
-        engine.transcribe_metadata_clip = MagicMock(
-            return_value="A recovered transcript that must not become the post description."
-        )
+        engine.transcribe_metadata_clip = MagicMock()
         words = [
             (0.1, 0.3, "The"), (0.3, 0.6, "player"), (0.6, 0.9, "drives"),
             (0.9, 1.2, "the"), (1.2, 1.5, "car"), (1.5, 1.8, "down"),
@@ -117,10 +115,59 @@ class HighlightContextFlowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             engine.out_dir = output
+            with patch.object(autoclip, "OUT", output), \
+                 patch.object(autoclip, "make_ass") as make_ass, \
+                 patch.object(autoclip, "run") as ffmpeg, \
+                 patch.object(autoclip, "generate_social_copy") as generate:
+                with self.assertRaisesRegex(autoclip.AIProviderError, "not configured"):
+                    engine.render(
+                        "source_recording.mp4", 0, 8, words, "unconfigured_clip",
+                        viral_score=88.4,
+                        highlight_reason="The car's sudden downhill roll creates the payoff.",
+                    )
+            generate.assert_not_called()
+            make_ass.assert_not_called()
+            ffmpeg.assert_not_called()
+            engine.transcribe_metadata_clip.assert_not_called()
+            self.assertFalse((output / "unconfigured_clip.mp4").exists())
+            self.assertFalse((output / "unconfigured_clip.txt").exists())
+
+    def test_renderer_generates_ai_title_and_description_before_ffmpeg(self):
+        engine = autoclip.Engine(autoclip.clean_cfg({"compute_device": "cpu"}), lambda *_: None)
+        engine.ai_cfg_for_render = {
+            "provider": "gemini",
+            "gemini_api_key": "test-key",
+            "gemini_model": "gemini-3.1-flash-lite",
+        }
+        words = [
+            (0.1, 0.3, "The"), (0.3, 0.6, "player"), (0.6, 0.9, "drives"),
+            (0.9, 1.2, "the"), (1.2, 1.5, "car"), (1.5, 1.8, "down"),
+            (1.8, 2.1, "the"), (2.1, 2.4, "hill"), (2.4, 2.7, "and"),
+            (2.7, 3.0, "everyone"), (3.0, 3.3, "starts"), (3.3, 3.6, "laughing"),
+        ]
+        events = []
+        ai_copy = {
+            "title": "The Car Takes an Unexpected Trip Downhill",
+            "description": (
+                "A routine drive turns into an uncontrolled downhill roll, catching the player off guard. "
+                "The sudden loss of control turns the car into the punchline and sparks laughter."
+            ),
+            "hashtags": ["#gaming", "#funny"],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            engine.out_dir = output
 
             def fake_run(command, cwd, **_kwargs):
+                events.append("ffmpeg")
                 (Path(cwd) / command[-1]).write_bytes(b"test video")
                 return types.SimpleNamespace(returncode=0, stderr="")
+
+            def fake_generate(*args, **kwargs):
+                events.append("ai_metadata")
+                self.assertEqual(kwargs["viral_score"], 91.5)
+                self.assertIn("downhill roll", kwargs["highlight_reason"].lower())
+                return ai_copy
 
             with patch.object(autoclip, "OUT", output), \
                  patch.object(autoclip, "make_ass"), \
@@ -128,21 +175,19 @@ class HighlightContextFlowTests(unittest.TestCase):
                  patch.object(autoclip, "ffmpeg_cuda_decode_args", return_value=[]), \
                  patch.object(autoclip, "has_nvenc", return_value=False), \
                  patch.object(autoclip, "ffmpeg_exe", return_value="ffmpeg"), \
-                 patch.object(autoclip, "generate_social_copy") as generate:
+                 patch.object(autoclip, "generate_social_copy", side_effect=fake_generate):
                 engine.render(
-                    "source_recording.mp4", 0, 8, words, "unconfigured_clip",
-                    viral_score=88.4,
-                    highlight_reason="The car's sudden downhill roll creates the payoff.",
+                    "source_recording.mp4", 0, 8, words, "ordered_clip",
+                    viral_score=91.5,
+                    highlight_reason="An unexpected downhill roll creates a funny payoff.",
                 )
 
-            sidecar = (output / "unconfigured_clip.txt").read_text(encoding="utf-8")
-            self.assertEqual(sidecar.splitlines()[0], "AI Metadata Needs Review")
-            self.assertIn("AI provider could not generate its title and description", sidecar)
-            self.assertNotIn("recovered transcript", sidecar.lower())
-            self.assertNotIn("player drives the car", sidecar.lower())
-            self.assertTrue(autoclip.clip_needs_review(output / "unconfigured_clip.mp4"))
-            generate.assert_not_called()
-            engine.transcribe_metadata_clip.assert_not_called()
+            self.assertEqual(events, ["ai_metadata", "ffmpeg"])
+            self.assertTrue((output / "ordered_clip.mp4").is_file())
+            sidecar = (output / "ordered_clip.txt").read_text(encoding="utf-8")
+            self.assertEqual(sidecar.splitlines()[0], ai_copy["title"])
+            self.assertIn(ai_copy["description"], sidecar)
+            self.assertFalse(autoclip.clip_needs_review(output / "ordered_clip.mp4"))
 
 
 if __name__ == "__main__":

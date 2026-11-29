@@ -1,3 +1,18 @@
+## [4.2.8] - 2026-11-30
+
+### Fixed
+- Reorder the clip pipeline so the selected moment's viral score and editorial reason are sent to the configured AI copywriter before FFmpeg starts rendering the video.
+- Require a validated AI-generated title and description before producing a completed clip; never substitute transcript text or generic placeholder copy as finished metadata.
+- If AI metadata generation fails or is not configured, skip video rendering and preserve the source recording for retry instead of creating an incomplete clip.
+- Save the AI-generated title, description, hashtags, and rendered video as one completed clip artifact.
+- Strengthen title instructions with concrete anchor terms and allow up to three corrective AI generations before failing safely.
+- Stop appending generic #clips and #viral tags to generated post metadata.
+
+### Tests
+- Verify AI metadata generation happens before the FFmpeg render call and receives the selected viral score and highlight reason.
+- Verify missing or failed AI metadata prevents rendering and leaves no completed MP4 or metadata sidecar.
+- Keep real FFmpeg integration coverage for caption timing, accurate seeking, and audio EOF recovery.
+
 ## [4.2.7] - 2026-11-30
 
 ### Fixed

@@ -53,6 +53,10 @@ def build_copy_prompt(transcript, creator_credit="", correction="", viral_score=
         "then explain it naturally in your own words.\n\n"
         "TITLE — one original headline, 35–75 characters preferred, 100 characters maximum:\n"
         "- Name the specific selected event, action, reveal, or funny exchange.\n"
+        "- Include at least TWO concrete anchor terms from this selected beat (for example, the exact item, action, "
+        "game, named person, or event identified in the transcript/highlight reason).\n"
+        "- Prefer the strongest specific phrase from the highlight reason when it accurately describes the selected beat; "
+        "do not replace it with vague wording such as 'caught off guard' or 'a massive surprise'.\n"
         "- Write a compelling human headline, not a transcript quote or a list of spoken fragments.\n"
         "- Use concrete nouns and verbs supported by the transcript and highlight context. Title Case, natural "
         "wording, and 0–2 relevant emojis only when they add something.\n"
@@ -483,7 +487,7 @@ def _reject_negated_name_context(title, description, transcript):
 
 
 CORE_HASHTAGS = ["#shorts", "#fyp", "#streamer"]
-TAIL_HASHTAGS = ["#clips", "#viral"]
+TAIL_HASHTAGS = []
 
 
 def _clean_hashtags(value):
@@ -548,7 +552,7 @@ def _generate_valid_copy(transcript, creator_credit, config, log, provider_label
     correction = ""
     last_error = None
     provider = str(config.get("provider", "")).strip().lower()
-    max_generations = 3 if provider == "ollama" else 2
+    max_generations = 3
     for generation_attempt in range(max_generations):
         prompt = build_copy_prompt(
             transcript, creator_credit, correction=correction,

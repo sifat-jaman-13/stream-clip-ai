@@ -34,10 +34,10 @@ import numpy as np
 from ai_highlights import (AIAnalysisCancelled, AIProviderError, DEFAULT_GEMINI_MODEL,
                            DEFAULT_HUGGINGFACE_MODEL, RETIRED_GEMINI_MODELS,
                            ollama_models, select_moments, test_provider)
-from post_metadata import (DEFAULT_GEMINI_COPY_MODEL, build_metadata_failure_copy,
-                            generate_social_copy, social_copy_provider_configured)
+from post_metadata import (DEFAULT_GEMINI_COPY_MODEL, generate_social_copy,
+                            social_copy_provider_configured)
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.2.7"
+APP_VERSION = "4.2.8"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -3406,7 +3406,7 @@ class Engine:
             beam_size=5,
         )
         text = re.sub(
-            r"\\s+",
+            r"\s+",
             " ",
             " ".join(str(segment.text or "").strip() for segment in segments),
         ).strip()
@@ -3526,8 +3526,9 @@ class Engine:
             words, enabled=cfg.get("profanity_filter_enabled", True),
             extra_terms=cfg.get("profanity_filter_words", "")
         )
-        # Keep captions and persisted transcript censored, but let the selected
-        # copy provider understand the full moment before its output is censored.
+        # The viral moment is already selected and scored by _process().
+        # Generate and validate original AI social copy BEFORE starting FFmpeg.
+        # A failed AI response must not create a finished clip with placeholder copy.
         source_words = list(metadata_words if metadata_words is not None else words)
         metadata_transcript = re.sub(
             r"\s+", " ",
@@ -3536,7 +3537,63 @@ class Engine:
                 if start <= word_start <= end
             ),
         ).strip()
-        out_w, out_h = output_size(cfg)
+        tag = streamer_credit(cfg)
+        ai_cfg = getattr(self, "ai_cfg_for_render", None)
+        if not isinstance(ai_cfg, dict):
+            ai_cfg = load_ai_settings()
+        provider = str(ai_cfg.get("provider", "gemini")).strip().lower()
+        if not metadata_transcript:
+            raise AIProviderError(
+                "The selected moment has no usable transcript context; AI metadata was not generated and rendering was skipped."
+            )
+        if not social_copy_provider_configured(ai_cfg):
+            raise AIProviderError(
+                f"{provider.title()} social-copy credentials/model are not configured; rendering was skipped."
+            )
+        self.log(
+            f"Generating AI title and description for the selected {float(viral_score or 0):.1f}/100 "
+            f"viral moment with {provider.title()} BEFORE video rendering."
+        )
+        try:
+            post_copy = generate_social_copy(
+                metadata_transcript, tag, ai_cfg, log=self.log,
+                viral_score=viral_score, highlight_reason=highlight_reason,
+            )
+        except Exception as exc:
+            self.log(
+                f"{provider.title()} AI title/description generation failed: {str(exc)[:260]}. "
+                "No finished clip was rendered; the source recording is being kept for retry."
+            )
+            raise AIProviderError(
+                f"AI title and description generation failed before rendering: {str(exc)[:300]}"
+            ) from exc
+        if not isinstance(post_copy, dict) or not post_copy.get("title") or not post_copy.get("description"):
+            raise AIProviderError(
+                "The AI provider did not return both a valid title and description; rendering was skipped."
+            )
+        if post_copy.get("needs_review"):
+            raise AIProviderError(
+                "The AI metadata did not pass validation; rendering was skipped so incomplete copy cannot be published."
+            )
+        if cfg.get("profanity_filter_enabled", True):
+            post_copy = dict(post_copy)
+            extra_terms = cfg.get("profanity_filter_words", "")
+            post_copy["title"] = censor_profanity_text(
+                post_copy["title"], extra_terms=extra_terms
+            )
+            post_copy["description"] = sanitize_post_description(
+                post_copy["description"], extra_terms=extra_terms
+            )
+            safe_hashtags = []
+            for hashtag in post_copy.get("hashtags", []):
+                filtered_tag = censor_profanity_text(
+                    hashtag, extra_terms=extra_terms
+                ).strip()
+                if filtered_tag and PROFANITY_FILTER_MASK not in filtered_tag:
+                    safe_hashtags.append(filtered_tag)
+            post_copy["hashtags"] = safe_hashtags
+
+        # Only after AI copy is ready do we create the caption track and encode video.
         make_ass(words, start, end, self.out_dir / f"{name}.ass", cfg)
         vf = render_video_filter(cfg, f"{name}.ass")
         enc = (["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "21", "-b:v", "0"] if has_nvenc()
@@ -3595,90 +3652,12 @@ class Engine:
             raise
         finally:
             ass_path.unlink(missing_ok=True)
+
         transcript = " ".join(
             str(word).strip() for word_start, _word_end, word in words
             if start <= word_start <= end
         )
         transcript = re.sub(r"\s+", " ", transcript).strip()
-        tag = streamer_credit(self.cfg)
-        post_copy = None
-        ai_cfg = {}
-        try:
-            ai_cfg = getattr(self, "ai_cfg_for_render", None)
-            if not isinstance(ai_cfg, dict):
-                ai_cfg = load_ai_settings()
-            provider = str(ai_cfg.get("provider", "gemini")).strip().lower()
-            provider_configured = social_copy_provider_configured(ai_cfg)
-            if metadata_transcript and provider_configured:
-                self.log(
-                    f"Generating AI title and description for the selected {float(viral_score or 0):.1f}/100 "
-                    f"viral moment with {provider.title()}."
-                )
-                post_copy = generate_social_copy(
-                    metadata_transcript, tag, ai_cfg, log=self.log,
-                    viral_score=viral_score, highlight_reason=highlight_reason,
-                )
-            elif not provider_configured:
-                self.log(
-                    f"{provider.title()} social-copy credentials/model are not configured; "
-                    "AI metadata will remain pending instead of substituting transcript text."
-                )
-        except Exception as exc:
-            provider = str(ai_cfg.get("provider", "unknown")).lower()
-            self.log(
-                f"{provider.title()} AI title/description generation failed: {str(exc)[:220]}. "
-                "Trying one high-accuracy transcript recovery before marking metadata for review."
-            )
-
-        # The rendered clip may provide a cleaner ASR pass than the original live segment.
-        # Re-run the AI writer with the same selected score/reason; never use ASR text as social copy.
-        if (not post_copy or post_copy.get("needs_review")) and social_copy_provider_configured(ai_cfg):
-            try:
-                self.log(
-                    "AI post copy is incomplete; retrying metadata transcription on the rendered clip "
-                    "with Whisper large-v3 before asking the AI writer again."
-                )
-                recovered_transcript = self.transcribe_metadata_clip(self.out_dir / tmp)
-                if recovered_transcript and recovered_transcript.casefold() != metadata_transcript.casefold():
-                    recovered_copy = generate_social_copy(
-                        recovered_transcript, tag, ai_cfg, log=self.log,
-                        viral_score=viral_score, highlight_reason=highlight_reason,
-                    )
-                    post_copy = recovered_copy
-                    metadata_transcript = recovered_transcript
-                    transcript = recovered_transcript
-                    self.log("AI-generated title and description were regenerated from the recovered clip transcript.")
-            except Stopped:
-                raise
-            except Exception as exc:
-                self.log(
-                    f"High-accuracy AI metadata retry failed: {str(exc)[:220]}. "
-                    "The clip will be kept for manual metadata review."
-                )
-
-        if not post_copy:
-            post_copy = build_metadata_failure_copy(tag)
-            self.log("AI title/description could not be generated. The rendered clip is held for review and cannot auto-publish.")
-        if post_copy.get("needs_review"):
-            self.log("AI metadata needs review before this clip can be published.")
-        if post_copy and cfg.get("profanity_filter_enabled", True):
-            post_copy = dict(post_copy)
-            extra_terms = cfg.get("profanity_filter_words", "")
-            if post_copy.get("title"):
-                post_copy["title"] = censor_profanity_text(
-                    post_copy["title"], extra_terms=extra_terms
-                )
-            if post_copy.get("description"):
-                post_copy["description"] = sanitize_post_description(
-                    post_copy["description"], extra_terms=extra_terms
-                )
-            if isinstance(post_copy.get("hashtags"), (list, tuple)):
-                safe_hashtags = []
-                for tag in post_copy["hashtags"]:
-                    filtered_tag = censor_profanity_text(tag, extra_terms=extra_terms).strip()
-                    if filtered_tag and PROFANITY_FILTER_MASK not in filtered_tag:
-                        safe_hashtags.append(filtered_tag)
-                post_copy["hashtags"] = safe_hashtags
         final_video = self.out_dir / f"{name}.mp4"
         self.replace_output(self.out_dir / tmp, final_video)
         metadata_credit = tag
@@ -3692,18 +3671,17 @@ class Engine:
             write_clip_metadata_files(
                 self.out_dir, final_video.name, pathlib.Path(src).name, start, end,
                 transcript, metadata_credit, on_warning=self.log,
-                post_title=post_copy.get("title") if post_copy else None,
-                post_description=(
-                    post_copy.get("description")
-                    if post_copy and post_copy.get("description")
-                    else "Review the clip and edit this description before publishing."
-                ),
-                post_hashtags=post_copy.get("hashtags") if post_copy else [],
+                post_title=post_copy["title"],
+                post_description=post_copy["description"],
+                post_hashtags=post_copy.get("hashtags", []),
             )
         except Exception:
             final_video.unlink(missing_ok=True)
             raise
-        set_clip_needs_review(final_video, not post_copy or bool(post_copy.get("needs_review")))
+        set_clip_needs_review(final_video, False)
+        self.log(
+            f"Rendered clip and saved its AI-generated title/description together: {post_copy['title']}"
+        )
         self.emit("clip", final_video.name)
 
     def process(self, path):

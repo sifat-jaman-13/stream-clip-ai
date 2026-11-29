@@ -2009,58 +2009,35 @@ class RegressionTests(unittest.TestCase):
             engine.find_peaks("second-source.mp4", [])
         reload_settings.assert_not_called()
 
-    def test_renderer_keeps_clip_but_marks_ai_metadata_failure_for_review(self):
-        cfg = autoclip.clean_cfg({
-            "compute_device": "cpu",
-        })
+    def test_renderer_does_not_render_clip_when_ai_metadata_generation_fails(self):
+        cfg = autoclip.clean_cfg({"compute_device": "cpu"})
         logs = []
         engine = autoclip.Engine(cfg, lambda kind, value: logs.append((kind, value)))
-        engine.ai_cfg_for_render = {"provider": "gemini", "gemini_api_key": "test-key", "gemini_model": "gemini-3.1-flash-lite"}
-        engine.transcribe_metadata_clip = MagicMock(return_value=(
-            "The player rolls the car down the hill and everyone laughs at the sudden turn."
-        ))
+        engine.ai_cfg_for_render = {
+            "provider": "gemini", "gemini_api_key": "test-key",
+            "gemini_model": "gemini-3.1-flash-lite",
+        }
+        words = [(10.1+i*.1,10.2+i*.1,w) for i,w in enumerate(
+            "The player rolls the car down the hill and everyone laughs after".split()
+        )]
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
-
-            def fake_run(command, cwd, **_kwargs):
-                (Path(cwd) / command[-1]).write_bytes(b"test video")
-                return types.SimpleNamespace(returncode=0, stderr="")
-
             with patch.object(autoclip, "OUT", output), \
-                 patch.object(autoclip, "make_ass"), \
-                 patch.object(autoclip, "run", side_effect=fake_run), \
-                 patch.object(autoclip, "ffmpeg_cuda_decode_args", return_value=[]), \
-                 patch.object(autoclip, "has_nvenc", return_value=False), \
-                 patch.object(autoclip, "ffmpeg_exe", return_value="ffmpeg"), \
-                 patch.object(autoclip, "load_ai_settings", return_value={
-                     "provider": "gemini", "metadata_copy_enabled": "true"
-                 }), \
-                 patch.object(autoclip, "generate_social_copy",
-                              side_effect=[
-                                  RuntimeError("Gemini timeout"),
-                                  RuntimeError("Gemini copy validation failed"),
-                              ]) as copy:
-                engine.render(
-                    "source_recording.mp4", 10, 18,
-                    [(10.1, 10.5, "That"), (10.5, 11.0, "was"),
-                     (11.0, 11.5, "unbelievable!")],
-                    "fallback_clip",
-                    viral_score=92.4,
-                    highlight_reason="A sudden reversal makes the selected beat unusually funny.",
-                )
-
-            self.assertTrue((output / "fallback_clip.mp4").is_file())
-            self.assertTrue(autoclip.clip_needs_review(output / "fallback_clip.mp4"))
-            sidecar = (output / "fallback_clip.txt").read_text(encoding="utf-8")
-            self.assertEqual(sidecar.splitlines()[0], "AI Metadata Needs Review")
-            self.assertIn("AI provider could not generate its title and description", sidecar)
-            self.assertNotIn("That was unbelievable!", sidecar)
-            self.assertEqual(copy.call_count, 2)
-            for call in copy.call_args_list:
-                self.assertEqual(call.kwargs["viral_score"], 92.4)
-                self.assertIn("sudden reversal", call.kwargs["highlight_reason"])
-            self.assertTrue(any("AI title/description generation failed" in str(value)
-                                for _kind, value in logs))
+                 patch.object(autoclip, "make_ass") as make_ass, \
+                 patch.object(autoclip, "run") as ffmpeg, \
+                 patch.object(autoclip, "generate_social_copy", side_effect=RuntimeError("Gemini timeout")) as copy:
+                with self.assertRaisesRegex(autoclip.AIProviderError, "failed before rendering"):
+                    engine.render("source_recording.mp4", 10, 18, words, "fallback_clip",
+                                  viral_score=92.4,
+                                  highlight_reason="A sudden reversal makes the selected beat unusually funny.")
+            self.assertFalse((output / "fallback_clip.mp4").exists())
+            self.assertFalse((output / "fallback_clip.txt").exists())
+            make_ass.assert_not_called()
+            ffmpeg.assert_not_called()
+            copy.assert_called_once()
+            self.assertEqual(copy.call_args.kwargs["viral_score"], 92.4)
+            self.assertIn("sudden reversal", copy.call_args.kwargs["highlight_reason"])
+            self.assertTrue(any("No finished clip was rendered" in str(value) for _kind,value in logs))
 
     def test_legacy_cta_settings_are_ignored_and_no_cta_overlay_is_written(self):
         cfg = autoclip.clean_cfg({
@@ -2805,6 +2782,10 @@ class RegressionTests(unittest.TestCase):
 
     def test_render_retries_video_only_when_aac_has_no_packets(self):
         engine = autoclip.Engine(autoclip.clean_cfg({"compute_device": "cpu"}), lambda *_: None)
+        engine.ai_cfg_for_render = {"provider": "gemini", "gemini_api_key": "test", "gemini_model": "gemini-3.1-flash-lite"}
+        metadata_words = [(5.1+i*.1,5.2+i*.1,w) for i,w in enumerate(
+            "The player drives the car down the hill and everyone starts laughing".split()
+        )]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "source.mp4"
@@ -2832,8 +2813,14 @@ class RegressionTests(unittest.TestCase):
             with patch.object(autoclip, "OUT", output), patch.object(autoclip, "make_ass", side_effect=write_ass), \
                  patch.object(autoclip, "run", side_effect=fake_run), \
                  patch.object(autoclip, "has_nvenc", return_value=False), \
-                 patch.object(autoclip, "ffmpeg_exe", return_value="ffmpeg"):
-                engine.render(source, 5, 8, [], "audio-empty-fallback")
+                 patch.object(autoclip, "ffmpeg_cuda_decode_args", return_value=[]), \
+                 patch.object(autoclip, "ffmpeg_exe", return_value="ffmpeg"), \
+                 patch.object(autoclip, "generate_social_copy", return_value={
+                     "title": "The Car Rolls Downhill",
+                     "description": "A drive turns into an unexpected downhill roll as everyone starts laughing.",
+                     "hashtags": ["#gaming"],
+                 }):
+                engine.render(source, 5, 8, [], "audio-empty-fallback", metadata_words=metadata_words)
 
             self.assertFalse(ass_path.exists())
             self.assertEqual(len(commands), 2)
@@ -2845,6 +2832,10 @@ class RegressionTests(unittest.TestCase):
 
     def test_render_uses_frame_accurate_input_seeking_for_captions(self):
         engine = autoclip.Engine(autoclip.clean_cfg({"compute_device": "cpu"}), lambda *_: None)
+        engine.ai_cfg_for_render = {"provider": "gemini", "gemini_api_key": "test", "gemini_model": "gemini-3.1-flash-lite"}
+        metadata_words = [(5.1+i*.1,5.2+i*.1,w) for i,w in enumerate(
+            "The player drives the car down the hill and everyone starts laughing".split()
+        )]
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             commands = []
@@ -2855,8 +2846,14 @@ class RegressionTests(unittest.TestCase):
             with patch.object(autoclip, "OUT", output), patch.object(autoclip, "make_ass"), \
                  patch.object(autoclip, "run", side_effect=fake_run) as run_mock, \
                  patch.object(autoclip, "has_nvenc", return_value=False), \
-                 patch.object(autoclip, "ffmpeg_exe", return_value="ffmpeg"):
-                engine.render("input.mp4", 4, 12, [], "clip")
+                 patch.object(autoclip, "ffmpeg_cuda_decode_args", return_value=[]), \
+                 patch.object(autoclip, "ffmpeg_exe", return_value="ffmpeg"), \
+                 patch.object(autoclip, "generate_social_copy", return_value={
+                     "title": "The Car Rolls Downhill",
+                     "description": "A drive turns into an unexpected downhill roll as everyone starts laughing.",
+                     "hashtags": ["#gaming"],
+                 }):
+                engine.render("input.mp4", 4, 12, [], "clip", metadata_words=metadata_words)
             command = commands[0]
             self.assertLess(command.index("-ss"), command.index("-i"))
             self.assertIn("-accurate_seek", command)
@@ -2953,8 +2950,18 @@ class RegressionTests(unittest.TestCase):
                                      "compute_device": "cpu", "caption_size": 150,
                                      })
             engine = autoclip.Engine(cfg, lambda *_: None)
-            with patch.object(autoclip, "OUT", output), patch.dict(autoclip.OUTPUT_FORMATS, {"16:9": (320, 240)}):
-                engine.render(source, 5, 8, [(5.1, 6.8, "CAPTION VISIBLE")], "caption-test")
+            engine.ai_cfg_for_render = {"provider": "gemini", "gemini_api_key": "test", "gemini_model": "gemini-3.1-flash-lite"}
+            metadata_words = [(5.1+i*.1,5.2+i*.1,w) for i,w in enumerate(
+                "The player drives the car down the hill and everyone starts laughing".split()
+            )]
+            with patch.object(autoclip, "OUT", output), patch.dict(autoclip.OUTPUT_FORMATS, {"16:9": (320, 240)}), \
+                 patch.object(autoclip, "generate_social_copy", return_value={
+                     "title": "The Car Rolls Downhill",
+                     "description": "A drive turns into an unexpected downhill roll as everyone starts laughing.",
+                     "hashtags": ["#gaming"],
+                 }):
+                engine.render(source, 5, 8, [(5.1, 6.8, "CAPTION VISIBLE")], "caption-test",
+                              metadata_words=metadata_words)
             visible = autoclip.run([ffmpeg, "-v", "error", "-ss", "0.5", "-i",
                                     str(output / "caption-test.mp4"), "-vf", "format=gray",
                                     "-frames:v", "1", "-f", "rawvideo", "-"], capture_output=True)
@@ -2991,6 +2998,10 @@ class RegressionTests(unittest.TestCase):
             with patch.object(autoclip, "OUT", output), \
                  patch.dict(autoclip.OUTPUT_FORMATS, {"16:9": (320, 240)}):
                 engine = autoclip.Engine(cfg, lambda kind, payload: logs.append((kind, payload)))
+                engine.ai_cfg_for_render = {"provider": "gemini", "gemini_api_key": "test", "gemini_model": "gemini-3.1-flash-lite"}
+                metadata_words = [(5.1+i*.1,5.2+i*.1,w) for i,w in enumerate(
+                    "The player drives the car down the hill and everyone starts laughing".split()
+                )]
                 real_run = autoclip.run
 
                 def fail_audio_attempts(command, **kwargs):
@@ -3004,9 +3015,15 @@ class RegressionTests(unittest.TestCase):
                         stderr="[aac] Could not open encoder before EOF; Nothing was written into output file, because at least one of its streams received no packets.",
                     )
 
-                with patch.object(autoclip, "run", side_effect=fail_audio_attempts):
+                with patch.object(autoclip, "run", side_effect=fail_audio_attempts), \
+                     patch.object(autoclip, "generate_social_copy", return_value={
+                         "title": "The Car Rolls Downhill",
+                         "description": "A drive turns into an unexpected downhill roll as everyone starts laughing.",
+                         "hashtags": ["#gaming"],
+                     }):
                     with self.assertRaisesRegex(RuntimeError, "No audio packets were available"):
-                        engine.render(source, 5, 8, [(5.1, 6.8, "CAPTION VISIBLE")], "audio-eof-recovery")
+                        engine.render(source, 5, 8, [(5.1, 6.8, "CAPTION VISIBLE")], "audio-eof-recovery",
+                                      metadata_words=metadata_words)
 
             rendered = output / "audio-eof-recovery.mp4"
             self.assertFalse(rendered.exists(), "Do not save a silent clip when the source has an audio stream.")

@@ -108,6 +108,9 @@ class DesktopShellInstallerTests(unittest.TestCase):
         runtime_creation = setup.split("if (-not $runtimeMatchesSelectedPython)", 1)[1].split(
             "$requirementsHash", 1
         )[0]
+        runtime_reuse = setup.split("$python = Test-SupportedPython $runtimePython", 1)[1].split(
+            "if (-not $python -and", 1
+        )[0]
 
         # Compatibility is resolved by the selected interpreter's own pip,
         # without an isolated probe venv or writes to the global environment.
@@ -116,6 +119,8 @@ class DesktopShellInstallerTests(unittest.TestCase):
         self.assertIn('"--report", $reportPath', compatibility)
         self.assertNotIn("venv", compatibility)
         self.assertNotIn('"--python"', compatibility)
+        self.assertIn("& $runtimePython -m pip --version", runtime_reuse)
+        self.assertIn("$python = $null", runtime_reuse)
 
         # The actual runtime still has isolated site-packages, but pip is copied
         # from the exact base interpreter instead of using ensurepip or pip --python.

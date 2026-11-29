@@ -160,12 +160,14 @@ class DesktopShellInstallerTests(unittest.TestCase):
             "\nfunction Get-Sha256", 1
         )[0]
 
-        self.assertIn(r"\\OpenAI\\Codex\\bin$", filter_function)
+        self.assertIn('Split-Path -LiteralPath $candidate -Leaf', filter_function)
+        self.assertIn('$leafName -ieq "bin"', filter_function)
+        self.assertIn('$parentName -ieq "Codex"', filter_function)
+        self.assertIn('$grandparentName -ieq "OpenAI"', filter_function)
         self.assertIn('$env:Path = $safeEntries -join ";"', filter_function)
         self.assertIn("Remove-UntrustedPathEntries", refresh_function)
         self.assertIn("user and system PATH values were not changed", filter_function)
         self.assertNotIn("SetEnvironmentVariable", filter_function)
-
     def test_user_python_and_ffmpeg_are_never_claimed_or_removed_without_ownership(self):
         setup = (ROOT / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")
         cleanup = (ROOT / "installer" / "uninstall_windows.ps1").read_text(encoding="utf-8")

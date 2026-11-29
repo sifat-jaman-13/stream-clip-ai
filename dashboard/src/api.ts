@@ -172,6 +172,44 @@ export async function apiGet<T>(path: string): Promise<T> {
 type AppToastTone = "success" | "error" | "info";
 type AppToastDetail = { tone: AppToastTone; title: string; message?: string };
 
+export async function apiDownload(path: string, filename: string): Promise<void> {
+  const label = path === "/api/log/download" ? "Download activity log" : "Download file";
+  try {
+    let token = await getToken();
+    const send = (sessionToken: string) => fetch(path, {
+      cache: "no-store",
+      headers: { "X-Token": sessionToken },
+    });
+    let response = await send(token);
+    if (response.status === 403) {
+      token = await refreshSessionToken(token);
+      response = await send(token);
+    }
+
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      const message = (payload as { error?: string }).error || ("Download failed (" + response.status + ")");
+      throw new Error(message);
+    }
+
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename;
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    notifyApp("success", label + " started", "Saved as " + filename + ".");
+  } catch (reason) {
+    const message = reason instanceof Error ? reason.message : "The local app server could not prepare the download.";
+    notifyApp("error", label + " failed", message);
+    throw reason;
+  }
+}
+
 const actionLabels: Record<string, string> = {
   "/api/start": "Start capture",
   "/api/stop": "Stop capture",

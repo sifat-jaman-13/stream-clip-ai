@@ -37,7 +37,7 @@ from ai_highlights import (AIAnalysisCancelled, AIProviderError, DEFAULT_GEMINI_
 from post_metadata import (DEFAULT_GEMINI_COPY_MODEL, build_metadata_failure_copy,
                             generate_social_copy, social_copy_provider_configured)
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.2.6"
+APP_VERSION = "4.2.7"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -4855,9 +4855,20 @@ class Core:
                 if len(payload) > 2 and payload[2] is not None:
                     self.progress = max(0, min(100, int(payload[2])))
         elif kind == "clip":
-            with self.lock: self.session["clips"] += 1
+            with self.lock:
+                self.session["clips"] += 1
             self.push("Clip ready: " + payload)
-            self._submit_clip_if_approved(OUT / payload)
+            # Live Studio can render into a creator-specific library folder.
+            # Resolve the registered clip rather than assuming the legacy OUT
+            # directory, or automatic publishing will fail before upload.
+            clip_path = find_clip_path(payload)
+            if clip_path:
+                self._submit_clip_if_approved(clip_path)
+            else:
+                self.push(
+                    "Auto-post skipped: the rendered clip could not be resolved "
+                    "in the local clip library."
+                )
         elif kind == "file_lock":
             self.push_file_lock(payload)
         elif kind == "chunk":

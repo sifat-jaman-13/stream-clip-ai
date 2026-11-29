@@ -1,3 +1,16 @@
+## [4.2.7] - 2026-11-30
+
+### Fixed
+- Resolve completed Live Studio clips through the registered clip library before automatic publishing, including clips rendered into a creator's own Live clips folder; do not assume every clip is under the legacy output directory.
+- Keep auto-publishing disabled for clips whose registered file cannot be resolved, with a clear local Activity message instead of attempting a stale path.
+- Update Help instructions to direct AI and transcription setup to application-wide Settings and document all five caption-location presets.
+- Download Activity logs through the authenticated app session and refresh an expired session token before retrying; keep the local log endpoint protected.
+
+### Tests
+- Verify Live Studio auto-publishing receives the resolved creator-specific clip path.
+- Verify an unresolved clip is skipped rather than passed to the publisher.
+- Keep boundary-window tests for full-length clips selected near segment edges.
+
 ## [4.2.6] - 2026-11-30
 
 ### Fixed

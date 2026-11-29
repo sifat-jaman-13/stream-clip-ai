@@ -15,6 +15,36 @@ from zernio_poster import ZernioPublisher
 
 
 class RegressionTests(unittest.TestCase):
+    def test_live_studio_auto_publish_resolves_creator_clip_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            clip = Path(directory) / "creators" / "ohnepixel" / "live" / "clips" / "creator-clip.mp4"
+            clip.parent.mkdir(parents=True)
+            clip.write_bytes(b"rendered creator clip")
+            core = object.__new__(autoclip.Core)
+            core.lock = threading.RLock()
+            core.session = {"clips": 0}
+            core.push = MagicMock()
+            core._submit_clip_if_approved = MagicMock()
+            with patch.object(autoclip, "find_clip_path", return_value=clip) as find_clip:
+                core.emit("clip", clip.name)
+            find_clip.assert_called_once_with(clip.name)
+            core._submit_clip_if_approved.assert_called_once_with(clip)
+
+    def test_live_studio_auto_publish_skips_unresolved_clip_path(self):
+        core = object.__new__(autoclip.Core)
+        core.lock = threading.RLock()
+        core.session = {"clips": 0}
+        core.push = MagicMock()
+        core._submit_clip_if_approved = MagicMock()
+        with patch.object(autoclip, "find_clip_path", return_value=None) as find_clip:
+            core.emit("clip", "missing-clip.mp4")
+        find_clip.assert_called_once_with("missing-clip.mp4")
+        core._submit_clip_if_approved.assert_not_called()
+        self.assertTrue(any(
+            "could not be resolved" in call.args[0].lower()
+            for call in core.push.call_args_list
+        ))
+
     def test_clip_post_copy_splits_title_and_description(self):
         title, description = autoclip.split_clip_post_copy(
             "The clutch save surprised everyone\n\nWhat a finish!\n\n#gaming #shorts"

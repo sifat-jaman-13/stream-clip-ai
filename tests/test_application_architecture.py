@@ -41,3 +41,24 @@ def test_fastapi_backend_script_invokes_its_main_entry_point():
     app = (ROOT / "autoclip.py").read_text(encoding="utf-8")
     assert 'if __name__ == "__main__":' in app
     assert "\n    main()" in app
+
+
+def test_help_quick_start_matches_app_wide_ai_and_transcriber_settings():
+    app = (ROOT / "dashboard" / "src" / "App.tsx").read_text(encoding="utf-8")
+    help_page = app.split("function HelpPage", 1)[1].split("function AboutPage", 1)[0]
+    assert "Settings &gt; AI provider" in help_page
+    assert "Settings &gt; Transcriber model" in help_page
+    assert "five location presets" in help_page
+    assert "Top, Upper third, Middle, Lower third, and Bottom" in help_page
+    assert "In the AI tab" not in help_page
+    assert "four location presets" not in help_page
+
+
+def test_activity_log_download_uses_authenticated_app_session():
+    app = (ROOT / "dashboard" / "src" / "App.tsx").read_text(encoding="utf-8")
+    api = (ROOT / "dashboard" / "src" / "api.ts").read_text(encoding="utf-8")
+    activity_page = app.split("function ActivityPage", 1)[1].split("function ActivityRow", 1)[0]
+    assert 'apiDownload("/api/log/download", "streamsnip.log")' in activity_page
+    assert 'href="/api/log/download"' not in activity_page
+    assert 'headers: { "X-Token": sessionToken }' in api
+    assert "refreshSessionToken(token)" in api

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { creatorInitial, quantity } from "../src/uiText.ts";
 import { creatorTargetKey } from "../src/creatorTarget.ts";
 import { buildZernioConnectionSavePayload } from "../src/features/publishing/zernioForm.ts";
+import { apiDownload } from "../src/api.ts";
 
 const fox = "\u{1F98A}";
 const technologist = "\u{1F469}\u{1F3FD}\u{200D}\u{1F4BB}";
@@ -123,4 +124,76 @@ test("creator target keys recognize equivalent YouTube channel URLs and keep pla
     creatorTargetKey("https://youtube.com/channel/UCAbCdEf123/live"),
     creatorTargetKey("https://www.youtube.com/channel/UCAbCdEf123"),
   );
+});
+
+test("authenticated log download sends the app token and starts a named browser download", async () => {
+  const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const documentDescriptor = Object.getOwnPropertyDescriptor(globalThis, "document");
+  const originalFetch = globalThis.fetch;
+  const originalCreateObjectURL = URL.createObjectURL;
+  const originalRevokeObjectURL = URL.revokeObjectURL;
+  let requestHeaders: Record<string, string> | undefined;
+  let capturedBlob: Blob | null = null;
+  const anchor = {
+    href: "",
+    download: "",
+    style: { display: "" },
+    clicked: false,
+    removed: false,
+    click() { this.clicked = true; },
+    remove() { this.removed = true; },
+  };
+
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      __STREAMSNIP_TOKEN__: "unit-test-token",
+      dispatchEvent: () => true,
+      setTimeout: (callback: () => void) => {
+        callback();
+        return 0;
+      },
+    },
+  });
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: {
+      createElement: (tag: string) => {
+        assert.equal(tag, "a");
+        return anchor;
+      },
+      body: { appendChild: () => undefined },
+    },
+  });
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    requestHeaders = init?.headers as Record<string, string> | undefined;
+    return new Response("StreamSnip activity log", {
+      status: 200,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  }) as typeof fetch;
+  URL.createObjectURL = ((blob: Blob) => {
+    capturedBlob = blob;
+    return "blob:streamsnip-test";
+  }) as typeof URL.createObjectURL;
+  URL.revokeObjectURL = (() => undefined) as typeof URL.revokeObjectURL;
+
+  try {
+    await apiDownload("/api/log/download", "streamsnip.log");
+
+    assert.equal(requestHeaders?.["X-Token"], "unit-test-token");
+    assert.equal(anchor.download, "streamsnip.log");
+    assert.equal(anchor.href, "blob:streamsnip-test");
+    assert.equal(anchor.clicked, true);
+    assert.equal(anchor.removed, true);
+    assert.equal(await capturedBlob?.text(), "StreamSnip activity log");
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (windowDescriptor) Object.defineProperty(globalThis, "window", windowDescriptor);
+    else Reflect.deleteProperty(globalThis, "window");
+    if (documentDescriptor) Object.defineProperty(globalThis, "document", documentDescriptor);
+    else Reflect.deleteProperty(globalThis, "document");
+    URL.createObjectURL = originalCreateObjectURL;
+    URL.revokeObjectURL = originalRevokeObjectURL;
+  }
 });

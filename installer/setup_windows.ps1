@@ -561,8 +561,16 @@ try {
     # a broken global Python launcher or by a temporary-environment probe.
     $python = Test-SupportedPython $runtimePython
     if ($python) {
-        Write-Host "Reusing the existing StreamSnip AI runtime: $($python.Version)" -ForegroundColor Green
-    } else {
+        $runtimePipCheck = & $runtimePython -m pip --version 2>$null
+        $runtimePipCheckExit = $LASTEXITCODE
+        if ($runtimePipCheckExit -eq 0) {
+            Write-Host "Reusing the existing StreamSnip AI runtime: $($python.Version)" -ForegroundColor Green
+        } else {
+            Write-Host "The existing StreamSnip AI runtime has no working pip; rebuilding it from the selected base Python..." -ForegroundColor Yellow
+            $python = $null
+        }
+    }
+    if (-not $python) {
         $python = Find-SupportedPython $requirements
     }
     if (-not $python -and -not $CheckOnly) { $python = Install-PythonStable $requirements }

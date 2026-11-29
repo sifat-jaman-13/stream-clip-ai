@@ -1454,6 +1454,49 @@ function GeneralSettings({ workspace, busy, post }: { workspace: Workspace; busy
     catch (error) { setComponentCheckError(error instanceof Error ? error.message : "Component check failed."); }
     finally { setComponentCheckBusy(false); }
   };
+  const [appUpdateBusy, setAppUpdateBusy] = useState(false);
+  const [appUpdateError, setAppUpdateError] = useState("");
+  const [appUpdateStatus, setAppUpdateStatus] = useState("");
+  const checkAndInstallAppUpdate = async () => {
+    setAppUpdateBusy(true);
+    setAppUpdateError("");
+    setAppUpdateStatus("");
+    try {
+      const release = await apiPost<RecordLike>("/api/check_app_update", {});
+      const current = String(release.current || "unknown");
+      const latest = String(release.latest || "unknown");
+      if (!release.update) {
+        setAppUpdateStatus("StreamSnip AI is up to date (v" + current + ").");
+        return;
+      }
+      if (!release.can_install) {
+        setAppUpdateStatus("v" + latest + " is available, but this installation cannot perform a verified in-app update. Open the GitHub release to review the installer.");
+        const releaseUrl = String(release.url || "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest");
+        if (window.confirm("StreamSnip AI v" + latest + " is available. Open the official GitHub release page?")) {
+          window.open(releaseUrl, "_blank", "noopener,noreferrer");
+        }
+        return;
+      }
+      if (!window.confirm(
+        "StreamSnip AI v" + latest + " is available (you have v" + current + ").\\n\\n" +
+        "The app will download the official Windows installer, verify its SHA-256 checksum, close, install the update, and reopen automatically.\\n\\nInstall now?"
+      )) return;
+
+      const update = await apiPost<RecordLike>("/api/install_app_update", {});
+      if (!update.pending_restart) {
+        throw new Error("The verified installer could not be prepared for restart.");
+      }
+      setAppUpdateStatus("Installer downloaded and verified. Closing StreamSnip AI to install v" + latest + "…");
+      // The native shell watches the engine process and closes its window when
+      // /api/quit stops the backend. The updater helper waits for that shell to
+      // exit before running Setup, then launches the updated executable.
+      await apiPost("/api/quit", {});
+    } catch (error) {
+      setAppUpdateError(error instanceof Error ? error.message : "The app update could not be completed.");
+    } finally {
+      setAppUpdateBusy(false);
+    }
+  };
   const update = (key: string, value: string | number | boolean) => workspace.updateSettings({ [key]: value });
   const browse = async (key: "out_dir" | "rec_dir") => {
     const result = await post<{ path: string }>("browse-" + key, "/api/browse_folder", {});
@@ -1467,7 +1510,7 @@ function GeneralSettings({ workspace, busy, post }: { workspace: Workspace; busy
       <div className="form-actions"><Button onClick={() => void post("open-output-folder", "/api/open_folder", {})}><FolderOpen size={15} />Open clip folder</Button></div>
     </Panel>
     <Panel title="Application updates" description="Check the repository and local components for available updates.">
-      <div className="update-actions"><Button onClick={async () => { const result = await post<RecordLike>("check-app-updates", "/api/check_app_update", {}); if (!result) return; if (!result.update) { window.alert("StreamSnip AI is up to date (v" + String(result.current) + ")."); return; } const release = String(result.url || "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"); const installer = String(result.installer_url || ""); const prompt = "StreamSnip AI v" + String(result.latest) + " is available (you have v" + String(result.current) + ").\\n\\n" + (installer ? "Download the installer and run it to update the existing installation. It uses the same Windows installer identity and install folder, so it upgrades over the current app." : "No Windows setup installer was attached to this release yet. Open the release page to download it when available.") + "\\n\\nOpen the download now?"; if (window.confirm(prompt)) window.open(installer || release, "_blank", "noopener,noreferrer"); }} disabled={!!busy}><RefreshCw size={15} />Check app update</Button><Button onClick={() => void checkComponents()} disabled={componentCheckBusy || !!busy}><RefreshCw size={15} />{componentCheckBusy ? "Checking components…" : "Check components"}</Button><Button onClick={() => void post("update-components", "/api/update_components", {})} disabled={!!busy}><Download size={15} />Update components</Button></div>{componentCheckError ? <div className="inline-error" role="alert">{componentCheckError}</div> : null}{componentCheck ? <div className="component-check-results" role="status"><div className="component-check-heading"><strong>Component check complete</strong><small>{String(componentCheck.checked_at || "")}</small></div>{Array.isArray(componentCheck.items) ? componentCheck.items.map((item: RecordLike) => <div className="component-check-row" key={String(item.name)}><span><strong>{String(item.name)}</strong><small>{String(item.current || "Unknown")} {item.latest && item.latest !== "Unknown" ? "→ " + String(item.latest) : ""}{item.note ? " · " + String(item.note) : ""}</small></span><StatusPill tone={item.update ? "warning" : item.current === "Not installed" || item.current === "Not available" ? "danger" : "success"}>{item.update ? "Update available" : item.current === "Not installed" || item.current === "Not available" ? "Missing" : "Checked"}</StatusPill></div>) : <small>No component details returned.</small>}</div> : null}
+      <div className="update-actions"><Button onClick={() => void checkAndInstallAppUpdate()} disabled={!!busy || appUpdateBusy}>{appUpdateBusy ? <><RefreshCw size={15} />Checking / installing…</> : <><RefreshCw size={15} />Check & install update</>}</Button><Button onClick={() => void checkComponents()} disabled={componentCheckBusy || !!busy}><RefreshCw size={15} />{componentCheckBusy ? "Checking components…" : "Check components"}</Button><Button onClick={() => void post("update-components", "/api/update_components", {})} disabled={!!busy}><Download size={15} />Update components</Button></div>{componentCheckError ? <div className="inline-error" role="alert">{componentCheckError}</div> : null}{componentCheck ? <div className="component-check-results" role="status"><div className="component-check-heading"><strong>Component check complete</strong><small>{String(componentCheck.checked_at || "")}</small></div>{Array.isArray(componentCheck.items) ? componentCheck.items.map((item: RecordLike) => <div className="component-check-row" key={String(item.name)}><span><strong>{String(item.name)}</strong><small>{String(item.current || "Unknown")} {item.latest && item.latest !== "Unknown" ? "→ " + String(item.latest) : ""}{item.note ? " · " + String(item.note) : ""}</small></span><StatusPill tone={item.update ? "warning" : item.current === "Not installed" || item.current === "Not available" ? "danger" : "success"}>{item.update ? "Update available" : item.current === "Not installed" || item.current === "Not available" ? "Missing" : "Checked"}</StatusPill></div>) : <small>No component details returned.</small>}</div> : null}{appUpdateError ? <div className="inline-error" role="alert">{appUpdateError}</div> : null}{appUpdateStatus ? <div className="save-status" role="status">{appUpdateStatus}</div> : null}
     </Panel>
     <div className="save-status">{workspace.saving ? "Saving…" : workspace.savedAt ? "Saved " + dateLabel(workspace.savedAt / 1000) : "Settings save automatically."}{workspace.saveError ? <span className="danger-text">{workspace.saveError}</span> : null}</div>
   </>;

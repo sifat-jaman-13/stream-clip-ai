@@ -13,6 +13,7 @@ import { useWorkspace, type AppSettings, type Workspace } from "./workspace";
 import MultiZernioConnections from "./features/publishing/MultiZernioConnections";
 import type { Clip, Creator, LogEntry } from "./types";
 import { creatorInitial, quantity } from "./uiText";
+import { creatorTargetKey } from "./creatorTarget";
 import "./App.css";
 
 type PageId = "overview" | "live" | "creators" | "clips" | "published" | "publishing" | "words" | "activity" | "settings" | "help" | "about";
@@ -104,16 +105,6 @@ const dateLabel = (value?: number | string | null) => {
 const sizeLabel = (value?: number) => {
   const mb = num(value);
   return mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : mb.toFixed(mb < 10 ? 1 : 0) + " MB";
-};
-const creatorTargetKey = (value: string) => {
-  const target = value.trim();
-  if (!target) return "";
-  try {
-    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(target) ? target : "https://" + target);
-    return url.hostname.toLowerCase().replace(/^www\./, "") + url.pathname.replace(/\/+$/, "").toLowerCase();
-  } catch {
-    return target.replace(/\/+$/, "").toLowerCase();
-  }
 };
 const isCreatorCaptureActive = (creator: Creator, workspace: Workspace) => {
   if (creator.capture_active) return true;
@@ -1011,6 +1002,10 @@ function CreatorsPage({ workspace, busy, post, navigate, onCaptureCreator }: { w
   const [target, setTarget] = useState("");
   const [folderOpen, setFolderOpen] = useState("");
   const [removing, setRemoving] = useState<Creator | null>(null);
+  const targetIdentity = creatorTargetKey(target);
+  const duplicateCreator = targetIdentity
+    ? creators.find((creator) => creatorTargetKey(creator.target) === targetIdentity)
+    : undefined;
   useEffect(() => {
     if (!folderOpen) return;
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setFolderOpen(""); };
@@ -1029,6 +1024,7 @@ function CreatorsPage({ workspace, busy, post, navigate, onCaptureCreator }: { w
   const activeSources = creators.filter((creator) => creator.running || isCreatorCaptureActive(creator, workspace)).length;
   const add = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (duplicateCreator) return;
     const result = await post<{ creator?: Creator }>("add-creator", "/api/creators/add", { name, target });
     if (result) { setName(""); setNameEdited(false); setTarget(""); setFormOpen(false); }
   };
@@ -1036,8 +1032,9 @@ function CreatorsPage({ workspace, busy, post, navigate, onCaptureCreator }: { w
     <PageHeading title="Creators" description="Track Live Studio captures, background monitors, and recorded-VOD folders for each creator." actions={<Button kind="primary" onClick={() => setFormOpen((value) => !value)}><Plus size={16} />Add creator</Button>} />
     {formOpen ? <Panel title="Add a creator" description="Paste a Twitch or YouTube channel or stream URL."><form className="add-creator-form" onSubmit={(event) => void add(event)}>
       <Field label="Creator name" hint={nameEdited ? "Name entered manually." : "Filled from supported Twitch and YouTube channel links; you can edit it."}><input value={name} onChange={(event) => { setName(event.target.value); setNameEdited(true); }} maxLength={80} required placeholder="Auto-detected from channel URL" /></Field>
-      <Field label="Twitch or YouTube URL"><input value={target} onChange={(event) => { const value = event.target.value; setTarget(value); if (!nameEdited) setName(inferCreatorTag(value).replace(/^@/, "")); }} required placeholder="https://www.twitch.tv/channel" /></Field>
-      <div className="form-actions"><Button kind="primary" type="submit" disabled={!name.trim() || !target.trim() || !!busy}><Plus size={15} />Save creator</Button><Button onClick={() => { setFormOpen(false); setName(""); setNameEdited(false); setTarget(""); }}>Cancel</Button></div>
+      <Field label="Twitch or YouTube URL"><input value={target} aria-invalid={Boolean(duplicateCreator)} onChange={(event) => { const value = event.target.value; setTarget(value); if (!nameEdited) setName(inferCreatorTag(value).replace(/^@/, "")); }} required placeholder="https://www.twitch.tv/channel" /></Field>
+      {duplicateCreator ? <small className="field-hint" role="alert">{duplicateCreator.name} is already in your Creator list. Use the existing entry instead of adding this link again.</small> : null}
+      <div className="form-actions"><Button kind="primary" type="submit" disabled={!name.trim() || !target.trim() || Boolean(duplicateCreator) || !!busy}><Plus size={15} />Save creator</Button><Button onClick={() => { setFormOpen(false); setName(""); setNameEdited(false); setTarget(""); }}>Cancel</Button></div>
     </form></Panel> : null}
     <div className="creator-toolbar"><span>{quantity(creators.length, "configured creator")}</span><span>{quantity(activeSources, "active live source")}</span></div>
     {creators.length ? <div className="creator-table">

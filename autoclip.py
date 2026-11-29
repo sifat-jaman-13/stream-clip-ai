@@ -37,7 +37,7 @@ from ai_highlights import (AIAnalysisCancelled, AIProviderError, DEFAULT_GEMINI_
 from post_metadata import (DEFAULT_GEMINI_COPY_MODEL, build_hook_word_copy,
                             build_transcript_fallback, generate_social_copy)
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.2.0"
+APP_VERSION = "4.2.1"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -1410,6 +1410,56 @@ def normalize_stream_target(value):
     if re.match(r"(?i)^(?:www\.)?(?:twitch\.tv|youtube\.com|youtu\.be)/", target):
         return "https://" + target
     return target
+
+
+def creator_target_identity(value):
+    """Return a stable identity for a Twitch channel or YouTube channel/video URL."""
+    target = normalize_stream_target(value)
+    try:
+        parsed = urllib.parse.urlsplit(target)
+    except ValueError:
+        return str(target).strip().rstrip("/").casefold()
+
+    host = (parsed.hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    if host.startswith("m.") and host.endswith("youtube.com"):
+        host = host[2:]
+
+    segments = [urllib.parse.unquote(part) for part in parsed.path.split("/") if part]
+    if host == "twitch.tv" or host.endswith(".twitch.tv"):
+        if segments and segments[-1].lower() == "live":
+            segments.pop()
+        return "twitch:" + "/".join(part.casefold() for part in segments)
+
+    if host == "youtu.be":
+        return "youtube:video:" + (segments[0] if segments else "")
+
+    if host == "youtube.com" or host.endswith(".youtube.com"):
+        query = urllib.parse.parse_qs(parsed.query)
+        if segments and segments[0].lower() == "watch":
+            video_id = (query.get("v") or [""])[0]
+            if video_id:
+                return "youtube:video:" + video_id
+        if segments and segments[0].lower() in {"live", "embed", "shorts", "v"}:
+            return "youtube:video:" + (segments[1] if len(segments) > 1 else "")
+        if segments and segments[0].startswith("@"):
+            if segments[-1].lower() == "live":
+                segments.pop()
+            return "youtube:channel:" + segments[0].casefold()
+        if segments and segments[0].lower() in {"channel", "c", "user"}:
+            if segments[-1].lower() == "live":
+                segments.pop()
+            route = segments[0].lower()
+            identifier = segments[1] if len(segments) > 1 else ""
+            if route != "channel":
+                identifier = identifier.casefold()
+            return "youtube:channel:" + route + ":" + identifier
+        return "youtube:url:" + "/".join(segments).casefold()
+
+    return (host + "/" + "/".join(segments)).casefold()
+
+
 
 SETTINGS_VERSION = 2
 
@@ -4232,6 +4282,12 @@ class Core:
         if not streamlink_available():
             raise ValueError("streamlink is not installed. Run: pip install streamlink")
         with self.lock:
+            target_identity = creator_target_identity(target)
+            for existing in self.creators.values():
+                if creator_target_identity(existing.get("target", "")) == target_identity:
+                    existing_name = str(existing.get("name", "This creator")).strip() or "This creator"
+                    platform_name = "Twitch" if "twitch.tv" in host else "YouTube"
+                    raise ValueError(f"{existing_name} is already added with this {platform_name} link.")
             if len(self.creators) >= 100:
                 raise ValueError("Creator limit reached (100).")
             creator_id = uuid.uuid4().hex[:12]

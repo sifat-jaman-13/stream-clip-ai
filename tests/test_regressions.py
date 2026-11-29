@@ -1127,6 +1127,71 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(store.get("ai", "openai_api_key"), "openai-private-key")
         self.assertEqual(store.get("ai", "anthropic_api_key"), "anthropic-private-key")
 
+    def test_creator_target_identity_normalizes_twitch_and_youtube_variants(self):
+        self.assertEqual(
+            autoclip.creator_target_identity("https://www.twitch.tv/Test_Channel/?ref=sidebar"),
+            autoclip.creator_target_identity("http://twitch.tv/test_channel"),
+        )
+        self.assertEqual(
+            autoclip.creator_target_identity("https://youtu.be/AbCdEf12345?t=38"),
+            autoclip.creator_target_identity("https://www.youtube.com/watch?v=AbCdEf12345&si=tracking"),
+        )
+        self.assertEqual(
+            autoclip.creator_target_identity("https://www.youtube.com/@Creator/live"),
+            autoclip.creator_target_identity("https://m.youtube.com/@creator/"),
+        )
+
+    def test_creator_target_identity_keeps_different_platforms_and_channels_distinct(self):
+        self.assertNotEqual(
+            autoclip.creator_target_identity("https://twitch.tv/same_name"),
+            autoclip.creator_target_identity("https://youtube.com/@same_name"),
+        )
+        self.assertNotEqual(
+            autoclip.creator_target_identity("https://twitch.tv/channel_one"),
+            autoclip.creator_target_identity("https://twitch.tv/channel_two"),
+        )
+
+    def test_creator_add_rejects_duplicate_youtube_video_aliases(self):
+        core = object.__new__(autoclip.Core)
+        core.lock = autoclip.threading.RLock()
+        core.creators = {}
+        core.creator_status = {}
+        core.creator_workers = {}
+        core.creator_engines = {}
+        core.push = MagicMock()
+        core._save_creator_profiles = MagicMock()
+        with patch.object(autoclip, "streamlink_available", return_value=True):
+            core.add_creator({
+                "name": "First YouTube source",
+                "target": "https://www.youtube.com/watch?v=AbCdEf12345&utm_source=homepage",
+            })
+            with self.assertRaisesRegex(ValueError, "already added"):
+                core.add_creator({
+                    "name": "Same video short link",
+                    "target": "https://youtu.be/AbCdEf12345?t=90",
+                })
+        self.assertEqual(len(core.creators), 1)
+        self.assertEqual(core._save_creator_profiles.call_count, 1)
+
+    def test_creator_add_rejects_duplicate_normalized_link_without_mutating_list(self):
+        core = object.__new__(autoclip.Core)
+        core.lock = autoclip.threading.RLock()
+        core.creators = {}
+        core.creator_status = {}
+        core.creator_workers = {}
+        core.creator_engines = {}
+        core.push = MagicMock()
+        core._save_creator_profiles = MagicMock()
+        with patch.object(autoclip, "streamlink_available", return_value=True):
+            core.add_creator({"name": "First", "target": "https://twitch.tv/duplicate_channel"})
+            with self.assertRaisesRegex(ValueError, "already added"):
+                core.add_creator({
+                    "name": "Duplicate alias",
+                    "target": "https://www.twitch.tv/Duplicate_Channel/?ref=profile",
+                })
+        self.assertEqual(len(core.creators), 1)
+        self.assertEqual(core._save_creator_profiles.call_count, 1)
+
     def test_creator_monitor_accepts_twitch_and_youtube_but_rejects_lookalike_hosts(self):
         core = object.__new__(autoclip.Core)
         core.lock = autoclip.threading.RLock()

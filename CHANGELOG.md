@@ -1,5 +1,18 @@
 ## [Unreleased]
 
+## [4.2.1] - 2026-11-29
+
+### Fixed
+- Reject duplicate creator links in the backend before saving a new creator, using normalized Twitch and YouTube identities.
+- Treat Twitch case, www/mobile host aliases, trailing slashes, optional /live suffixes, and tracking query parameters as the same channel.
+- Treat equivalent YouTube short, watch, live, embed, and shorts video links as the same video; normalize channel handle and channel-ID /live aliases.
+- Show an inline duplicate warning and disable Save creator when the link already exists.
+- Keep distinct channels, different YouTube video IDs, and same-name links on different platforms independent.
+
+### Tests
+- Add Python backend regression tests for Twitch/YouTube duplicate creation, URL aliases, and non-mutation on rejection.
+- Add frontend regression tests for canonical Twitch and YouTube creator identities.
+
 ## [4.2.0] - 2026-11-29
 
 ### Fixed

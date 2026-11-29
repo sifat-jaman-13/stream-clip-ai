@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { creatorInitial, quantity } from "../src/uiText.ts";
+import { creatorTargetKey } from "../src/creatorTarget.ts";
 import { buildZernioConnectionSavePayload } from "../src/features/publishing/zernioForm.ts";
 
 const fox = "\u{1F98A}";
@@ -85,4 +86,41 @@ test("saving a replacement key preserves every other saved connection without mi
   assert.equal(payload[1].label, "Second brand");
   assert.deepEqual(payload[0].accounts, [{ id: "shared-id", posting_enabled: true }]);
   assert.deepEqual(payload[1].accounts, [{ id: "shared-id", posting_enabled: false }]);
+});
+
+test("creator target keys normalize Twitch casing, www, trailing slashes, and tracking query", () => {
+  assert.equal(
+    creatorTargetKey("https://www.twitch.tv/Test_Channel/?ref=sidebar"),
+    creatorTargetKey("http://twitch.tv/test_channel"),
+  );
+  assert.equal(
+    creatorTargetKey("https://m.twitch.tv/test_channel/live"),
+    creatorTargetKey("https://twitch.tv/test_channel"),
+  );
+});
+
+test("creator target keys recognize equivalent YouTube video URLs without merging different videos", () => {
+  assert.equal(
+    creatorTargetKey("https://youtu.be/AbCdEf12345?t=38"),
+    creatorTargetKey("https://www.youtube.com/watch?v=AbCdEf12345&si=tracking"),
+  );
+  assert.notEqual(
+    creatorTargetKey("https://youtube.com/watch?v=AbCdEf12345"),
+    creatorTargetKey("https://youtube.com/watch?v=OtherVideo123"),
+  );
+});
+
+test("creator target keys recognize equivalent YouTube channel URLs and keep platforms distinct", () => {
+  assert.equal(
+    creatorTargetKey("https://www.youtube.com/@Creator/live"),
+    creatorTargetKey("https://m.youtube.com/@creator/"),
+  );
+  assert.notEqual(
+    creatorTargetKey("https://twitch.tv/same_name"),
+    creatorTargetKey("https://youtube.com/@same_name"),
+  );
+  assert.equal(
+    creatorTargetKey("https://youtube.com/channel/UCAbCdEf123/live"),
+    creatorTargetKey("https://www.youtube.com/channel/UCAbCdEf123"),
+  );
 });

@@ -532,8 +532,7 @@ def check_app_update():
         "update": update_available,
         "installed": bool(installed.get("installed")),
         "can_install": bool(
-            os.name == "nt"
-            and installed.get("installed")
+            installed.get("installed")
             and update_available
             and installer_url
             and (digest or checksum_url)

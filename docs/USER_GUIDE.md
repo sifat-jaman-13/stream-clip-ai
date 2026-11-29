@@ -198,23 +198,21 @@ Use **Creators** when you want to keep multiple channels organized independently
 1. Select **Add creator**.
 2. Enter a creator name and a Twitch or YouTube channel URL.
 3. Confirm the detected handle/name and save the profile.
-4. Use **Start monitor** to monitor the channel.
-5. Use **Watch VOD folder** to watch that creator's recorded-VOD folder.
-6. Use **Open folders** to find that creator's recordings and rendered clips.
+4. Use **Start monitor** to monitor that live channel.
 
-Creator monitoring, VOD folder watching, and Live Studio capture are separate controls. Starting a creator monitor does not start the current Live Studio capture. Removing a creator profile removes the monitor profile only; existing recordings and clips are kept. Live Studio visual framing, layout/aspect ratio, and caption appearance are stored per creator; AI and caption providers plus clipping defaults remain shared.
+Creator profiles are channel settings and clip attribution only; they do not own media folders. There is no per-creator VOD folder watcher. To process a recorded VOD, choose the source video in Live Studio. Live source recordings and capture chunks are stored in the shared Library/src folder; rendered clips are stored in Library/out. A VOD file selected from another location is processed from that location and is not moved automatically. Starting a creator monitor does not start the current Live Studio capture. Removing a creator profile removes the monitor profile only; existing recordings and clips are kept. Live Studio visual framing, layout/aspect ratio, and caption appearance are stored per creator; AI and transcription providers plus clipping defaults remain shared.
 
 ## Clip Library and Scheduled
 
 **Clip Library** is for generated clips that are ready for review. It uses a responsive, portrait-first card grid rather than the older compact row list. Each card shows the video preview, title, creator/source, date, file size, and available status. On desktop, hover a card to play a muted preview; select the play control or card preview to open the larger player and its post-copy and metadata panel.
 
-Use each card's actions to copy the title and description, download the MP4, reveal the file in its folder, edit the title or description, or delete that clip. **Post** submits the selected clip through Zernio immediately; **Schedule** opens the scheduling flow. Select multiple cards to use the bulk actions. The large preview also provides the video, post copy, download, and metadata-edit controls.
+Use each card's actions to copy the title and description, download the MP4, open the shared output folder, edit the title or description, or delete that clip. **Post** submits a post-ready clip through Zernio immediately; **Schedule** opens the scheduling flow. Clips marked for metadata review cannot be posted until their title/description is approved. Select multiple cards to use the bulk actions. The large preview also provides the video, post copy, download, and metadata-edit controls.
 
 **Scheduled** is the combined publishing-history view. Clips accepted by Zernio for future publishing appear with a **Scheduled** status; clips that have already been published appear with a **Posted** status. A clip leaves Clip Library only after Zernio confirms at least one destination. Failed requests are not marked as scheduled or posted.
 
 Use **Auto schedule** at the top of Clip Library to submit every ready clip to the enabled Zernio accounts. StreamSnip spaces the posts using the saved interval in Publisher. When that interval is zero, Auto schedule uses a five-minute spacing. You can review the destination result in Activity.
 
-Keep the source recording until you have reviewed and backed up the clips you need.
+Source recordings are kept in Library/src when temporary-recording cleanup is disabled. If cleanup is enabled, completed temporary live chunks may be deleted after processing; back up any source you need before processing.
 
 ## Publisher and Zernio
 
@@ -237,7 +235,7 @@ StreamSnip AI records a destination as scheduled or published only after Zernio 
 | --- | --- |
 | Dashboard | Session state, processing rundown, recent clips, creator activity, and engine events |
 | Live Studio | Source, capture, AI provider, transcription, and caption setup |
-| Creators | Independent channel monitors and recorded-VOD folder watching |
+| Creators | Live channel monitors and creator profiles; process VOD files from Live Studio |
 | Clip Library | Portrait-first cards, inline and expanded previews, metadata editing, quick actions, and bulk review |
 | Scheduled | Zernio-confirmed scheduled posts and completed publishing history |
 | Hype words | Manage local highlight phrases used by the Hook Words scoring option |
@@ -269,8 +267,8 @@ Common data includes:
 
 | Location | Contents |
 | --- | --- |
-| `out\` | Generated clips and output files |
-| `rec\` | Source recordings and capture chunks |
+| `Library\out\` | All rendered clips and their metadata sidecars |
+| `Library\src\` | Source recordings and capture chunks |
 | `models\` | Downloaded speech and model assets |
 | `settings.json` | General engine settings |
 | `ai_settings.json` | AI provider configuration |
@@ -278,7 +276,7 @@ Common data includes:
 | `zernio.json` / `publishing.json` | Publishing connection and account configuration |
 | `streamsnip.log` | Local engine diagnostic log |
 
-Creator profiles also have separate folders for their recordings and rendered clips. Use **Open folders** from a creator profile to find them.
+Creator profiles are settings records only and do not have media folders. Use the shared-folder Open buttons in Settings to access Library/out and Library/src.
 
 ### Where processing happens
 
@@ -345,16 +343,18 @@ The local FastAPI engine binds to loopback and uses a per-process session token 
 - Check the output folder and available disk space.
 - Wait for the current render to finish before closing the app.
 - Check the clip's TXT sidecar and engine log for the source and render details.
-- Back up the `out\` and `rec\` folders before moving or deleting files.
+- Rendered clips are stored in Library/out; source recordings are stored in Library/src.
+- Use the shared-media folder buttons in Settings, or the Creators page Open clips/Open sources actions, to open these folders.
+- Creator profiles are channel settings only; media is not stored in creator-specific directories.
 
 ## Update, repair, backup, and uninstall
 
 - **Update:** Download the newest installer from [GitHub Releases](https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest) and run it over the existing installation.
 - **Repair:** Rerun the latest installer if the native app or isolated runtime is missing or damaged.
-- **Backup:** Before reinstalling, moving data, or uninstalling, copy `%LOCALAPPDATA%\StreamSnip AI\` and any creator-specific folders you want to keep. This includes settings, model files, recordings, and clips.
+- **Backup:** Before reinstalling, moving data, or uninstalling, copy %LOCALAPPDATA%/StreamSnip AI/ and any external model cache you want to keep. The shared media folders are Library/out (clips) and Library/src (source recordings).
 - **Uninstall:** Use Windows Installed apps or the app's uninstaller. Read the uninstaller's config-retention prompt carefully and keep a separate backup of recordings and clips.
 
-Do not delete `out\`, `rec\`, or creator folders until you have verified that you no longer need their contents.
+Do not delete Library/out or Library/src until you have verified that you no longer need their contents. The app no longer creates per-creator media folders.
 
 ## Build from source
 

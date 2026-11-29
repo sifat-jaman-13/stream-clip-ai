@@ -171,43 +171,6 @@ def _parse_moments(value, duration, include_reasons=False):
     return result
 
 
-def _transcript_engagement(words, second):
-    """Return a conservative 0-100 engagement signal around an AI-proposed time.
-
-    LLM scores are not calibrated probabilities. This intentionally modest signal
-    prevents a generic sentence that a model labels 70-80 from passing the same
-    floor as a moment with an audible reaction, punchline, or rapid exchange.
-    """
-    nearby = [str(text).strip() for start, _end, text in words
-              if abs(float(start) - float(second)) <= 12 and str(text).strip()]
-    if not nearby:
-        return 0.0
-    text = " ".join(nearby)
-    tokens = re.findall(r"[a-z0-9']+", text.lower())
-    # Normal spoken commentary stays near the floor; the signal rises only with
-    # an actual reaction, payoff language, expressive punctuation, or rapid talk.
-    density = min(24.0, len(tokens) * 1.2)
-    reaction_terms = {
-        "wow", "whoa", "no", "way", "insane", "crazy", "unbelievable", "clutch",
-        "lets", "go", "holy", "god", "damn", "what", "happened", "killed", "win",
-        "won", "lost", "impossible", "perfect", "fail", "funny", "laugh", "cry",
-    }
-    reactions = sum(token in reaction_terms for token in tokens)
-    reaction = min(42.0, reactions * 7.0)
-    expressive = min(14.0, text.count("!") * 7.0 + text.count("?") * 3.0)
-    variety = min(10.0, len(set(tokens)) / max(1, len(tokens)) * 10.0)
-    return min(100.0, 12.0 + density + reaction + expressive + variety)
-
-
-def _calibrate_score(model_score, words, second):
-    """Blend an LLM's subjective score with transcript evidence conservatively."""
-    evidence = _transcript_engagement(words, second)
-    # The model's contextual judgment is primary; transcript evidence is a
-    # light calibration signal so expressive moments are not crushed merely
-    # because ASR missed the visual payoff or reaction.
-    return round(max(0.0, min(100.0, 0.9 * float(model_score) + 0.1 * evidence)), 1)
-
-
 def _extract_json(text):
     text = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", str(text), flags=re.I)
     starts = [pos for pos in (text.find("{"), text.find("[")) if pos >= 0]
@@ -798,10 +761,13 @@ def select_moments(provider, words, duration, config, log=lambda _message: None,
             second, score = moment[:2]
             reason = str(moment[2]).strip() if len(moment) > 2 else ""
             absolute_second = int(window_start + second)
-            calibrated_score = _calibrate_score(score, local_words, second)
+            # The selected AI model is the viral editor and explicitly returns
+            # a 0-100 score. Preserve that score exactly; do not silently replace
+            # the model's judgment with a separate local transcript heuristic.
+            ai_score = max(0.0, min(100.0, float(score)))
             previous = picks.get(absolute_second)
-            if previous is None or calibrated_score >= previous[0]:
-                picks[absolute_second] = (calibrated_score, reason)
+            if previous is None or ai_score >= previous[0]:
+                picks[absolute_second] = (ai_score, reason)
         window_start += window_size
     if fell_back:
         log(f"Remaining transcript windows were analyzed with {active_provider} after Gemini {fallback_reason}.")

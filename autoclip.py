@@ -34,10 +34,11 @@ import numpy as np
 from ai_highlights import (AIAnalysisCancelled, AIProviderError, DEFAULT_GEMINI_MODEL,
                            DEFAULT_HUGGINGFACE_MODEL, RETIRED_GEMINI_MODELS,
                            ollama_models, select_moments, test_provider)
-from post_metadata import (DEFAULT_GEMINI_COPY_MODEL, generate_social_copy,
-                            social_copy_provider_configured)
+from post_metadata import (
+    DEFAULT_GEMINI_COPY_MODEL, build_transcript_fallback, generate_social_copy,
+)
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.2.8"
+APP_VERSION = "4.2.9"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -141,14 +142,16 @@ _data_root = (pathlib.Path(_data_override).expanduser() if _data_override else
               pathlib.Path(os.environ.get("LOCALAPPDATA") or pathlib.Path.home()) / "StreamSnip AI"
               if _in_site_packages else HERE)
 OUT = _data_root / "out"
-REC = _data_root / "rec"
+SRC = _data_root / "src"
+# REC remains an internal compatibility alias; its only supported location is SRC.
+REC = SRC
 WHISPER_MODELS = _data_root / "models"
 RUNTIME_LOG = _data_root / "streamsnip.log"
 
 def ensure_runtime_dirs():
     """Recreate runtime folders if the user, cleanup software, or an installer removed them."""
     OUT.mkdir(parents=True, exist_ok=True)
-    REC.mkdir(parents=True, exist_ok=True)
+    SRC.mkdir(parents=True, exist_ok=True)
     WHISPER_MODELS.mkdir(parents=True, exist_ok=True)
 
 
@@ -1140,7 +1143,7 @@ def clean_cfg(raw):
     f = str(raw.get("font", c["font"])).strip()
     if re.fullmatch(r"[A-Za-z0-9 \-]{1,40}", f): c["font"] = f
     c["delete_rec"] = bool(raw.get("delete_rec", c["delete_rec"]))
-    for k in ("rec_dir", "out_dir", "creator_rec_dir", "creator_out_dir"):
+    for k in ("rec_dir", "out_dir"):
         value = str(raw.get(k, "") or "").strip()
         # Keep user-selected paths portable across Windows installs while avoiding
         # control characters or excessively large values in settings.json.
@@ -1192,33 +1195,25 @@ def creator_profile_values(raw):
 
 
 def apply_storage_paths(cfg):
-    """Switch runtime folders to the user-selected locations."""
-    global OUT, REC, STORAGE_PATH_WARNING
+    """Use the two fixed media folders under the application Library."""
+    global OUT, SRC, REC, STORAGE_PATH_WARNING
     STORAGE_PATH_WARNING = ""
-    def chosen(key, fallback):
-        value = str(cfg.get(key, "") or "").strip()
-        try:
-            path = pathlib.Path(value).expanduser() if value else fallback
-            return path.resolve()
-        except (OSError, ValueError):
-            return fallback
-    OUT = chosen("out_dir", _data_root / "out")
-    REC = chosen("rec_dir", _data_root / "rec")
-    for name, selected, fallback in (("clips", OUT, _data_root / "out"),
-                                     ("recordings", REC, _data_root / "rec")):
-        try:
-            selected.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            local = fallback.resolve()
-            local.mkdir(parents=True, exist_ok=True)
-            if name == "clips":
-                OUT = local
-                cfg["out_dir"] = ""
-            else:
-                REC = local
-                cfg["rec_dir"] = ""
-            warning = f"Couldn't use the saved {name} folder '{selected}': {exc}. Using '{local}' instead."
-            STORAGE_PATH_WARNING = (STORAGE_PATH_WARNING + " " + warning).strip()
+    OUT = (_data_root / "out").resolve()
+    SRC = (_data_root / "src").resolve()
+    REC = SRC
+    try:
+        OUT.mkdir(parents=True, exist_ok=True)
+        SRC.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise SettingsPersistenceError(
+            f"Could not create the shared media folders '{OUT}' and '{SRC}': {exc}"
+        ) from exc
+    if isinstance(cfg, dict):
+        # Older versions allowed custom and per-creator media roots. Ignore them
+        # so every clip is publishable from one stable folder and every source
+        # recording lives in one shared location.
+        for key in ("out_dir", "rec_dir"):
+            cfg.pop(key, None)
 
 def streamer_credit(cfg):
     """Prefer an explicit credit, then infer public Twitch/YouTube handles from the source URL."""
@@ -3098,8 +3093,7 @@ class Engine:
         override = getattr(self, "_out_dir_override", None)
         if override is not None:
             return pathlib.Path(override)
-        cfg = getattr(self, "cfg", {})
-        return pathlib.Path(cfg.get("creator_out_dir") or OUT).expanduser().resolve()
+        return pathlib.Path(OUT).expanduser().resolve()
 
     @out_dir.setter
     def out_dir(self, value):
@@ -3110,8 +3104,7 @@ class Engine:
         override = getattr(self, "_rec_dir_override", None)
         if override is not None:
             return pathlib.Path(override)
-        cfg = getattr(self, "cfg", {})
-        return pathlib.Path(cfg.get("creator_rec_dir") or REC).expanduser().resolve()
+        return pathlib.Path(SRC).expanduser().resolve()
 
     @rec_dir.setter
     def rec_dir(self, value):
@@ -3487,7 +3480,7 @@ class Engine:
                             if reason:
                                 self.ai_highlight_reasons[second] = reason
                     score = ai_score
-                    self.log(f"AI highlight analysis returned {len(ai_picks)} transcript highlights; scores were calibrated against nearby transcript engagement before applying the viral-score floor.")
+                    self.log(f"AI highlight analysis returned {len(ai_picks)} transcript highlights; using Gemini’s explicit 0–100 viral scores directly before applying the viral-score floor.")
                 else:
                     self.log("AI highlight analysis returned no qualifying moments; this segment will produce no clips.")
                     return [], n
@@ -3546,10 +3539,6 @@ class Engine:
             raise AIProviderError(
                 "The selected moment has no usable transcript context; AI metadata was not generated and rendering was skipped."
             )
-        if not social_copy_provider_configured(ai_cfg):
-            raise AIProviderError(
-                f"{provider.title()} social-copy credentials/model are not configured; rendering was skipped."
-            )
         self.log(
             f"Generating AI title and description for the selected {float(viral_score or 0):.1f}/100 "
             f"viral moment with {provider.title()} BEFORE video rendering."
@@ -3561,19 +3550,27 @@ class Engine:
             )
         except Exception as exc:
             self.log(
-                f"{provider.title()} AI title/description generation failed: {str(exc)[:260]}. "
-                "No finished clip was rendered; the source recording is being kept for retry."
+                f"{provider.title()} AI copy generation exhausted its providers ({str(exc)[:220]}). "
+                "Creating transcript-grounded title/description and marking the clip for manual review."
             )
-            raise AIProviderError(
-                f"AI title and description generation failed before rendering: {str(exc)[:300]}"
-            ) from exc
+            post_copy = build_transcript_fallback(metadata_transcript, tag)
+            post_copy = dict(post_copy)
+            post_copy["provider"] = "transcript fallback"
+            post_copy["needs_review"] = True
         if not isinstance(post_copy, dict) or not post_copy.get("title") or not post_copy.get("description"):
+            post_copy = build_transcript_fallback(metadata_transcript, tag)
+            post_copy = dict(post_copy)
+            post_copy["provider"] = "transcript fallback"
+            post_copy["needs_review"] = True
+        if not post_copy.get("title") or not post_copy.get("description"):
             raise AIProviderError(
-                "The AI provider did not return both a valid title and description; rendering was skipped."
+                "No usable transcript context was available to create title and description."
             )
-        if post_copy.get("needs_review"):
-            raise AIProviderError(
-                "The AI metadata did not pass validation; rendering was skipped so incomplete copy cannot be published."
+        needs_review = bool(post_copy.get("needs_review"))
+        if needs_review:
+            self.log(
+                "Title and description are present, but the copy is marked for manual review; "
+                "the rendered clip will not be auto-posted."
             )
         if cfg.get("profanity_filter_enabled", True):
             post_copy = dict(post_copy)
@@ -3678,10 +3675,16 @@ class Engine:
         except Exception:
             final_video.unlink(missing_ok=True)
             raise
-        set_clip_needs_review(final_video, False)
-        self.log(
-            f"Rendered clip and saved its AI-generated title/description together: {post_copy['title']}"
-        )
+        set_clip_needs_review(final_video, needs_review)
+        if needs_review:
+            self.log(
+                f"Rendered clip with review-required title/description: {post_copy['title']}. "
+                "It remains in the Clip Library and is blocked from Zernio until reviewed."
+            )
+        else:
+            self.log(
+                f"Rendered clip and saved its AI-generated title/description together: {post_copy['title']}"
+            )
         self.emit("clip", final_video.name)
 
     def process(self, path):
@@ -4082,17 +4085,20 @@ class Core:
                         "started": None, "done": 0, "last_name": "", "errors": 0}
         self.session = {"clips": 0, "chunks": 0, "started": None, "ended": None}
         self.settings = load_settings()
+        legacy_out = self.settings.get("out_dir", "")
+        legacy_src = self.settings.get("rec_dir", "")
+        self.settings = clean_cfg(self.settings)
+        self.settings.pop("creator_id", None)
+        apply_storage_paths(self.settings)
         self.default_settings = clean_cfg(self.settings)
         self.default_settings.pop("creator_id", None)
-        apply_storage_paths(self.settings)
         self._init_creator_database()
         self.creators = self._load_creator_profiles()
+        self._migrate_shared_media(legacy_out, legacy_src)
+        save_settings(self.settings)
         self.creator_workers = {}
         self.creator_engines = {}
         self.creator_status = {}
-        self.creator_watchers = {}
-        self.creator_watch_events = {}
-        self.creator_vod_engines = {}
         if STORAGE_PATH_WARNING:
             save_settings(self.settings)
             self.push(STORAGE_PATH_WARNING)
@@ -4292,42 +4298,163 @@ class Core:
             db.execute("""INSERT INTO creator_settings(creator_id,settings_json,updated_at) VALUES(?,?,CURRENT_TIMESTAMP)
                 ON CONFLICT(creator_id) DO UPDATE SET settings_json=excluded.settings_json,updated_at=CURRENT_TIMESTAMP""",
                 (creator_id, json.dumps(profile, ensure_ascii=False)))
-        result = self.get_creator_settings(creator_id)
-        # Runtime output paths are supplied by Core.start, not persisted in a profile.
-        for key in ("creator_out_dir", "creator_rec_dir"):
-            if key in incoming:
-                result[key] = incoming[key]
-        return result
+        return self.get_creator_settings(creator_id)
 
-    def _creator_paths(self, creator_id):
-        profile = getattr(self, "creators", {}).get(creator_id, {})
-        slug = re.sub(r"[^A-Za-z0-9_-]+", "_", str(profile.get("name", "creator"))).strip("_")[:40] or "creator"
-        root = _data_root / "creators" / f"{slug}_{creator_id}"
-        return {
-            "root": root,
-            "live_clips": root / "live" / "clips",
-            "live_recordings": root / "live" / "recordings",
-            "vod_inbox": root / "recorded-vods" / "watch",
-            "vod_clips": root / "recorded-vods" / "clips",
-            "vod_processed": root / "recorded-vods" / "processed",
-            "vod_failed": root / "recorded-vods" / "failed",
-        }
+    def _migrate_shared_media(self, legacy_out=None, legacy_src=None):
+        """Move legacy media into Library\\out and Library\\src without touching profile/config files."""
+        OUT.mkdir(parents=True, exist_ok=True)
+        SRC.mkdir(parents=True, exist_ok=True)
+        creator_root = _data_root / "creators"
+        video_exts = {".mp4", ".mkv", ".mov", ".webm", ".m4v", ".ts", ".m2ts", ".avi"}
+        clip_sidecars = {".txt", ".json", ".ass", ".srt", ".vtt", ".review"}
+        moves = []
 
-    def _ensure_creator_paths(self, creator_id):
-        paths = self._creator_paths(creator_id)
-        # Migrate folders created by the earlier ID-only layout without overwriting data.
-        legacy = _data_root / "creators" / creator_id
-        for old_name, new_key in (("clips", "live_clips"), ("recordings", "live_recordings")):
-            old_folder, new_folder = legacy / old_name, paths[new_key]
-            if old_folder.is_dir() and not new_folder.exists():
-                new_folder.parent.mkdir(parents=True, exist_ok=True)
+        if creator_root.is_dir():
+            for source in creator_root.rglob("*"):
+                if not source.is_file() or source.is_symlink():
+                    continue
+                relative_parts = [part.casefold() for part in source.relative_to(creator_root).parts[:-1]]
+                suffix = source.suffix.casefold()
+                if "clips" in relative_parts:
+                    if suffix in video_exts:
+                        moves.append((source, OUT, True))
+                    elif suffix in clip_sidecars:
+                        # Sidecars move only alongside a matching rendered clip.
+                        if any(source.parent.glob(source.stem + ext) for ext in video_exts):
+                            moves.append((source, OUT, True))
+                elif any(part in {"recordings", "recorded-vods", "watch", "processed", "failed", "vod_inbox", "vod_processed", "vod_failed"} for part in relative_parts):
+                    if suffix in video_exts:
+                        moves.append((source, SRC, False))
+
+        # The old global recorded-vods tree mixed source downloads and
+        # rendered clips. Route its clips to OUT and its source videos to SRC.
+        old_vods = _data_root / "recorded-vods"
+        if old_vods.is_dir():
+            for source in old_vods.rglob("*"):
+                if not source.is_file() or source.is_symlink():
+                    continue
+                relative_parts = [part.casefold() for part in source.relative_to(old_vods).parts[:-1]]
+                suffix = source.suffix.casefold()
+                if "clips" in relative_parts:
+                    if suffix in video_exts:
+                        moves.append((source, OUT, True))
+                    elif suffix in clip_sidecars and any(source.parent.glob(source.stem + ext) for ext in video_exts):
+                        moves.append((source, OUT, True))
+                elif suffix in video_exts:
+                    moves.append((source, SRC, False))
+
+        legacy_roots = [
+            (legacy_out, OUT, True),
+            (legacy_src, SRC, False),
+            # Older releases defaulted to Library/rec even when rec_dir was
+            # never explicitly saved. Move those source recordings as well.
+            (_data_root / "rec", SRC, False),
+            (_data_root / "recordings", SRC, False),
+            (_data_root / "live_recordings", SRC, False),
+            (_data_root / "vod_inbox", SRC, False),
+            (_data_root / "vod_processed", SRC, False),
+            (_data_root / "vod_failed", SRC, False),
+        ]
+        for raw_root, target_dir, is_clip in legacy_roots:
+            if not raw_root:
+                continue
+            try:
+                old_root = pathlib.Path(raw_root).expanduser().resolve()
+                canonical = pathlib.Path(target_dir).resolve()
+                if old_root == canonical or not old_root.is_dir():
+                    continue
+                for source in old_root.rglob("*"):
+                    if not source.is_file() or source.is_symlink():
+                        continue
+                    suffix = source.suffix.casefold()
+                    if suffix in video_exts or (is_clip and suffix in clip_sidecars):
+                        moves.append((source, target_dir, is_clip))
+            except (OSError, ValueError):
+                continue
+
+        moved_paths = []
+        errors = []
+        seen_sources = set()
+        for source, target_dir, is_clip in moves:
+            try:
+                source = pathlib.Path(source)
+                resolved_source = source.resolve()
+                if resolved_source in seen_sources:
+                    continue
+                seen_sources.add(resolved_source)
+                target_dir = pathlib.Path(target_dir).resolve()
+                if resolved_source.parent == target_dir:
+                    continue
+                target_dir.mkdir(parents=True, exist_ok=True)
+                source_sidecars = {".txt", ".json", ".vtt", ".srt"}
+                group = sorted(source.parent.glob(source.stem + ".*"))
+                allowed_sidecars = clip_sidecars if is_clip else source_sidecars
+                group = [
+                    item for item in group
+                    if item.is_file() and not item.is_symlink()
+                    and (item.suffix.casefold() in video_exts or item.suffix.casefold() in allowed_sidecars)
+                ]
+                if not group:
+                    group = [source]
+                # A clip MP4 and its sidecars are moved together; mark every member
+                # so their later entries in the traversal are not treated as missing.
+                seen_sources.update(item.resolve() for item in group)
+                original_stem = source.stem
+                suffix_number = 1
+                while True:
+                    candidate_stem = original_stem if suffix_number == 1 else f"{original_stem}_{suffix_number}"
+                    destinations = [target_dir / (candidate_stem + item.suffix) for item in group]
+                    if not any(item.exists() for item in destinations):
+                        break
+                    suffix_number += 1
+                source_destination = None
+                for item in group:
+                    destination = target_dir / (candidate_stem + item.suffix)
+                    if item.resolve() == resolved_source:
+                        source_destination = destination
+                    shutil.move(str(item), str(destination))
+                if source.suffix.casefold() in video_exts and source_destination:
+                    moved_paths.append((str(resolved_source), str(source_destination.resolve())))
+            except (OSError, shutil.Error) as exc:
+                errors.append(f"{source}: {exc}")
+
+        if moved_paths:
+            with _database_connection() as db:
+                for old_path, new_path in moved_paths:
+                    new_name = pathlib.Path(new_path).name
+                    db.execute("UPDATE clip_metadata SET clip_path=?,clip_name=?,updated_at=? WHERE clip_path=?", (new_path, new_name, time.time(), old_path))
+                    db.execute("UPDATE clip_deliveries SET clip_path=?,clip_name=?,updated_at=? WHERE clip_path=?", (new_path, new_name, time.time(), old_path))
+
+        # Clean only app-owned legacy roots. If the user had configured an
+        # external output/recording folder, migrate its media but preserve the
+        # external directory itself and any empty structure they own.
+        cleanup_roots = [
+            creator_root, old_vods,
+            _data_root / "rec", _data_root / "recordings",
+            _data_root / "live_recordings", _data_root / "vod_inbox",
+            _data_root / "vod_processed", _data_root / "vod_failed",
+        ]
+        for cleanup_root in cleanup_roots:
+            if not cleanup_root.is_dir() or cleanup_root.resolve() in {OUT.resolve(), SRC.resolve()}:
+                continue
+            for folder in sorted(
+                (item for item in cleanup_root.rglob("*") if item.is_dir()),
+                key=lambda item: len(item.parts), reverse=True
+            ):
                 try:
-                    os.replace(old_folder, new_folder)
+                    folder.rmdir()
                 except OSError:
                     pass
-        for folder in paths.values():
-            folder.mkdir(parents=True, exist_ok=True)
-        return paths
+            try:
+                cleanup_root.rmdir()
+            except OSError:
+                pass
+        invalidate_clip_cache()
+        if errors:
+            self.push("Some legacy media could not be moved: " + "; ".join(errors[:5]))
+            return {"moved": len(moved_paths), "errors": len(errors)}
+        self.push(f"Shared media folders ready: clips in {OUT.name}, source recordings in {SRC.name}. Migrated {len(moved_paths)} existing clip(s).")
+        return {"moved": len(moved_paths), "errors": 0}
 
     def list_creators(self):
         with self.lock:
@@ -4344,16 +4471,12 @@ class Core:
                     capture_target = ""
             for creator_id, profile in self.creators.items():
                 status = dict(self.creator_status.get(creator_id, {}))
-                paths = self._ensure_creator_paths(creator_id)
-                try:
-                    status["live_clips"] = sum(1 for item in paths["live_clips"].glob("*.mp4") if CLIP_RE.match(item.name))
-                    status["vod_clips"] = sum(1 for item in paths["vod_clips"].glob("*.mp4") if CLIP_RE.match(item.name))
-                    status["vod_pending"] = sum(1 for item in paths["vod_inbox"].iterdir() if item.is_file() and item.suffix.lower() in VOD_EXTENSIONS)
-                except OSError:
-                    status.setdefault("live_clips", 0)
-                    status.setdefault("vod_clips", 0)
-                    status.setdefault("vod_pending", 0)
-                watcher = getattr(self, "creator_watchers", {}).get(creator_id)
+                creator_clips = [
+                    item for item in _clip_index()
+                    if str(item.get("creator_id") or "") == creator_id
+                ]
+                status["live_clips"] = sum(1 for item in creator_clips if item.get("source") == "live")
+                status["vod_clips"] = sum(1 for item in creator_clips if item.get("source") == "vod")
                 capture_active = False
                 if capture_running:
                     if capture_creator_id:
@@ -4366,8 +4489,7 @@ class Core:
                 result.append({**profile, **status,
                                "running": bool(self.creator_workers.get(creator_id) and self.creator_workers[creator_id].is_alive()),
                                "capture_active": bool(capture_active),
-                               "capture_stopping": bool(capture_active and getattr(active_engine, "stop_flag", False)),
-                               "watching_vods": bool(watcher and watcher.is_alive())})
+                               "capture_stopping": bool(capture_active and getattr(active_engine, "stop_flag", False))})
             return result
 
     def add_creator(self, body):
@@ -4400,139 +4522,24 @@ class Core:
         self.push(f"Added creator monitor: {name}.")
         return {"creator": self.list_creators()[-1]}
 
-    def open_creator_folder(self, creator_id, folder_kind="live_clips"):
-        creator_id = re.sub(r"[^A-Za-z0-9_-]", "", str(creator_id))[:48]
-        with self.lock:
-            if creator_id not in self.creators:
-                raise ValueError("Creator monitor not found.")
-        paths = self._ensure_creator_paths(creator_id)
-        folder = paths.get(str(folder_kind))
-        if folder is None:
-            raise ValueError("Unknown creator folder.")
-        open_folder(folder)
+    def open_shared_clips_folder(self):
+        """Open the single shared rendered-clips folder."""
+        OUT.mkdir(parents=True, exist_ok=True)
+        open_folder(OUT)
         return {"ok": True}
 
-    def open_creators_folder(self):
-        """Open the common parent containing every creator's clips and recordings."""
-        folder = _data_root / "creators"
-        folder.mkdir(parents=True, exist_ok=True)
-        open_folder(folder)
+    def open_sources_folder(self):
+        """Open the single shared source-recordings folder."""
+        SRC.mkdir(parents=True, exist_ok=True)
+        open_folder(SRC)
         return {"ok": True}
-
-    def start_vod_watch(self, creator_id):
-        creator_id = re.sub(r"[^A-Za-z0-9_-]", "", str(creator_id))[:48]
-        with self.lock:
-            if creator_id not in self.creators:
-                raise ValueError("Creator monitor not found.")
-            current = self.creator_watchers.get(creator_id)
-            if current and current.is_alive():
-                raise ValueError("This creator's VOD folder is already being watched.")
-            paths = self._ensure_creator_paths(creator_id)
-            stop_event = threading.Event()
-            self.creator_watch_events[creator_id] = stop_event
-            self.creator_status.setdefault(creator_id, {})["vod_status"] = "Watching recorded-VOD inbox..."
-            worker = threading.Thread(target=self._watch_vod_folder, args=(creator_id, stop_event),
-                                      daemon=True, name=f"vod-watch-{creator_id}")
-            self.creator_watchers[creator_id] = worker
-            worker.start()
-        self.push(f"Watching recorded-VOD folder for {self.creators[creator_id]['name']}: {paths['vod_inbox']}")
-        return {"ok": True}
-
-    def stop_vod_watch(self, creator_id):
-        creator_id = re.sub(r"[^A-Za-z0-9_-]", "", str(creator_id))[:48]
-        with self.lock:
-            event = self.creator_watch_events.get(creator_id)
-            worker = self.creator_watchers.get(creator_id)
-            engine = self.creator_vod_engines.get(creator_id)
-            if not event or not worker or not worker.is_alive():
-                raise ValueError("This creator's VOD folder is not being watched.")
-            event.set()
-            if engine:
-                engine.stop(force=True)
-            self.creator_status.setdefault(creator_id, {})["vod_status"] = "Stopping VOD folder watcher..."
-        return {"ok": True}
-
-    def _watch_vod_folder(self, creator_id, stop_event):
-        paths = self._ensure_creator_paths(creator_id)
-        stable = {}
-        try:
-            while not stop_event.is_set():
-                try:
-                    candidates = sorted(p for p in paths["vod_inbox"].iterdir()
-                                        if p.is_file() and p.suffix.lower() in VOD_EXTENSIONS)
-                except OSError as exc:
-                    self.push(f"[{self.creators.get(creator_id, {}).get('name', creator_id)}] VOD folder error: {exc}")
-                    stop_event.wait(3)
-                    continue
-                ready = None
-                for item in candidates:
-                    try:
-                        stat = item.stat()
-                        fingerprint = (stat.st_size, stat.st_mtime_ns)
-                    except OSError:
-                        continue
-                    previous, count = stable.get(str(item), (None, 0))
-                    count = count + 1 if previous == fingerprint else 0
-                    stable[str(item)] = (fingerprint, count)
-                    if count >= 2 and stat.st_size > 0:
-                        ready = item
-                        break
-                if ready is None:
-                    stop_event.wait(2)
-                    continue
-                profile = self.creators.get(creator_id, {"name": creator_id})
-                self.creator_status.setdefault(creator_id, {})["vod_status"] = f"Processing {ready.name}"
-                cfg = clean_cfg({**self.settings, "mode": "file", "target": str(ready),
-                                 "creator_id": creator_id,
-                                 "creator_out_dir": str(paths["vod_clips"]),
-                                 "creator_rec_dir": str(paths["live_recordings"]),
-                                 "delete_rec": False})
-                engine = Engine(cfg, lambda kind, payload, cid=creator_id: self.emit_vod(cid, kind, payload))
-                with self.lock:
-                    self.creator_vod_engines[creator_id] = engine
-                try:
-                    engine.process(str(ready))
-                    if stop_event.is_set():
-                        break
-                    destination = paths["vod_processed"] / ready.name
-                    suffix = 2
-                    while destination.exists():
-                        destination = paths["vod_processed"] / f"{ready.stem}_{suffix}{ready.suffix}"
-                        suffix += 1
-                    ready.replace(destination)
-                    self.push(f"[{profile['name']}] Recorded VOD processed: {destination.name}")
-                    self.creator_status.setdefault(creator_id, {})["vod_status"] = "Watching recorded-VOD inbox..."
-                except Stopped:
-                    break
-                except Exception as exc:
-                    self.push(f"[{profile['name']}] VOD processing failed for {ready.name}: {exc}")
-                    try:
-                        destination = paths["vod_failed"] / ready.name
-                        suffix = 2
-                        while destination.exists():
-                            destination = paths["vod_failed"] / f"{ready.stem}_{suffix}{ready.suffix}"
-                            suffix += 1
-                        ready.replace(destination)
-                    except OSError:
-                        pass
-                    self.creator_status.setdefault(creator_id, {})["vod_status"] = f"Failed: {ready.name}"
-                finally:
-                    with self.lock:
-                        self.creator_vod_engines.pop(creator_id, None)
-                    stable.pop(str(ready), None)
-        finally:
-            self.creator_status.setdefault(creator_id, {})["vod_status"] = "VOD folder watcher stopped."
-            self.push(f"[{self.creators.get(creator_id, {}).get('name', creator_id)}] VOD folder watcher stopped.")
 
     def remove_creator(self, creator_id):
         creator_id = re.sub(r"[^A-Za-z0-9_-]", "", str(creator_id))[:48]
         with self.lock:
             worker = self.creator_workers.get(creator_id)
-            watcher = getattr(self, "creator_watchers", {}).get(creator_id)
             if worker and worker.is_alive():
                 raise ValueError("Stop this creator's live monitor before removing it.")
-            if watcher and watcher.is_alive():
-                raise ValueError("Stop this creator's VOD folder watcher before removing it.")
             profile = self.creators.pop(creator_id, None)
             self.creator_status.pop(creator_id, None)
             self.creator_workers.pop(creator_id, None)
@@ -4564,12 +4571,9 @@ class Core:
             active = sum(1 for thread in self.creator_workers.values() if thread.is_alive())
             if active >= MAX_ACTIVE_CREATOR_MONITORS:
                 raise ValueError(f"All {MAX_ACTIVE_CREATOR_MONITORS} creator monitor slots are active. Stop one before starting another.")
-            paths = self._ensure_creator_paths(creator_id)
             creator_settings = self.get_creator_settings(creator_id)
             cfg = clean_cfg({**creator_settings, "mode": "live", "target": profile["target"],
-                             "creator_id": creator_id,
-                             "creator_out_dir": str(paths["live_clips"]),
-                             "creator_rec_dir": str(paths["live_recordings"])})
+                             "creator_id": creator_id})
             engine = Engine(cfg, lambda kind, payload, cid=creator_id: self.emit_creator(cid, kind, payload))
             self.creator_engines[creator_id] = engine
             self.creator_status[creator_id] = {"phase": "waiting", "status": "Starting monitor...", "clips": 0}
@@ -4643,12 +4647,6 @@ class Core:
                 engine.stop(force=True)
                 state = self.creator_status.setdefault(creator_id, {})
                 state["phase"], state["status"] = "stopping", "Stopping monitor..."
-            for creator_id, event in getattr(self, "creator_watch_events", {}).items():
-                if event:
-                    event.set()
-                engine = getattr(self, "creator_vod_engines", {}).get(creator_id)
-                if engine:
-                    engine.stop(force=True)
         return len(active)
 
     def _submit_clip_if_approved(self, clip_path, label=""):
@@ -4669,28 +4667,6 @@ class Core:
         except Exception as exc:
             self.push(prefix + "Auto-post error: " + str(exc))
             return False
-
-    def emit_vod(self, creator_id, kind, payload):
-        with self.lock:
-            profile = self.creators.get(creator_id, {"name": creator_id})
-            state = self.creator_status.setdefault(creator_id, {})
-            if kind == "status":
-                state["vod_status"] = payload[1]
-                if len(payload) > 2:
-                    state["vod_progress"] = payload[2]
-            elif kind == "clip":
-                state["vod_clips_generated"] = int(state.get("vod_clips_generated", 0)) + 1
-            elif kind == "chunk":
-                state["vod_chunks"] = int(state.get("vod_chunks", 0)) + 1
-        if kind == "log":
-            self.push(f"[{profile['name']} · VOD] {payload}")
-        elif kind == "clip":
-            self.push(f"[{profile['name']} · VOD] Clip ready: {payload}")
-            clip_path = find_clip_path(payload)
-            if clip_path:
-                self._submit_clip_if_approved(clip_path, f"[{profile['name']} · VOD]")
-        elif kind == "file_lock":
-            self.push_file_lock(payload)
 
     def emit_creator(self, creator_id, kind, payload):
         with self.lock:
@@ -4836,9 +4812,9 @@ class Core:
             with self.lock:
                 self.session["clips"] += 1
             self.push("Clip ready: " + payload)
-            # Live Studio can render into a creator-specific library folder.
-            # Resolve the registered clip rather than assuming the legacy OUT
-            # directory, or automatic publishing will fail before upload.
+            # All rendered clips now live in the shared Library/out folder.
+            # Resolve the registered clip by name so publishing uses the same
+            # stable path as the Clip Library.
             clip_path = find_clip_path(payload)
             if clip_path:
                 self._submit_clip_if_approved(clip_path)
@@ -4885,17 +4861,15 @@ class Core:
                 if creator_worker and creator_worker.is_alive():
                     raise ValueError("This creator already has a background monitor. Stop that monitor before starting a Live Studio capture.")
                 if cfg.get("mode") != "live":
-                    raise ValueError("Saved creator folders are only available for live streams.")
+                    raise ValueError("Saved creator profiles are for live streams; process VOD source files from Live Studio.")
                 if normalize_stream_target(profile.get("target", "")) != t:
                     raise ValueError("The selected creator does not match the live stream URL.")
                 creator_settings = self.get_creator_settings(creator_id)
                 if not creator_setup_complete(creator_settings):
                     raise ValueError("Save framing and captions for this creator before starting capture.")
                 cfg.update({key: creator_settings[key] for key in CREATOR_PROFILE_SETTING_KEYS})
-                paths = self._ensure_creator_paths(creator_id)
-                cfg["creator_out_dir"] = str(paths["live_clips"])
-                cfg["creator_rec_dir"] = str(paths["live_recordings"])
                 cfg = self.save_creator_settings(creator_id, cfg)
+                cfg["creator_id"] = creator_id
             self.settings = cfg
             apply_storage_paths(cfg)
             if not creator_id:
@@ -5546,7 +5520,7 @@ class Core:
             if not CLIP_RE.fullmatch(name):
                 continue
             clip_path = find_clip_path(name)
-            if clip_path and is_fully_rendered_clip(clip_path):
+            if clip_path and is_post_ready_clip(clip_path):
                 valid.append(name)
         if not valid:
             raise ValueError("No fully rendered clips are ready to publish.")
@@ -5571,9 +5545,9 @@ class Core:
                         self.push(f"{provider.title()}: uploading {index + 1} of {len(valid)} - {name}.")
                         caption_override = (caption_overrides or {}).get(name) if isinstance(caption_overrides, dict) else None
                         clip_path = find_clip_path(name)
-                        if not clip_path or not is_fully_rendered_clip(clip_path):
+                        if not clip_path or not is_post_ready_clip(clip_path):
                             raise FileNotFoundError(
-                                f"Clip is no longer a fully rendered, post-ready video: {name}"
+                                f"Clip is not post-ready (missing render or needs title/description review): {name}"
                             )
                         publish_result = publisher.publish_one(
                             clip_path, schedule_minutes=delay,
@@ -5639,20 +5613,8 @@ def invalidate_clip_cache():
         _CLIP_CACHE["items"] = []
 
 def _clip_directories():
-    directories = [("main", "", "", OUT)]
-    core = globals().get("CORE")
-    if core is not None:
-        try:
-            with core.lock:
-                creators = [(creator_id, dict(profile)) for creator_id, profile in core.creators.items()]
-            for creator_id, profile in creators:
-                paths = core._creator_paths(creator_id)
-                name = str(profile.get("name", creator_id))
-                directories.append(("live", creator_id, name, paths["live_clips"]))
-                directories.append(("vod", creator_id, name, paths["vod_clips"]))
-        except Exception:
-            pass
-    return directories
+    """All rendered clips live in one stable folder used by the publisher."""
+    return [("main", "", "", OUT)]
 
 def _clip_index():
     with _CLIP_CACHE_LOCK:
@@ -5687,6 +5649,18 @@ def _clip_index():
             return _CLIP_CACHE["items"]
 
         items = []
+        core = globals().get("CORE")
+        creator_profiles = {}
+        if core is not None:
+            try:
+                with core.lock:
+                    creator_profiles = {
+                        str(creator_id): dict(profile)
+                        for creator_id, profile in core.creators.items()
+                    }
+            except Exception:
+                creator_profiles = {}
+        creator_prefixes = sorted(creator_profiles, key=len, reverse=True)
         for source, creator_id, creator_name, folder in directories:
             try:
                 candidates = folder.glob("*.mp4")
@@ -5699,9 +5673,22 @@ def _clip_index():
                     stat = path.stat()
                 except OSError:
                     continue
+                clip_source = source
+                clip_creator_id = creator_id
+                clip_creator_name = creator_name
+                match = re.match(r"^([A-Za-z0-9]{8})_(live|vod)_", path.name, re.IGNORECASE)
+                if match:
+                    creator_prefix, clip_source = match.group(1).lower(), match.group(2).lower()
+                    matched_id = next(
+                        (item for item in creator_prefixes if item[:8].lower() == creator_prefix),
+                        "",
+                    )
+                    if matched_id:
+                        clip_creator_id = matched_id
+                        clip_creator_name = str(creator_profiles[matched_id].get("name") or matched_id)
                 items.append({
                     "name": path.name, "mtime": stat.st_mtime, "size_mb": round(stat.st_size / 1048576, 1),
-                    "source": source, "creator_id": creator_id, "creator_name": creator_name,
+                    "source": clip_source, "creator_id": clip_creator_id, "creator_name": clip_creator_name,
                     "_path": str(path.resolve()),
                 })
         items.sort(key=lambda item: item["mtime"], reverse=True)
@@ -5733,6 +5720,11 @@ def is_fully_rendered_clip(clip_path):
         return sidecar.is_file() and sidecar.stat().st_size > 0
     except OSError:
         return False
+
+
+def is_post_ready_clip(clip_path):
+    """A rendered clip is publishable only after its title/description review marker is cleared."""
+    return is_fully_rendered_clip(clip_path) and not clip_needs_review(clip_path)
 
 
 def _clip_thumbnail_target(clip_path):
@@ -6680,8 +6672,6 @@ class AppRoutes:
                     })
                 if path == "/api/settings":
                     cfg = clean_cfg(body)
-                    if CORE.running and (cfg.get("rec_dir") != CORE.settings.get("rec_dir") or cfg.get("out_dir") != CORE.settings.get("out_dir")):
-                        return self._send(400, {"error": "Stop clipping before changing storage folders."})
                     creator_id = str(cfg.get("creator_id") or "")
                     if creator_id and creator_id in CORE.creators:
                         CORE.save_creator_settings(creator_id, cfg)
@@ -6855,7 +6845,9 @@ class AppRoutes:
                     CORE.push(f"Updated SQL clip metadata for {name}")
                     return self._send(200, {"ok": True, **saved})
                 if path == "/api/open_folder":
-                    return self._send(200, CORE.open_creators_folder())
+                    return self._send(200, CORE.open_shared_clips_folder())
+                if path == "/api/open_src_folder":
+                    return self._send(200, CORE.open_sources_folder())
                 if path == "/api/output-preview":
                     return self._send(200, {"video": grab_output_preview(
                         str(body.get("mode", "live")), str(body.get("target", "")), body.get("settings")

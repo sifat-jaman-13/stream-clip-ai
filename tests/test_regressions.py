@@ -1259,34 +1259,27 @@ class RegressionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Twitch or YouTube"):
                 core.add_creator({"name": "Impostor", "target": "https://twitch.tv.evil.example/live"})
 
-    def test_live_studio_capture_for_saved_creator_uses_creator_owned_folders(self):
+    def test_live_studio_capture_for_saved_creator_uses_shared_media_folders(self):
         core = object.__new__(autoclip.Core)
         core.lock = threading.RLock()
-        core.creators = {
-            "creator_a": {
-                "id": "creator_a",
-                "name": "angryginge13",
-                "target": "https://www.twitch.tv/angryginge13",
-            }
-        }
+        core.creators = {"creator_a": {
+            "id": "creator_a", "name": "angryginge13",
+            "target": "https://www.twitch.tv/angryginge13",
+        }}
+        core.creator_workers = {}
+        core.creator_engines = {}
+        core.creator_status = {}
+        core.engine = None
         core.running = False
-        core.settings = {}
-        core.phase = "idle"
-        core.status = "Ready when you are."
-        core.progress = 0
-        core.session = {"clips": 0, "chunks": 0, "started": None, "ended": None}
-        core.push = MagicMock()
+        core.settings = autoclip.clean_cfg({})
+        core.default_settings = autoclip.clean_cfg({})
         core.get_creator_settings = MagicMock(return_value=autoclip.clean_cfg({
             "framing_configured": True, "captions_configured": True,
         }))
-        core.save_creator_settings = MagicMock(side_effect=lambda _creator_id, values: values)
-        paths = {
-            "live_clips": Path(tempfile.gettempdir()) / "creator-a-live-clips",
-            "live_recordings": Path(tempfile.gettempdir()) / "creator-a-live-recordings",
-        }
-        fake_engine = MagicMock()
+        core.push = MagicMock()
+        fake_engine = types.SimpleNamespace(cfg=None, stop=MagicMock(), run=MagicMock())
         fake_worker = MagicMock()
-
+        fake_worker.is_alive.return_value = False
         with (
             patch.object(autoclip, "ffmpeg_exe", return_value="ffmpeg.exe"),
             patch.object(autoclip, "streamlink_available", return_value=True),
@@ -1294,18 +1287,16 @@ class RegressionTests(unittest.TestCase):
             patch.object(autoclip, "save_settings"),
             patch.object(autoclip, "Engine", return_value=fake_engine) as engine_factory,
             patch.object(autoclip.threading, "Thread", return_value=fake_worker),
-            patch.object(core, "_ensure_creator_paths", return_value=paths),
         ):
             core.start({
                 "mode": "live",
                 "target": "https://www.twitch.tv/angryginge13",
                 "creator_id": "creator_a",
             })
-
         engine_cfg = engine_factory.call_args.args[0]
         self.assertEqual(engine_cfg["creator_id"], "creator_a")
-        self.assertEqual(engine_cfg["creator_out_dir"], str(paths["live_clips"]))
-        self.assertEqual(engine_cfg["creator_rec_dir"], str(paths["live_recordings"]))
+        self.assertNotIn("creator_out_dir", engine_cfg)
+        self.assertNotIn("creator_rec_dir", engine_cfg)
         fake_worker.start.assert_called_once()
 
     def test_live_studio_capture_blocks_duplicate_background_monitor_for_same_creator(self):
@@ -1465,7 +1456,6 @@ class RegressionTests(unittest.TestCase):
             }
             core.creator_status = {"creator_a": {"phase": "offline", "status": "Monitor stopped."}}
             core.creator_workers = {}
-            core.creator_watchers = {}
             core.engine = types.SimpleNamespace(cfg={
                 "mode": "live",
                 "target": "https://www.twitch.tv/angryginge13",
@@ -1489,17 +1479,23 @@ class RegressionTests(unittest.TestCase):
         engine.stop.assert_called_once_with(force=True)
         self.assertEqual(core.creator_status["creator_a"]["phase"], "stopping")
 
-    def test_engine_uses_isolated_creator_recording_and_output_folders(self):
-        cfg = autoclip.clean_cfg({
-            "creator_id": "creator_one",
-            "creator_out_dir": str(Path(tempfile.gettempdir()) / "streamsnip-test-out-one"),
-            "creator_rec_dir": str(Path(tempfile.gettempdir()) / "streamsnip-test-rec-one"),
-        })
-        engine = autoclip.Engine(cfg, lambda *_: None)
-        self.assertEqual(engine.out_dir, Path(cfg["creator_out_dir"]).resolve())
-        self.assertEqual(engine.rec_dir, Path(cfg["creator_rec_dir"]).resolve())
-        self.assertTrue(engine.out_dir.is_dir())
-        self.assertTrue(engine.rec_dir.is_dir())
+    def test_engine_uses_shared_library_output_and_source_folders(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            out_dir, src_dir = root / "out", root / "src"
+            with patch.object(autoclip, "OUT", out_dir), patch.object(autoclip, "SRC", src_dir):
+                cfg = autoclip.clean_cfg({
+                    "creator_id": "creator_one",
+                    "creator_out_dir": str(root / "per-creator-out"),
+                    "creator_rec_dir": str(root / "per-creator-src"),
+                })
+                engine = autoclip.Engine(cfg, lambda *_: None)
+                self.assertEqual(engine.out_dir, out_dir.resolve())
+                self.assertEqual(engine.rec_dir, src_dir.resolve())
+                self.assertTrue(engine.out_dir.is_dir())
+                self.assertTrue(engine.rec_dir.is_dir())
+                self.assertFalse((root / "per-creator-out").exists())
+                self.assertFalse((root / "per-creator-src").exists())
 
     def test_creator_profiles_isolate_visual_settings_and_cannot_override_app_wide_transcriber(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1708,12 +1704,14 @@ class RegressionTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Twitch or YouTube"):
                     core.add_creator({"name": "Invalid", "target": "https://example.com/live"})
 
-    def test_creator_monitors_use_separate_folders_and_limit_workers(self):
+    def test_creator_monitors_share_media_folders_and_limit_workers(self):
         with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            out_dir, src_dir = root / "out", root / "src"
             with patch.multiple(
-                autoclip, _data_root=Path(directory),
+                autoclip, _data_root=root, OUT=out_dir, SRC=src_dir, REC=src_dir,
                 load_settings=MagicMock(return_value=autoclip.clean_cfg({})),
-                apply_storage_paths=MagicMock(),
+                save_settings=MagicMock(), apply_storage_paths=MagicMock(),
                 streamlink_available=MagicMock(return_value=True),
             ):
                 class FakeEngine:
@@ -1737,8 +1735,15 @@ class RegressionTests(unittest.TestCase):
                             core.start_creator(creator_id)
                         first = core.creator_engines[ids[0]].cfg
                         second = core.creator_engines[ids[1]].cfg
-                        self.assertNotEqual(first["creator_out_dir"], second["creator_out_dir"])
-                        self.assertNotEqual(first["creator_rec_dir"], second["creator_rec_dir"])
+                        self.assertEqual(core.creator_engines[ids[0]].cfg.get("creator_id"), ids[0])
+                        self.assertEqual(core.creator_engines[ids[1]].cfg.get("creator_id"), ids[1])
+                        self.assertNotIn("creator_out_dir", first)
+                        self.assertNotIn("creator_rec_dir", first)
+                        self.assertNotIn("creator_out_dir", second)
+                        self.assertNotIn("creator_rec_dir", second)
+                        self.assertFalse((root / "creators").exists())
+                        self.assertTrue(out_dir.is_dir())
+                        self.assertTrue(src_dir.is_dir())
                         self.assertEqual(
                             sum(worker.is_alive() for worker in core.creator_workers.values()),
                             autoclip.MAX_ACTIVE_CREATOR_MONITORS,
@@ -1754,94 +1759,95 @@ class RegressionTests(unittest.TestCase):
                         for worker in core.creator_workers.values():
                             worker.join(timeout=1)
 
-    def test_creator_live_and_recorded_vod_folders_are_separate(self):
+    def test_legacy_creator_media_migrates_to_shared_out_and_src_without_touching_profile_files(self):
         with tempfile.TemporaryDirectory() as directory:
-            with patch.object(autoclip, "_data_root", Path(directory)):
-                core = object.__new__(autoclip.Core)
-                core.creators = {"creator_x": {"id": "creator_x", "name": "Creator X"}}
-                core.lock = threading.RLock()
-                legacy_clip_dir = Path(directory) / "creators" / "creator_x" / "clips"
-                legacy_clip_dir.mkdir(parents=True)
-                (legacy_clip_dir / "old_live_clip.mp4").write_bytes(b"keep")
-                paths = core._ensure_creator_paths("creator_x")
-                self.assertTrue(paths["root"].name.startswith("Creator_X_"))
-                self.assertTrue((paths["live_clips"] / "old_live_clip.mp4").exists())
-                self.assertNotEqual(paths["live_clips"], paths["vod_clips"])
-                self.assertNotEqual(paths["live_recordings"], paths["vod_inbox"])
-                self.assertTrue(paths["live_clips"].is_dir())
-                self.assertTrue(paths["vod_inbox"].is_dir())
-                self.assertTrue(paths["vod_clips"].is_dir())
+            root = Path(directory) / "Library"
+            creator = root / "creators" / "ohnepixel_test" / "live"
+            old_clip = creator / "clips" / "abcdef12_live_test_clip1.mp4"
+            old_recording = creator / "recordings" / "source.ts"
+            old_clip.parent.mkdir(parents=True)
+            old_recording.parent.mkdir(parents=True)
+            old_clip.write_bytes(b"rendered clip")
+            old_clip.with_suffix(".txt").write_text("Title\n\nDescription", encoding="utf-8")
+            old_recording.write_bytes(b"source recording")
+            old_recording.with_suffix(".txt").write_text("source transcript", encoding="utf-8")
+            legacy_rec = root / "rec" / "legacy_source.ts"
+            legacy_rec.parent.mkdir(parents=True, exist_ok=True)
+            legacy_rec.write_bytes(b"legacy default recording")
+            legacy_vod_clip = root / "recorded-vods" / "clips" / "abcdef12_vod_old_clip1.mp4"
+            legacy_vod_source = root / "recorded-vods" / "watch" / "source_vod.mp4"
+            legacy_vod_clip.parent.mkdir(parents=True, exist_ok=True)
+            legacy_vod_source.parent.mkdir(parents=True, exist_ok=True)
+            legacy_vod_clip.write_bytes(b"old rendered VOD clip")
+            legacy_vod_clip.with_suffix(".txt").write_text("Old VOD title\n\nOld VOD description", encoding="utf-8")
+            legacy_vod_source.write_bytes(b"old VOD source")
+            profile = root / "creators" / "creator_profiles.json"
+            profile.parent.mkdir(parents=True, exist_ok=True)
+            profile.write_text("[]", encoding="utf-8")
 
-    def test_main_clip_gallery_indexes_creator_live_and_vod_outputs(self):
+            core = object.__new__(autoclip.Core)
+            core.push = MagicMock()
+            out_dir, src_dir = root / "out", root / "src"
+            with patch.multiple(autoclip, _data_root=root, OUT=out_dir, SRC=src_dir, REC=src_dir):
+                autoclip.save_clip_metadata(old_clip, "Migrated title", "Migrated description")
+                result = core._migrate_shared_media()
+                moved_clip = out_dir / old_clip.name
+                moved_source = src_dir / old_recording.name
+                moved_legacy_source = src_dir / legacy_rec.name
+                moved_vod_clip = out_dir / legacy_vod_clip.name
+                moved_vod_source = src_dir / legacy_vod_source.name
+                self.assertEqual(result["errors"], 0)
+                self.assertTrue(moved_clip.is_file())
+                self.assertEqual(moved_clip.with_suffix(".txt").read_text(encoding="utf-8"), "Migrated title\n\nMigrated description")
+                self.assertTrue(moved_source.is_file())
+                self.assertTrue(moved_source.with_suffix(".txt").is_file())
+                self.assertFalse(old_recording.with_suffix(".txt").exists())
+                self.assertTrue(moved_legacy_source.is_file())
+                self.assertTrue(moved_vod_clip.is_file())
+                self.assertTrue(moved_vod_clip.with_suffix(".txt").is_file())
+                self.assertTrue(moved_vod_source.is_file())
+                self.assertFalse((root / "rec").exists())
+                self.assertFalse((root / "recorded-vods").exists())
+                self.assertFalse(old_clip.exists())
+                self.assertFalse(old_recording.exists())
+                self.assertTrue(profile.is_file(), "creator profile/config files must not be moved")
+                self.assertFalse((root / "creators" / "ohnepixel_test").exists())
+                with autoclip._database_connection() as db:
+                    row = db.execute("SELECT clip_path,clip_name,title FROM clip_metadata WHERE clip_path=?", (str(moved_clip.resolve()),)).fetchone()
+                self.assertEqual(row["clip_path"], str(moved_clip.resolve()))
+                self.assertEqual(row["clip_name"], moved_clip.name)
+                self.assertEqual(row["title"], "Migrated title")
+
+    def test_main_clip_gallery_indexes_only_shared_output_and_keeps_creator_attribution(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             core = object.__new__(autoclip.Core)
             core.lock = threading.RLock()
-            core.creators = {"creator_gallery": {"id": "creator_gallery", "name": "Gallery Creator"}}
-            with patch.object(autoclip, "_data_root", root / "data"), patch.object(autoclip, "OUT", root / "main"), patch.object(autoclip, "CORE", core):
+            core.creators = {"abcdef123456": {"id": "abcdef123456", "name": "Gallery Creator"}}
+            with patch.object(autoclip, "_data_root", root / "data"), patch.object(autoclip, "OUT", root / "out"), patch.object(autoclip, "CORE", core):
                 autoclip.OUT.mkdir(parents=True)
-                paths = core._ensure_creator_paths("creator_gallery")
                 files = [
                     (autoclip.OUT / "local_clip.mp4", "Local title"),
-                    (paths["live_clips"] / "creator_g_live_stream_clip1.mp4", "Live title"),
-                    (paths["vod_clips"] / "creator_g_vod_recorded_clip1.mp4", "VOD title"),
+                    (autoclip.OUT / "abcdef12_live_stream_clip1.mp4", "Live title"),
+                    (autoclip.OUT / "abcdef12_vod_recorded_clip1.mp4", "VOD title"),
                 ]
                 for video, title in files:
                     video.write_bytes(b"clip")
                     video.with_suffix(".txt").write_text(title + "\n\nCaption", encoding="utf-8")
+                legacy = root / "data" / "creators" / "abcdef123456" / "live" / "clips"
+                legacy.mkdir(parents=True)
+                (legacy / "old_nested_clip.mp4").write_bytes(b"not indexed")
                 autoclip.invalidate_clip_cache()
                 items = autoclip.list_clips(limit=10)
-                self.assertEqual({item["source"] for item in items}, {"main", "live", "vod"})
-                live = next(item for item in items if item["source"] == "live")
-                vod = next(item for item in items if item["source"] == "vod")
+                self.assertEqual(len(items), 3)
+                live = next(item for item in items if item["name"] == files[1][0].name)
+                vod = next(item for item in items if item["name"] == files[2][0].name)
+                self.assertEqual(live["source"], "live")
+                self.assertEqual(vod["source"], "vod")
                 self.assertEqual(live["creator_name"], "Gallery Creator")
                 self.assertEqual(vod["title"], "VOD title")
                 self.assertEqual(autoclip.find_clip_path(live["name"]), files[1][0].resolve())
                 self.assertEqual(autoclip.find_clip_path(vod["name"]), files[2][0].resolve())
-
-    def test_creator_vod_folder_watcher_processes_and_archives_stable_files(self):
-        with tempfile.TemporaryDirectory() as directory:
-            with patch.multiple(
-                autoclip, _data_root=Path(directory),
-                load_settings=MagicMock(return_value=autoclip.clean_cfg({})),
-                apply_storage_paths=MagicMock(),
-            ):
-                class FakeEngine:
-                    seen = []
-                    def __init__(self, cfg, emit):
-                        self.cfg, self.emit = cfg, emit
-                    def process(self, filename):
-                        self.seen.append((filename, self.cfg["creator_out_dir"]))
-                    def stop(self, force=False):
-                        pass
-
-                core = autoclip.Core()
-                core.push = MagicMock()
-                creator_id = "creator_watch"
-                core.creators[creator_id] = {"id": creator_id, "name": "Watched"}
-                paths = core._ensure_creator_paths(creator_id)
-                with patch.object(autoclip, "Engine", FakeEngine):
-                    core.start_vod_watch(creator_id)
-                    source = paths["vod_inbox"] / "session.mp4"
-                    source.write_bytes(b"sample vod")
-                    deadline = time.time() + 12
-                    while time.time() < deadline and not (paths["vod_processed"] / source.name).exists():
-                        time.sleep(0.05)
-                    core.stop_vod_watch(creator_id)
-                    core.creator_watchers[creator_id].join(timeout=2)
-                self.assertTrue((paths["vod_processed"] / source.name).exists())
-                self.assertEqual(FakeEngine.seen[0][1], str(paths["vod_clips"]))
-                self.assertFalse(source.exists())
-
-    def test_vod_processing_status_does_not_overwrite_live_status(self):
-        core = object.__new__(autoclip.Core)
-        core.lock = threading.RLock()
-        core.creators = {"creator_x": {"name": "Creator X"}}
-        core.creator_status = {"creator_x": {"phase": "recording", "status": "Live capture active"}}
-        core.push = MagicMock()
-        core.emit_vod("creator_x", "status", ("transcribing", "Transcribing recorded VOD...", 20))
-        self.assertEqual(core.creator_status["creator_x"]["phase"], "recording")
-        self.assertEqual(core.creator_status["creator_x"]["vod_status"], "Transcribing recorded VOD...")
 
     def test_custom_transcriber_config_defaults_to_local_and_accepts_cli_provider(self):
         defaults = autoclip.clean_cfg({})
@@ -2009,8 +2015,8 @@ class RegressionTests(unittest.TestCase):
             engine.find_peaks("second-source.mp4", [])
         reload_settings.assert_not_called()
 
-    def test_renderer_does_not_render_clip_when_ai_metadata_generation_fails(self):
-        cfg = autoclip.clean_cfg({"compute_device": "cpu"})
+    def test_renderer_keeps_clip_with_review_copy_when_ai_metadata_generation_fails(self):
+        cfg = autoclip.clean_cfg({"compute_device": "cpu", "profanity_filter_enabled": False})
         logs = []
         engine = autoclip.Engine(cfg, lambda kind, value: logs.append((kind, value)))
         engine.ai_cfg_for_render = {
@@ -2020,24 +2026,41 @@ class RegressionTests(unittest.TestCase):
         words = [(10.1+i*.1,10.2+i*.1,w) for i,w in enumerate(
             "The player rolls the car down the hill and everyone laughs after".split()
         )]
+        fallback_copy = {
+            "title": "The Car Rolls Downhill",
+            "description": "The player rolls the car down the hill and everyone laughs after the sudden reversal.",
+            "hashtags": ["#gaming"],
+            "provider": "transcript fallback",
+            "needs_review": True,
+        }
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
+            engine.out_dir = output
+            def fake_run(command, cwd, **_kwargs):
+                (Path(cwd) / command[-1]).write_bytes(b"test video")
+                return types.SimpleNamespace(returncode=0, stderr="")
             with patch.object(autoclip, "OUT", output), \
                  patch.object(autoclip, "make_ass") as make_ass, \
-                 patch.object(autoclip, "run") as ffmpeg, \
-                 patch.object(autoclip, "generate_social_copy", side_effect=RuntimeError("Gemini timeout")) as copy:
-                with self.assertRaisesRegex(autoclip.AIProviderError, "failed before rendering"):
-                    engine.render("source_recording.mp4", 10, 18, words, "fallback_clip",
-                                  viral_score=92.4,
-                                  highlight_reason="A sudden reversal makes the selected beat unusually funny.")
-            self.assertFalse((output / "fallback_clip.mp4").exists())
-            self.assertFalse((output / "fallback_clip.txt").exists())
-            make_ass.assert_not_called()
-            ffmpeg.assert_not_called()
+                 patch.object(autoclip, "run", side_effect=fake_run) as ffmpeg, \
+                 patch.object(autoclip, "ffmpeg_cuda_decode_args", return_value=[]), \
+                 patch.object(autoclip, "has_nvenc", return_value=False), \
+                 patch.object(autoclip, "ffmpeg_exe", return_value="ffmpeg"), \
+                 patch.object(autoclip, "generate_social_copy", side_effect=RuntimeError("Gemini timeout")) as copy, \
+                 patch.object(autoclip, "build_transcript_fallback", return_value=fallback_copy):
+                engine.render("source_recording.mp4", 10, 18, words, "fallback_clip",
+                              viral_score=92.4,
+                              highlight_reason="A sudden reversal makes the selected beat unusually funny.")
+            clip = output / "fallback_clip.mp4"
+            self.assertTrue(clip.exists())
+            self.assertTrue(clip.with_suffix(".txt").exists())
+            self.assertTrue(autoclip.clip_needs_review(clip))
+            self.assertFalse(autoclip.is_post_ready_clip(clip))
+            make_ass.assert_called_once()
+            ffmpeg.assert_called_once()
             copy.assert_called_once()
             self.assertEqual(copy.call_args.kwargs["viral_score"], 92.4)
             self.assertIn("sudden reversal", copy.call_args.kwargs["highlight_reason"])
-            self.assertTrue(any("No finished clip was rendered" in str(value) for _kind,value in logs))
+            self.assertTrue(any("manual review" in str(value).lower() for _kind,value in logs))
 
     def test_legacy_cta_settings_are_ignored_and_no_cta_overlay_is_written(self):
         cfg = autoclip.clean_cfg({
@@ -2092,6 +2115,112 @@ class RegressionTests(unittest.TestCase):
         self.assertIn("No speech transcript was detected.", metadata)
 
 
+    def test_zernio_failed_upload_stays_in_library_and_confirmed_schedule_moves_view(self):
+        with tempfile.TemporaryDirectory() as directory:
+            library = Path(directory) / "Library"
+            out, src = library / "out", library / "src"
+            out.mkdir(parents=True)
+            clip = out / "abcdef12_live_zernio_flow_clip1.mp4"
+            clip.write_bytes(b"rendered video")
+            clip.with_suffix(".txt").write_text("Specific title\n\nSpecific description.", encoding="utf-8")
+            config = {
+                "schedule_minutes": 5,
+                "connections": [{"id": "sim-connection", "api_key": "not-used",
+                    "accounts": [{"id": "sim-account", "platform": "instagram",
+                        "is_active": True, "provider_enabled": True, "posting_enabled": True}]}],
+            }
+            logs = []
+            state = {"success": False}
+
+            class FakeMultiPublisher:
+                def __init__(self, success, on_scheduled):
+                    self.success, self.on_scheduled = success, on_scheduled
+                def refresh_expired(self):
+                    return None
+                def publish_one(self, path, schedule_minutes=None, accounts=None, caption_override=None):
+                    if not self.success:
+                        raise RuntimeError("simulated Zernio rejection")
+                    record = {"connection_id": "sim-connection", "account_id": "sim-account",
+                        "platform": "instagram", "post_id": "sim-post",
+                        "scheduled_for": "2026-12-01T10:00:00Z", "status": "scheduled"}
+                    self.on_scheduled(Path(path).name, ["instagram:sim-account"], [record])
+                    return {"succeeded": ["sim-connection:sim-account"], "failed": [],
+                            "scheduled_records": [record]}
+
+            with patch.multiple(autoclip, _data_root=library, OUT=out, SRC=src, REC=src,
+                    DATABASE_FILE=library / "streamsnip.db",
+                    ZERNIO_IDEMPOTENCY_FILE=library / "zernio_idempotency.json"), \
+                 patch.object(autoclip, "ZernioMultiPublisher", FakeMultiPublisher), \
+                 patch.object(autoclip, "ZERNIO_AVAILABLE", True), \
+                 patch.object(autoclip, "is_post_ready_clip", side_effect=lambda path: Path(path).is_file()):
+                autoclip.invalidate_clip_cache()
+                core = object.__new__(autoclip.Core)
+                core.lock = threading.RLock()
+                core.push = logs.append
+                core.posting = {"active": False, "total": 0, "completed": 0, "current": "",
+                    "started": None, "done": 0, "last_name": "", "errors": 0}
+                core._config_for = lambda: config
+                core._configured_zernio_connections = lambda cfg: cfg["connections"]
+                core._make_publisher = lambda *_args, **_kwargs: FakeMultiPublisher(
+                    state["success"],
+                    lambda name, destinations, records=None: autoclip.record_zernio_scheduled(name, destinations, records),
+                )
+                core.publish_clips([clip.name],
+                    account_ids=[{"connection_id": "sim-connection", "account_id": "sim-account"}],
+                    auto_schedule=True)
+                for thread in threading.enumerate():
+                    if thread.name == "zernio-batch":
+                        thread.join(timeout=10)
+                self.assertIn(clip.name, [item["name"] for item in autoclip.list_clips(clip_tab="clips")])
+                self.assertNotIn(clip.name, [item["name"] for item in autoclip.list_clips(clip_tab="scheduled")])
+                self.assertEqual(core.posting["errors"], 1)
+
+                state["success"] = True
+                core.publish_clips([clip.name],
+                    account_ids=[{"connection_id": "sim-connection", "account_id": "sim-account"}],
+                    auto_schedule=True)
+                for thread in threading.enumerate():
+                    if thread.name == "zernio-batch":
+                        thread.join(timeout=10)
+                self.assertNotIn(clip.name, [item["name"] for item in autoclip.list_clips(clip_tab="clips")])
+                self.assertIn(clip.name, [item["name"] for item in autoclip.list_clips(clip_tab="scheduled")])
+                self.assertTrue(clip.is_file(), "the scheduled MP4 remains in shared Library/out")
+                self.assertEqual(core.posting["completed"], 1)
+
+    def test_review_marker_blocks_manual_zernio_batch_until_copy_is_approved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "Library"
+            out = root / "out"
+            out.mkdir(parents=True)
+            clip = out / "abcdef12_live_review_clip1.mp4"
+            clip.write_bytes(b"rendered video")
+            clip.with_suffix(".txt").write_text("Specific title\n\nSpecific description.", encoding="utf-8")
+            with patch.multiple(autoclip, _data_root=root, OUT=out, SRC=root / "src", REC=root / "src"):
+                autoclip.set_clip_needs_review(clip, True)
+                self.assertTrue(autoclip.is_fully_rendered_clip(clip))
+                self.assertFalse(autoclip.is_post_ready_clip(clip))
+                core = object.__new__(autoclip.Core)
+                core.lock = threading.RLock()
+                core.push = MagicMock()
+                core.posting = {"active": False, "total": 0, "completed": 0, "current": ""}
+                core._config_for = lambda: {
+                    "connections": [{"id": "connection-1", "accounts": [
+                        {"id": "ig-1", "platform": "instagram", "is_active": True,
+                         "provider_enabled": True, "posting_enabled": True}
+                    ]}],
+                    "schedule_minutes": 5,
+                }
+                core._configured_zernio_connections = lambda cfg: cfg["connections"]
+                core._make_publisher = lambda *_args, **_kwargs: object()
+                with patch.object(autoclip, "ZERNIO_AVAILABLE", True):
+                    with self.assertRaisesRegex(ValueError, "No fully rendered clips are ready to publish"):
+                        core.publish_clips(
+                            [clip.name],
+                            account_ids=[{"connection_id": "connection-1", "account_id": "ig-1"}],
+                            auto_schedule=True,
+                        )
+                self.assertFalse(core.posting["active"])
+
     def test_publishing_auto_post_defaults_to_off_and_submit_obeys_toggle(self):
         core = object.__new__(autoclip.Core)
         core.publishing = {
@@ -2142,8 +2271,8 @@ class RegressionTests(unittest.TestCase):
                     self.target()
 
             with patch.object(autoclip, "_data_root", root / "data"), patch.object(autoclip, "OUT", root / "main"), patch.object(autoclip, "CORE", core), patch.object(autoclip.threading, "Thread", InlineThread):
-                paths = core._ensure_creator_paths("creator_publish")
-                clip = paths["live_clips"] / "creator_p_live_clip1.mp4"
+                autoclip.OUT.mkdir(parents=True, exist_ok=True)
+                clip = autoclip.OUT / "creator_p_live_clip1.mp4"
                 clip.write_bytes(b"video")
                 with self.assertRaisesRegex(ValueError, "fully rendered"):
                     core.publish_clips(
@@ -3042,7 +3171,7 @@ class RegressionTests(unittest.TestCase):
         with patch.object(ai_highlights, "_gemini", side_effect=ai_highlights.AIProviderError("quota", quota=True)), \
              patch.object(ai_highlights, "_ollama", return_value={"moments": [{"time": 24, "score": 92}]}):
             moments = ai_highlights.select_moments("gemini", [(24, 25, "wow")], 60, {}, logs.append)
-        self.assertEqual(moments, [(24, 85.8)])
+        self.assertEqual(moments, [(24, 92.0)])
         self.assertTrue(any("quota/rate limit" in line for line in logs))
 
     def test_gemini_completes_full_retry_rotation_before_ollama(self):
@@ -3068,7 +3197,7 @@ class RegressionTests(unittest.TestCase):
                 {"gemini_api_key": "test-key", "gemini_model": "gemini-3.8-flash"},
                 logs.append,
             )
-        self.assertEqual(moments, [(24, 85.8)])
+        self.assertEqual(moments, [(24, 92.0)])
         self.assertEqual(len(generation_urls), 6)
         self.assertEqual(sum("gemini-3.8-flash" in url for url in generation_urls), 3)
         self.assertEqual(sum("gemini-backup-flash" in url for url in generation_urls), 3)
@@ -3092,7 +3221,7 @@ class RegressionTests(unittest.TestCase):
         words = [(time, time + 1, "highlight") for time in (10, 305, 610)]
         with patch.object(ai_highlights, "_ollama", side_effect=fake_ollama):
             moments = ai_highlights.select_moments("ollama", words, 611, {})
-        self.assertEqual(moments, [(10, 74.3), (310, 74.3), (610, 74.3)])
+        self.assertEqual(moments, [(10, 80.0), (310, 80.0), (610, 80.0)])
         self.assertEqual(len(prompts), 3)
 
     def test_zero_score_threshold_does_not_turn_empty_ai_seconds_into_clips(self):
@@ -3167,14 +3296,13 @@ class RegressionTests(unittest.TestCase):
         self.assertIn("80 = strong clip candidate", prompt)
         self.assertIn("Return strong candidates even when they score below 80", prompt)
 
-    def test_generic_ai_suggestion_stays_below_an_eighty_floor(self):
-        # A model's uncorroborated 80 should not automatically clear an 80 setting.
+    def test_ai_viral_score_is_used_directly_without_local_reweighting(self):
+        # The chosen AI model is responsible for its explicit 0-100 viral score.
         with patch.object(ai_highlights, "_ollama",
                           return_value={"moments": [{"time": 10, "score": 80}]}):
             moments = ai_highlights.select_moments(
                 "ollama", [(10, 11, "just walking to the next room")], 60, {})
-        self.assertEqual(moments, [(10, 74.9)])
-        self.assertLess(moments[0][1], 80)
+        self.assertEqual(moments, [(10, 80.0)])
 
     def test_malformed_moments_string_becomes_provider_error(self):
         with self.assertRaisesRegex(ai_highlights.AIProviderError, "invalid moments JSON"):

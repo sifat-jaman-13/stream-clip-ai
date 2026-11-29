@@ -406,6 +406,9 @@ class ZernioMultiPublisher:
 
     def publish_one(self, path, schedule_minutes=None, accounts=None, account_refs=None,
                     caption_override=None):
+        path = Path(path)
+        if path.with_suffix(".review").is_file():
+            raise ValueError("Clip title/description needs manual review before Zernio posting.")
         requested = account_refs if account_refs is not None else accounts
         if schedule_minutes is None:
             schedule_minutes = self.schedule_minutes

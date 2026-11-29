@@ -26,13 +26,12 @@ class HighlightContextFlowTests(unittest.TestCase):
             "time": 5, "score": 95,
             "reason": "The sudden reversal creates a clear surprise payoff."
         }]}
-        with patch.object(ai_highlights, "_call_backend", return_value=response), \
-             patch.object(ai_highlights, "_calibrate_score", return_value=91.5):
+        with patch.object(ai_highlights, "_call_backend", return_value=response):
             result = ai_highlights.select_moments(
                 "ollama", words, 200, {"ai_window_minutes": 3}, include_reasons=True
             )
         self.assertEqual(result, [
-            (185, 91.5, "The sudden reversal creates a clear surprise payoff.")
+            (185, 95.0, "The sudden reversal creates a clear surprise payoff.")
         ])
 
     def test_ai_copy_prompt_receives_selected_viral_score_and_reason(self):
@@ -99,38 +98,55 @@ class HighlightContextFlowTests(unittest.TestCase):
         self.assertEqual(engine.ai_highlight_reasons[35], reason)
 
 
-    def test_renderer_requires_ai_metadata_before_starting_video_render(self):
-        engine = autoclip.Engine(autoclip.clean_cfg({"compute_device": "cpu"}), lambda *_: None)
-        engine.ai_cfg_for_render = {
-            "provider": "gemini",
-            "gemini_model": "gemini-3.1-flash-lite",
-        }
-        engine.transcribe_metadata_clip = MagicMock()
+    def test_renderer_falls_back_to_review_copy_when_ai_provider_is_unconfigured(self):
+        engine = autoclip.Engine(
+            autoclip.clean_cfg({"compute_device": "cpu", "profanity_filter_enabled": False}),
+            lambda *_: None,
+        )
+        engine.ai_cfg_for_render = {"provider": "gemini", "gemini_model": "gemini-3.1-flash-lite"}
         words = [
             (0.1, 0.3, "The"), (0.3, 0.6, "player"), (0.6, 0.9, "drives"),
             (0.9, 1.2, "the"), (1.2, 1.5, "car"), (1.5, 1.8, "down"),
             (1.8, 2.1, "the"), (2.1, 2.4, "hill"), (2.4, 2.7, "and"),
             (2.7, 3.0, "everyone"), (3.0, 3.3, "starts"), (3.3, 3.6, "laughing"),
         ]
+        fallback_copy = {
+            "title": "The Car Rolls Downhill",
+            "description": "The player drives the car down the hill and everyone starts laughing after the unexpected roll.",
+            "hashtags": ["#gaming"],
+            "provider": "transcript fallback",
+            "needs_review": True,
+        }
+        events = []
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             engine.out_dir = output
+
+            def fake_run(command, cwd, **_kwargs):
+                events.append("ffmpeg")
+                (Path(cwd) / command[-1]).write_bytes(b"test video")
+                return types.SimpleNamespace(returncode=0, stderr="")
+
             with patch.object(autoclip, "OUT", output), \
-                 patch.object(autoclip, "make_ass") as make_ass, \
-                 patch.object(autoclip, "run") as ffmpeg, \
-                 patch.object(autoclip, "generate_social_copy") as generate:
-                with self.assertRaisesRegex(autoclip.AIProviderError, "not configured"):
-                    engine.render(
-                        "source_recording.mp4", 0, 8, words, "unconfigured_clip",
-                        viral_score=88.4,
-                        highlight_reason="The car's sudden downhill roll creates the payoff.",
-                    )
-            generate.assert_not_called()
-            make_ass.assert_not_called()
-            ffmpeg.assert_not_called()
-            engine.transcribe_metadata_clip.assert_not_called()
-            self.assertFalse((output / "unconfigured_clip.mp4").exists())
-            self.assertFalse((output / "unconfigured_clip.txt").exists())
+                 patch.object(autoclip, "make_ass"), \
+                 patch.object(autoclip, "run", side_effect=fake_run), \
+                 patch.object(autoclip, "ffmpeg_cuda_decode_args", return_value=[]), \
+                 patch.object(autoclip, "has_nvenc", return_value=False), \
+                 patch.object(autoclip, "ffmpeg_exe", return_value="ffmpeg"), \
+                 patch.object(autoclip, "generate_social_copy", side_effect=autoclip.AIProviderError("Gemini not configured")), \
+                 patch.object(autoclip, "build_transcript_fallback", return_value=fallback_copy):
+                engine.render(
+                    "source_recording.mp4", 0, 8, words, "review_fallback_clip",
+                    viral_score=88.4,
+                    highlight_reason="The car rolls downhill and everyone laughs.",
+                )
+            clip = output / "review_fallback_clip.mp4"
+            self.assertTrue(clip.is_file())
+            self.assertTrue(clip.with_suffix(".txt").is_file())
+            self.assertTrue(autoclip.clip_needs_review(clip))
+            self.assertTrue(autoclip.is_fully_rendered_clip(clip))
+            self.assertFalse(autoclip.is_post_ready_clip(clip))
+            self.assertEqual(events, ["ffmpeg"])
 
     def test_renderer_generates_ai_title_and_description_before_ffmpeg(self):
         engine = autoclip.Engine(autoclip.clean_cfg({"compute_device": "cpu"}), lambda *_: None)

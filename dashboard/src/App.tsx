@@ -3,7 +3,7 @@ import {
   Activity, AlertCircle, ArrowRight, ArrowUpRight, BadgeCheck, Check, CheckCircle2,
   ChevronDown, ChevronLeft, ChevronRight, CalendarClock, CircleHelp, Clapperboard, CloudUpload, Copy, Cpu, Download,
   ExternalLink, Eye, FileText, FileVideo, FolderOpen, HardDrive, Info, LayoutDashboard,
-  Menu, MoreHorizontal, Palette, Pause, Play, Plus, Radio,
+  Menu, Palette, Play, Plus, Radio,
   RadioTower, RefreshCw, Search, Send, Settings, ShieldCheck, SlidersHorizontal, Sparkles, Square, Trash2,
   Users, Video, WandSparkles, X, Zap,
 } from "lucide-react";
@@ -52,7 +52,7 @@ const fontGroups = [
 const pageInfo: Record<PageId, { title: string; description: string }> = {
   overview: { title: "Studio overview", description: "Your capture activity, creator sources, and clips in one place." },
   live: { title: "Live Studio", description: "Choose a source and control capture from your local engine." },
-  creators: { title: "Creators", description: "Manage independent live monitors and recorded-VOD folders." },
+  creators: { title: "Creators", description: "Manage live creator profiles; process source videos from the shared Library/src folder." },
   clips: { title: "Clip library", description: "Review generated clips and edit metadata." },
   published: { title: "Scheduled", description: "Scheduled Zernio posts and completed publishing history." },
   publishing: { title: "Publisher", description: "Manage five Zernio connections and their publishing destinations." },
@@ -844,7 +844,7 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
         <button className={mode === "file" ? "selected" : ""} onClick={() => changeMode("file")} disabled={running}><Video size={15} />Video file / VOD</button>
       </div>
       {mode === "live" ? <div className="live-creator-picker">
-        <div className="live-creator-picker-heading"><div><strong>Choose a creator</strong><small>Saved creators keep their live recordings and clips in their own folders.</small></div><Button size="small" onClick={() => navigate("creators")}><Users size={14} />Manage creators</Button></div>
+        <div className="live-creator-picker-heading"><div><strong>Choose a creator</strong><small>All clips are saved in Library/out and all source recordings are saved in Library/src.</small></div><Button size="small" onClick={() => navigate("creators")}><Users size={14} />Manage creators</Button></div>
         {workspace.creators.length ? <div className="live-creator-list" role="listbox" aria-label="Saved creators">
           {workspace.creators.map((creator) => <button type="button" role="option" aria-selected={selectedCreator?.id === creator.id} key={creator.id} className={"live-creator-option" + (selectedCreator?.id === creator.id ? " selected" : "")} disabled={running} onClick={() => { if (creator.id === selectedCreatorId) { setSetupTab("framing"); return; } setSelectedCreatorId(creator.id); setCreatorSettingsLoadedId(""); setTarget(creator.target); setFrame(""); setOutputPreview(""); setFacecamResult(null); setDrag(null); setSetupTab("framing"); }}>
             <span className="creator-initial">{creatorInitial(creator.name)}</span><span className="live-creator-option-copy"><strong>{creator.name}</strong><small>{isCreatorCaptureActive(creator, workspace) ? "Recording in Live Studio" : creator.status || creator.phase || creator.target}</small></span><StatusPill tone={isCreatorCaptureActive(creator, workspace) || creator.running ? "live" : "neutral"}>{isCreatorCaptureActive(creator, workspace) ? "Recording" : creator.running ? "Monitoring" : "Saved"}</StatusPill><span className="creator-select-mark"><Check size={15}/></span>
@@ -994,27 +994,11 @@ function CreatorsPage({ workspace, busy, post, navigate, onCaptureCreator }: { w
   const [name, setName] = useState("");
   const [nameEdited, setNameEdited] = useState(false);
   const [target, setTarget] = useState("");
-  const [folderOpen, setFolderOpen] = useState("");
   const [removing, setRemoving] = useState<Creator | null>(null);
   const targetIdentity = creatorTargetKey(target);
   const duplicateCreator = targetIdentity
     ? creators.find((creator) => creatorTargetKey(creator.target) === targetIdentity)
     : undefined;
-  useEffect(() => {
-    if (!folderOpen) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setFolderOpen(""); };
-    const onPointer = (event: PointerEvent) => {
-      const targetEl = event.target as HTMLElement | null;
-      if (!targetEl?.closest(".folder-menu")) setFolderOpen("");
-    };
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("pointerdown", onPointer);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("pointerdown", onPointer);
-    };
-  }, [folderOpen]);
-  const folders = [["live_clips", "Live clips"], ["live_recordings", "Live recordings"], ["vod_inbox", "Recorded VOD inbox"], ["vod_clips", "VOD clips"], ["vod_processed", "Processed VODs"], ["vod_failed", "Failed VODs"]];
   const activeSources = creators.filter((creator) => creator.running || isCreatorCaptureActive(creator, workspace)).length;
   const add = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -1023,7 +1007,7 @@ function CreatorsPage({ workspace, busy, post, navigate, onCaptureCreator }: { w
     if (result) { setName(""); setNameEdited(false); setTarget(""); setFormOpen(false); }
   };
   return <div className="page-stack">
-    <PageHeading title="Creators" description="Track Live Studio captures, background monitors, and recorded-VOD folders for each creator." actions={<Button kind="primary" onClick={() => setFormOpen((value) => !value)}><Plus size={16} />Add creator</Button>} />
+    <PageHeading title="Creators" description="Manage saved channels and independent live monitors. All rendered clips are stored together in Library/out; all source recordings are stored in Library/src." actions={<><Button onClick={() => void post("open-shared-clips", "/api/open_folder", {})}><FolderOpen size={15} />Open clips</Button><Button onClick={() => void post("open-shared-sources", "/api/open_src_folder", {})}><FolderOpen size={15} />Open sources</Button><Button kind="primary" onClick={() => setFormOpen((value) => !value)}><Plus size={16} />Add creator</Button></>} />
     {formOpen ? <Panel title="Add a creator" description="Paste a Twitch or YouTube channel or stream URL."><form className="add-creator-form" onSubmit={(event) => void add(event)}>
       <Field label="Creator name" hint={nameEdited ? "Name entered manually." : "Filled from supported Twitch and YouTube channel links; you can edit it."}><input value={name} onChange={(event) => { setName(event.target.value); setNameEdited(true); }} maxLength={80} required placeholder="Auto-detected from channel URL" /></Field>
       <Field label="Twitch or YouTube URL"><input value={target} aria-invalid={Boolean(duplicateCreator)} onChange={(event) => { const value = event.target.value; setTarget(value); if (!nameEdited) setName(inferCreatorTag(value).replace(/^@/, "")); }} required placeholder="https://www.twitch.tv/channel" /></Field>
@@ -1032,30 +1016,27 @@ function CreatorsPage({ workspace, busy, post, navigate, onCaptureCreator }: { w
     </form></Panel> : null}
     <div className="creator-toolbar"><span>{quantity(creators.length, "configured creator")}</span><span>{quantity(activeSources, "active live source")}</span></div>
     {creators.length ? <div className="creator-table">
-      <div className="creator-table-head"><span>Creator</span><span>Live activity</span><span>VOD inbox</span><span>Library</span><span>Actions</span></div>
+      <div className="creator-table-head"><span>Creator</span><span>Live activity</span><span>Clips in Library/out</span><span>Actions</span></div>
       {creators.map((creator) => {
         const captureActive = isCreatorCaptureActive(creator, workspace);
         const activeNow = creator.running || captureActive;
         const liveDetail = captureActive
-          ? (creator.running ? "Live Studio capture and background monitor are active." : "Recording in Live Studio · Background monitor stopped.")
+          ? (creator.running ? "Live capture and background monitor are active." : "Recording in Live Studio · Background monitor stopped.")
           : creator.status || "Saved source";
+        const clipCount = Number(creator.live_clips || 0) + Number(creator.vod_clips || 0);
         return <div className="creator-table-row" key={creator.id}>
           <div className="creator-identity"><span className={"creator-avatar" + (activeNow ? " active" : "")}>{creatorInitial(creator.name)}</span><span><strong>{creator.name}</strong><small title={creator.target}>{creator.target}</small></span></div>
           <div className="creator-status-cell"><StatusPill tone={activeNow ? "live" : creator.phase === "stopping" ? "warning" : "neutral"}>{captureActive ? "Capture active" : creator.running ? "Monitoring" : phaseLabel(creator.phase || "idle")}</StatusPill><small>{liveDetail}</small></div>
-          <div className="creator-status-cell"><StatusPill tone={creator.watching_vods ? "success" : "neutral"}>{creator.watching_vods ? "Watching" : "Paused"}</StatusPill><small>{creator.vod_status || quantity(creator.vod_pending, "file") + " waiting"}</small></div>
-          <div className="creator-counts"><span>{quantity(creator.live_clips, "live clip")}</span><span>{quantity(creator.vod_clips, "VOD clip")}</span></div>
+          <div className="creator-counts"><strong>{quantity(clipCount, "clip")}</strong><small>Shared output folder</small></div>
           <div className="creator-actions">
             {creator.running ? <Button size="small" kind="primary" onClick={() => void post("stop-" + creator.id, "/api/creators/stop", { id: creator.id })} disabled={!!busy || creator.phase === "stopping"}><Square size={13} />{creator.phase === "stopping" ? "Finishing…" : "Stop monitor"}</Button> : <Button size="small" kind="primary" onClick={() => void post("start-" + creator.id, "/api/creators/start", { id: creator.id })} disabled={!!busy}><Play size={13} />Start monitor</Button>}
             {!captureActive ? <Button size="small" onClick={() => { onCaptureCreator(creator.id); navigate("live"); }}><Radio size={13} />Capture this creator</Button> : <><Button size="small" onClick={() => navigate("live")}><Radio size={13} />View capture</Button><Button size="small" kind="warning" onClick={() => void post("stop-capture-" + creator.id, "/api/creators/stop-capture", { id: creator.id, force: false })} disabled={!!busy || !!creator.capture_stopping}><Square size={13} />{creator.capture_stopping ? "Finishing…" : "Stop capture"}</Button></>}
-            {creator.watching_vods ? <Button size="small" onClick={() => void post("stop-vod-" + creator.id, "/api/creators/stop-vod-watch", { id: creator.id })} disabled={!!busy}><Pause size={13} />Stop VOD</Button> : <Button size="small" onClick={() => void post("watch-vod-" + creator.id, "/api/creators/watch-vods", { id: creator.id })} disabled={!!busy}><FolderOpen size={13} />Watch VODs</Button>}
-            <div className="folder-menu"><button className="icon-button" aria-label={"Open " + creator.name + " folders"} aria-expanded={folderOpen === creator.id} onClick={() => setFolderOpen(folderOpen === creator.id ? "" : creator.id)}><MoreHorizontal size={17} /></button>
-              {folderOpen === creator.id ? <div className="folder-popover">{folders.map(([folder, label]) => <button key={folder} onClick={() => { void post("folder-" + creator.id, "/api/creators/open", { id: creator.id, folder }); setFolderOpen(""); }}><FolderOpen size={14} />{label}</button>)}<button className="folder-danger" onClick={() => { setRemoving(creator); setFolderOpen(""); }}><Trash2 size={14} />Remove creator</button></div> : null}
-            </div>
+            <Button size="small" kind="danger" onClick={() => setRemoving(creator)} disabled={!!busy}><Trash2 size={13} />Remove</Button>
           </div>
         </div>;
       })}
-    </div> : <EmptyState icon={Users} title="No creator sources yet" description="Add a Twitch or YouTube channel. Live Studio captures, background monitors, and recorded-VOD clips will be tracked separately." action={<Button kind="primary" onClick={() => setFormOpen(true)}><Plus size={15} />Add creator</Button>} />}
-    {removing ? <div className="inline-confirm"><span>Remove {removing.name}? Existing recordings and clips will be kept.</span><Button size="small" kind="danger" onClick={() => { void post("remove-" + removing.id, "/api/creators/remove", { id: removing.id }).then(() => setRemoving(null)); }}>Remove creator</Button><Button size="small" onClick={() => setRemoving(null)}>Cancel</Button></div> : null}
+    </div> : <EmptyState icon={Users} title="No creator sources yet" description="Add a Twitch or YouTube channel to start an independent monitor. Clips and source recordings use the two shared Library folders." action={<Button kind="primary" onClick={() => setFormOpen(true)}><Plus size={15} />Add creator</Button>} />}
+    {removing ? <div className="inline-confirm"><span>Remove {removing.name}? Creator settings will be removed; existing clips and source recordings in the shared folders will be kept.</span><Button size="small" kind="danger" onClick={() => { void post("remove-" + removing.id, "/api/creators/remove", { id: removing.id }).then(() => setRemoving(null)); }}>Remove creator</Button><Button size="small" onClick={() => setRemoving(null)}>Cancel</Button></div> : null}
   </div>;
 }
 
@@ -1555,16 +1536,11 @@ function GeneralSettings({ workspace, busy, post }: { workspace: Workspace; busy
     }
   };
   const update = (key: string, value: string | number | boolean) => workspace.updateSettings({ [key]: value });
-  const browse = async (key: "out_dir" | "rec_dir") => {
-    const result = await post<{ path: string }>("browse-" + key, "/api/browse_folder", {});
-    if (result?.path) update(key, result.path);
-  };
   return <>
-    <Panel title="Storage folders" description="Choose where generated clips and temporary recordings are stored.">
-      <div className="path-field"><Field label="Clip output folder"><input value={String(settings.out_dir || "")} placeholder="Default application output folder" onChange={(event) => update("out_dir", event.target.value)} /></Field><Button onClick={() => void browse("out_dir")} disabled={!!busy}><FolderOpen size={14} />Browse</Button></div>
-      <div className="path-field"><Field label="Recording folder"><input value={String(settings.rec_dir || "")} placeholder="Default application recording folder" onChange={(event) => update("rec_dir", event.target.value)} /></Field><Button onClick={() => void browse("rec_dir")} disabled={!!busy}><FolderOpen size={14} />Browse</Button></div>
-      <Toggle checked={Boolean(settings.delete_rec)} onChange={(value) => update("delete_rec", value)} label="Delete temporary live recordings after processing" description="Completed live recording chunks may be removed after their clips have rendered." />
-      <div className="form-actions"><Button onClick={() => void post("open-output-folder", "/api/open_folder", {})}><FolderOpen size={15} />Open clip folder</Button></div>
+    <Panel title="Shared media folders" description="StreamSnip uses two fixed folders so every clip has one stable location for publishing.">
+      <div className="path-field"><Field label="Rendered clips"><input value="Library\\out" readOnly /></Field><Button onClick={() => void post("open-output-folder", "/api/open_folder", {})}><FolderOpen size={14} />Open</Button></div>
+      <div className="path-field"><Field label="Source recordings"><input value="Library\\src" readOnly /></Field><Button onClick={() => void post("open-source-folder", "/api/open_src_folder", {})}><FolderOpen size={14} />Open</Button></div>
+      <Toggle checked={Boolean(settings.delete_rec)} onChange={(value) => update("delete_rec", value)} label="Delete temporary live recordings after processing" description="Completed live recording chunks may be removed from Library/src after their clips have rendered." />
     </Panel>
     <Panel title="Application updates" description="Check the repository and local components for available updates.">
       <div className="update-actions"><Button onClick={() => void checkAndInstallAppUpdate()} disabled={!!busy || appUpdateBusy}>{appUpdateBusy ? <><RefreshCw size={15} />Checking / installing…</> : <><RefreshCw size={15} />Check & install update</>}</Button><Button onClick={() => void checkComponents()} disabled={componentCheckBusy || !!busy}><RefreshCw size={15} />{componentCheckBusy ? "Checking components…" : "Check components"}</Button><Button onClick={() => void post("update-components", "/api/update_components", {})} disabled={!!busy}><Download size={15} />Update components</Button></div>{componentCheckError ? <div className="inline-error" role="alert">{componentCheckError}</div> : null}{componentCheck ? <div className="component-check-results" role="status"><div className="component-check-heading"><strong>Component check complete</strong><small>{String(componentCheck.checked_at || "")}</small></div>{Array.isArray(componentCheck.items) ? componentCheck.items.map((item: RecordLike) => <div className="component-check-row" key={String(item.name)}><span><strong>{String(item.name)}</strong><small>{String(item.current || "Unknown")} {item.latest && item.latest !== "Unknown" ? "→ " + String(item.latest) : ""}{item.note ? " · " + String(item.note) : ""}</small></span><StatusPill tone={item.update ? "warning" : item.current === "Not installed" || item.current === "Not available" ? "danger" : "success"}>{item.update ? "Update available" : item.current === "Not installed" || item.current === "Not available" ? "Missing" : "Checked"}</StatusPill></div>) : <small>No component details returned.</small>}</div> : null}{appUpdateError ? <div className="inline-error" role="alert">{appUpdateError}</div> : null}{appUpdateStatus ? <div className="save-status" role="status">{appUpdateStatus}</div> : null}
@@ -1862,7 +1838,7 @@ function HelpPage({ navigate }: { navigate: (page: PageId) => void }) {
       <Panel title="Live stream capture" description="Monitor a live Twitch or YouTube stream."><p>Paste the channel or stream URL. The engine records in chunks, transcribes each chunk, scores highlight moments, and renders clips with your caption layout. Stop capture from Live Studio; graceful stop finishes current work where possible.</p><Button onClick={() => navigate("live")}>Live Studio</Button></Panel>
       <Panel title="Recorded video / VOD" description="Process a local video file."><p>Choose the file source, set the desired processing options, and start. The engine transcribes the video, analyzes transcript windows, then renders selected moments. Keep enough disk space for source and output files.</p><Button onClick={() => navigate("live")}>File processing setup</Button></Panel>
       <Panel title="Selected Gemini model & automatic fallback" description="Your selected model is always tried first. Temporary failures are retried, then the engine moves to the next available model."><p>The exact Gemini model selected in Settings &gt; AI provider gets up to three attempts first. If it keeps failing, StreamSnip moves to the next available Gemini model and tries that model up to three times. It makes one ordered pass through available Gemini models, then uses configured fallback providers (local Ollama first, followed by configured Hugging Face or custom API). A fallback is announced in Activity and does not overwrite your selection: your chosen Gemini model is tried first again on the next clip/task.</p><p>For the best fallback coverage, install Ollama and download a model, or configure another provider in Settings &gt; AI provider.</p></Panel>
-      <Panel title="Creators & multi-monitor" description="Save channels and run independent monitor jobs."><p>Add a Twitch or YouTube channel in Creators. Each creator has isolated live/VOD folders and status. Start or stop each monitor individually; stop all before closing the app. Removing a profile does not delete its existing media.</p><Button onClick={() => navigate("creators")}>Manage creators</Button></Panel>
+      <Panel title="Creators & multi-monitor" description="Save channels and run independent monitor jobs."><p>Add a Twitch or YouTube channel in Creators. Creator profiles store channel and monitor settings only. All rendered clips are in Library/out and all source recordings are in Library/src. Start or stop each monitor individually; stop all before closing the app. Removing a profile does not delete its existing media.</p><Button onClick={() => navigate("creators")}>Manage creators</Button></Panel>
       <Panel title="Transcription & captions" description="Speech recognition and visual subtitle rendering."><p>Faster-Whisper uses your PC and compatible NVIDIA GPU acceleration. Larger models can improve recognition but use more VRAM and time. Facecam (pink) and game capture (cyan) are independent source-frame regions in Live Studio. Caption placement offers Top, Upper third, Middle, Lower third, and Bottom presets; Custom caption exposes manual size, color, stroke, alignment, and nudge controls.</p><Button onClick={() => navigate("live")}>Configure framing and captions</Button></Panel>
       <Panel title="Clip library & metadata" description="Find, edit, and organize generated clips."><p>Clips include a video and matching text metadata. Gemini, Ollama, Hugging Face, and compatible custom models generate both title and description from the clip transcript. Built-in Hook words mode uses its strongest matched phrase as the title and a conservative transcript-based description. Search the library, preview, edit title/description, open the containing folder, or download. The Scheduled view records Zernio-confirmed scheduled posts and completed posts.</p><Button onClick={() => navigate("clips")}>Open clip library</Button></Panel>
       <Panel title="Publisher" description="Zernio scheduling and publishing."><p>Configure up to five Zernio connections, discover accounts, enable posting destinations, and save scheduling defaults.</p><Button onClick={() => navigate("publishing")}>Publisher settings</Button></Panel>

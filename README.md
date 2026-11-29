@@ -135,12 +135,12 @@ JetBrains Mono remains the default UI font. The other bundled fonts are Manrope 
 | --- | --- |
 | Dashboard | Session status, processing rundown, recent clips, creator activity, and engine events |
 | Live Studio | Source selection and all pre-capture settings |
-| Creators | Independent Twitch/YouTube monitors and recorded-VOD folder watching |
+| Creators | Independent live-channel monitors and creator profiles; VOD files are processed from Live Studio |
 | Clip Library | Browse portrait-first cards, preview clips inline or in the large player, edit metadata, copy post copy, download, reveal files, and bulk manage clips |
 | Scheduled | Zernio-confirmed scheduled posts and completed publishing history |
 | Hype words | Local phrases used by the Hook Words scoring option |
 | Publisher | Five Zernio API-key slots, account discovery, and destination controls |
-| Settings | Application-wide appearance and storage |
+| Settings | Application-wide appearance and the shared Library/out and Library/src folders |
 | Activity | Engine and workflow event history |
 | Help & how-to | In-app quick start and troubleshooting |
 | About | App version, architecture, source, and release links |
@@ -161,7 +161,7 @@ The installed app stores its local engine data under:
 %LOCALAPPDATA%\StreamSnip AI\
 ```
 
-Common folders include `out\` for generated clips, `rec\` for recordings and capture chunks, and `models\` for downloaded model files. Settings, provider configuration, creator profiles, publishing configuration, and logs are stored in the same local application-data area.
+Rendered clips are stored in the shared Library/out folder; live source recordings and capture chunks are stored in Library/src. VOD files selected elsewhere are processed in place and are not moved automatically. Downloaded models, settings, provider configuration, creator profiles, publishing configuration, and logs remain in local application data. Creator profiles do not create media folders.
 
 - Capture, transcription, facecam detection, rendering, and Hook Words are local.
 - Ollama analysis stays on the local service you configure.

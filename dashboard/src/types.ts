@@ -5,13 +5,10 @@ export interface Creator {
   running?: boolean;
   capture_active?: boolean;
   capture_stopping?: boolean;
-  watching_vods?: boolean;
   phase?: string;
   status?: string;
-  vod_status?: string;
   live_clips?: number;
   vod_clips?: number;
-  vod_pending?: number;
 }
 
 export interface Clip {

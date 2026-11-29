@@ -126,6 +126,25 @@ class PostMetadataTests(unittest.TestCase):
         self.assertIn("The app adds its standard platform tags separately", prompt)
         self.assertIn(self.transcript, prompt)
 
+    def test_gemini_and_local_provider_failure_still_returns_specific_review_copy(self):
+        primary = post_metadata.AIProviderError("Gemini temporarily unavailable", retryable=True)
+        local = post_metadata.AIProviderError("Ollama unavailable", retryable=True)
+        transcript = (
+            "I'll spare you, bro. I'll spare you. Psych! Get that thought out of your head, "
+            "bro. Well, you're not running away, bro, huh? Everyone is laughing at the fake-out."
+        )
+        with patch.object(post_metadata, "_generate_valid_copy", side_effect=[primary, local]) as generate:
+            result = post_metadata.generate_social_copy(
+                transcript, "@creator",
+                {"provider": "gemini", "gemini_api_key": "test", "gemini_model": "gemini-3.1-flash-lite"},
+            )
+        self.assertEqual(generate.call_count, 2)
+        self.assertEqual(result["provider"], "transcript fallback")
+        self.assertTrue(result["needs_review"])
+        self.assertIn("Psych", result["title"])
+        self.assertTrue(result["description"])
+        self.assertNotEqual(result["title"], "A Stream Moment Needs Review")
+
     def test_gemini_uses_exact_model_selected_in_settings(self):
         config = {
             "provider": "gemini",
@@ -155,6 +174,33 @@ class PostMetadataTests(unittest.TestCase):
         urls = [call.args[0] for call in request.call_args_list]
         self.assertTrue(all("gemini-3.1-flash-lite:generateContent" in url for url in urls))
 
+    def test_gemini_falls_back_to_next_gemini_model_after_selected_model_retries(self):
+        config = {
+            "provider": "gemini",
+            "gemini_api_key": "secret-test-key",
+            "gemini_model": "gemini-3.1-flash-lite",
+        }
+        temporary = post_metadata.AIProviderError("HTTP 503: temporarily unavailable", retryable=True)
+        with patch.object(post_metadata, "_json_request", side_effect=[temporary, temporary, self.payload]) as request:
+            response = post_metadata._provider_response("prompt", config)
+        self.assertEqual(response["title"], self.valid_response["title"])
+        urls = [call.args[0] for call in request.call_args_list]
+        self.assertIn("gemini-3.1-flash-lite:generateContent", urls[0])
+        self.assertIn("gemini-3.1-flash-lite:generateContent", urls[1])
+        self.assertIn("gemini-3.8-flash:generateContent", urls[2])
+
+    def test_gemini_copy_fallback_models_are_text_models_and_prompt_blocks_unsupported_events(self):
+        self.assertEqual(
+            post_metadata.GEMINI_COPY_FALLBACK_MODELS,
+            ("gemini-3.8-flash", "gemini-3.5-flash-lite"),
+        )
+        prompt = post_metadata.build_copy_prompt(
+            "They talk about a two-seater motorcycle. He says are you obsessed with me, quick kiss.",
+            "@creator",
+        )
+        self.assertIn("Do not infer a chase, being followed, a kiss", prompt)
+        self.assertIn("describe it as a remark/comment rather than claiming the action occurred", prompt)
+
     def test_gemini_503_falls_back_to_installed_local_ollama(self):
         config = {
             "provider": "gemini",
@@ -165,18 +211,19 @@ class PostMetadataTests(unittest.TestCase):
         }
         temporary = post_metadata.AIProviderError("HTTP 503: temporarily unavailable", retryable=True)
         local_response = {"response": json.dumps(self.valid_response)}
-        with patch.object(post_metadata, "ollama_models", return_value=["llama3.2:3b"]), \
-             patch.object(post_metadata, "_json_request", side_effect=[
-                 temporary, temporary, local_response
-             ]) as request:
+        def fake_provider(_prompt, provider_config, log=lambda _message: None):
+            if provider_config.get("provider") == "gemini":
+                raise temporary
+            self.assertEqual(provider_config.get("provider"), "ollama")
+            return dict(self.valid_response)
+
+        with patch.object(post_metadata, "_provider_response", side_effect=fake_provider) as request:
             result = post_metadata.generate_social_copy(self.transcript, "", config)
         self.assertEqual(result["provider"], "local Ollama fallback")
         self.assertEqual(result["title"], self.valid_response["title"])
-        self.assertEqual(request.call_count, 3)
-        self.assertIn("gemini-3.1-flash-lite:generateContent", request.call_args_list[0].args[0])
-        self.assertIn("gemini-3.1-flash-lite:generateContent", request.call_args_list[1].args[0])
-        self.assertEqual(request.call_args_list[2].args[0], "http://127.0.0.1:11434/api/generate")
-        self.assertEqual(request.call_args_list[2].args[1]["model"], "llama3.2:3b")
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(request.call_args_list[0].kwargs.get("config", request.call_args_list[0].args[1]).get("provider"), "gemini")
+        self.assertEqual(request.call_args_list[1].kwargs.get("config", request.call_args_list[1].args[1]).get("provider"), "ollama")
 
     def test_ollama_uses_selected_installed_model_and_json_mode(self):
         config = {
@@ -257,9 +304,11 @@ class PostMetadataTests(unittest.TestCase):
             "“The car suddenly crashed down the hill.”\n\n"
             "Everyone starts laughing as the streamer watches the car roll away and cannot believe it."
         )
-        with patch.object(post_metadata, "_provider_response", return_value=invalid), \
-             self.assertRaises(post_metadata.AIProviderError):
-            post_metadata.generate_social_copy(self.transcript, "", {"provider": "ollama"})
+        with patch.object(post_metadata, "_provider_response", return_value=invalid):
+            result = post_metadata.generate_social_copy(self.transcript, "", {"provider": "ollama"})
+        self.assertEqual(result["provider"], "transcript fallback")
+        self.assertTrue(result["needs_review"])
+        self.assertNotIn("The car suddenly crashed down the hill", result["description"])
 
     def test_unsupported_ownership_claim_is_rejected(self):
         transcript = "I watched you trying to hotwire my mom's car. Yeah, it wasn't her car."
@@ -271,9 +320,12 @@ class PostMetadataTests(unittest.TestCase):
             ),
             "hashtags": ["#funny"],
         }
-        with patch.object(post_metadata, "_provider_response", return_value=response), \
-             self.assertRaises(post_metadata.AIProviderError):
-            post_metadata.generate_social_copy(transcript, "@creator", {"provider": "ollama"})
+        with patch.object(post_metadata, "_provider_response", return_value=response):
+            result = post_metadata.generate_social_copy(transcript, "@creator", {"provider": "ollama"})
+        self.assertEqual(result["provider"], "transcript fallback")
+        self.assertTrue(result["needs_review"])
+        self.assertNotEqual(result["title"], response["title"])
+        self.assertNotIn("his own car", result["title"].lower())
 
     def test_game_mentioned_only_in_negated_aside_is_rejected(self):
         transcript = (
@@ -287,9 +339,11 @@ class PostMetadataTests(unittest.TestCase):
             ),
             "hashtags": ["#funny"],
         }
-        with patch.object(post_metadata, "_provider_response", return_value=response), \
-             self.assertRaises(post_metadata.AIProviderError):
-            post_metadata.generate_social_copy(transcript, "", {"provider": "ollama"})
+        with patch.object(post_metadata, "_provider_response", return_value=response):
+            result = post_metadata.generate_social_copy(transcript, "", {"provider": "ollama"})
+        self.assertEqual(result["provider"], "transcript fallback")
+        self.assertTrue(result["needs_review"])
+        self.assertNotIn("Red Dead 2", result["title"])
 
     def test_quote_only_description_is_rejected(self):
         response = {
@@ -297,9 +351,11 @@ class PostMetadataTests(unittest.TestCase):
             "description": "“It suddenly rolled down the hill.”",
             "hashtags": ["#funny"],
         }
-        with patch.object(post_metadata, "_provider_response", return_value=response), \
-             self.assertRaises(post_metadata.AIProviderError):
-            post_metadata.generate_social_copy(self.transcript, "", {"provider": "ollama"})
+        with patch.object(post_metadata, "_provider_response", return_value=response):
+            result = post_metadata.generate_social_copy(self.transcript, "", {"provider": "ollama"})
+        self.assertEqual(result["provider"], "transcript fallback")
+        self.assertTrue(result["needs_review"])
+        self.assertNotEqual(result["description"], response["description"])
 
     def test_title_case_emoji_and_two_part_description_are_accepted(self):
         transcript = (
@@ -480,9 +536,14 @@ class PostMetadataTests(unittest.TestCase):
             post_metadata.generate_social_copy("", "", {"provider": "gemini"})
         request.assert_not_called()
 
-    def test_hooks_provider_does_not_make_a_remote_request(self):
-        with self.assertRaises(post_metadata.AIProviderError):
-            post_metadata.generate_social_copy(self.transcript, "", {"provider": "hooks"})
+    def test_hooks_provider_uses_review_copy_without_remote_request(self):
+        with patch.object(post_metadata, "_json_request") as request:
+            result = post_metadata.generate_social_copy(self.transcript, "", {"provider": "hooks"})
+        request.assert_not_called()
+        self.assertEqual(result["provider"], "transcript fallback")
+        self.assertTrue(result["needs_review"])
+        self.assertTrue(result["title"])
+        self.assertTrue(result["description"])
 
 
 if __name__ == "__main__":

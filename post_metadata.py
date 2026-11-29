@@ -8,6 +8,8 @@ from ai_highlights import AIProviderError, _extract_json, _json_request, ollama_
 # Keep creator-copy generation on the user's low-cost Gemini model by default.
 # An explicit model saved in AI settings always takes precedence.
 DEFAULT_GEMINI_COPY_MODEL = "gemini-3.1-flash-lite"
+# If the selected model is temporarily unavailable, stay on Gemini and retry supported text models.
+GEMINI_COPY_FALLBACK_MODELS = ("gemini-3.8-flash", "gemini-3.5-flash-lite")
 
 
 def build_copy_prompt(transcript, creator_credit="", correction="", viral_score=None,
@@ -63,6 +65,7 @@ def build_copy_prompt(transcript, creator_credit="", correction="", viral_score=
         "- Do not use vague templates such as 'The Moment...', 'He Was Not Ready...', "
         "'What Happened Next...', or 'The Most Chaotic Way...'.\n"
         "- Never add unsupported ownership, causes, visual details, outcomes, or off-screen events.\n"
+        "- Do not infer a chase, being followed, a kiss, a confrontation, a win/loss, or any plot event unless the transcript or highlight reason explicitly establishes it. A playful line is not proof that the corresponding action happened.\n"
         "- Avoid empty clickbait and headlines that merely say something was crazy or unexpected.\n\n"
         "DESCRIPTION — write an original platform-ready explanation in your own words, 1–3 compact sentences "
         "(normally 20–50 words). Explain what happens in this selected moment, include its specific context, "
@@ -72,7 +75,8 @@ def build_copy_prompt(transcript, creator_credit="", correction="", viral_score=
         "from the transcript, use quotation marks, and include no profanity. Do not force a quote.\n"
         "- Do not include profanity, asterisks, or redaction placeholders such as ****. If a memorable line "
         "contains profanity, paraphrase the moment cleanly in your own words instead.\n"
-        "- Use at least two specific details from the selected beat/context. Avoid generic filler, invented "
+        "- Use at least two specific details from the selected beat/context. If the transcript only contains a joke or suggestion, describe it as a remark/comment rather than claiming the action occurred.\n"
+        "- Avoid generic filler, invented "
         "visuals, reactions, people, games, places, outcomes, causes, or dialogue.\n\n"
         "FINAL QUALITY CHECK BEFORE RETURNING:\n"
         "- Both fields describe the already-selected scored moment, not another topic elsewhere in the stream.\n"
@@ -95,50 +99,56 @@ def _provider_response(prompt, config, log=lambda _message: None):
 
     if provider == "gemini":
         key = str(config.get("gemini_api_key", "")).strip()
-        # Honour the saved model exactly. In particular, metadata generation
-        # must not silently move from gemini-3.1-flash-lite to a different model.
-        model = str(config.get("gemini_model", "")).strip() or DEFAULT_GEMINI_COPY_MODEL
-        if not key or not model:
+        # Honour the selected model first, then use other Gemini text models
+        # only after retryable service/quota errors. Never switch providers.
+        selected = str(config.get("gemini_model", "")).strip() or DEFAULT_GEMINI_COPY_MODEL
+        if not key or not selected:
             raise AIProviderError("Gemini key or model is missing in AI settings.")
-
+        models = list(dict.fromkeys((selected, *GEMINI_COPY_FALLBACK_MODELS)))
         headers = {"Content-Type": "application/json", "x-goog-api-key": key}
-        url = (
-            "https://generativelanguage.googleapis.com/v1beta/models/" +
-            urllib.parse.quote(model, safe=".-") + ":generateContent"
-        )
         last_error = None
-        for attempt in range(1, 3):
-            if callable(log):
-                log(f"Generating clip metadata with selected Gemini model {model} (attempt {attempt}/2).")
-            try:
-                data = _json_request(url, {
-                    "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {
-                        "temperature": 0.35,
-                        "maxOutputTokens": 600,
-                        "responseMimeType": "application/json",
-                    },
-                }, headers=headers, timeout=45)
-                try:
-                    raw = data["candidates"][0]["content"]["parts"][0]["text"]
-                except (KeyError, IndexError, TypeError) as exc:
-                    raise AIProviderError(
-                        "Gemini returned no social-copy response.", retryable=True
-                    ) from exc
-                try:
-                    return _extract_json(raw)
-                except AIProviderError as exc:
-                    exc.retryable = True
-                    raise
-            except AIProviderError as exc:
-                last_error = exc
-                if not exc.retryable or attempt == 2:
-                    raise
+        for model_index, model in enumerate(models):
+            url = (
+                "https://generativelanguage.googleapis.com/v1beta/models/" +
+                urllib.parse.quote(model, safe=".-") + ":generateContent"
+            )
+            for attempt in range(1, 3):
                 if callable(log):
-                    log(f"Gemini {model} returned a temporary error; retrying the same selected model once.")
-                time.sleep(0.5)
-
-        raise last_error or AIProviderError("Gemini did not return post copy.")
+                    role = "selected" if model_index == 0 else "Gemini fallback"
+                    log(f"Generating clip metadata with {role} model {model} (attempt {attempt}/2).")
+                try:
+                    data = _json_request(url, {
+                        "contents": [{"parts": [{"text": prompt}]}],
+                        "generationConfig": {
+                            "temperature": 0.25,
+                            "maxOutputTokens": 600,
+                            "responseMimeType": "application/json",
+                        },
+                    }, headers=headers, timeout=45)
+                    try:
+                        raw = data["candidates"][0]["content"]["parts"][0]["text"]
+                    except (KeyError, IndexError, TypeError) as exc:
+                        raise AIProviderError(
+                            f"Gemini model {model} returned no social-copy response.", retryable=True
+                        ) from exc
+                    result = _extract_json(raw)
+                    if model_index and callable(log):
+                        log(f"Gemini fallback model {model} successfully generated the required title and description.")
+                    return result
+                except AIProviderError as exc:
+                    last_error = exc
+                    retryable = bool(exc.retryable or exc.quota)
+                    if retryable and attempt < 2:
+                        if callable(log):
+                            log(f"Gemini model {model} returned a temporary error; retrying that same model once.")
+                        time.sleep(0.5)
+                        continue
+                    if retryable and model_index + 1 < len(models):
+                        if callable(log):
+                            log(f"Gemini model {model} is unavailable after retries; switching to Gemini model {models[model_index + 1]}.")
+                        break
+                    raise
+        raise last_error or AIProviderError("Gemini did not return the required title and description.")
 
     if provider == "ollama":
         base = str(config.get("ollama_url", "http://127.0.0.1:11434")).rstrip("/")
@@ -614,12 +624,13 @@ def generate_social_copy(transcript, creator_credit, config, log=lambda _message
             viral_score=viral_score, highlight_reason=highlight_reason,
         )
     except AIProviderError as primary_error:
+        fallback_error = None
         if provider == "gemini":
             fallback_config = dict(config)
             fallback_config["provider"] = "ollama"
             if callable(log):
                 log(
-                    f"Gemini post-copy generation failed ({str(primary_error)[:180]}). "
+                    f"Gemini post-copy generation failed after Gemini model retries ({str(primary_error)[:180]}). "
                     "Trying the installed local Ollama model using the same transcript."
                 )
             try:
@@ -627,14 +638,28 @@ def generate_social_copy(transcript, creator_credit, config, log=lambda _message
                     transcript, creator_credit, fallback_config, log, "local Ollama fallback",
                     viral_score=viral_score, highlight_reason=highlight_reason,
                 )
-            except AIProviderError as fallback_error:
-                raise AIProviderError(
-                    f"Gemini post copy failed: {primary_error}. "
-                    f"Local Ollama fallback failed: {fallback_error}",
-                    retryable=primary_error.retryable or fallback_error.retryable,
-                    quota=primary_error.quota,
-                ) from fallback_error
-        raise
+            except AIProviderError as exc:
+                fallback_error = exc
+
+        # Always produce a concrete transcript-based title and description if
+        # every AI provider is unavailable. Mark it for human review so it can
+        # never be mistaken for approved AI copy or sent to Zernio automatically.
+        try:
+            review_copy = build_transcript_fallback(transcript, creator_credit)
+        except Exception:
+            review_copy = build_metadata_failure_copy(creator_credit)
+        review_copy = dict(review_copy)
+        review_copy["provider"] = "transcript fallback"
+        review_copy["needs_review"] = True
+        if callable(log):
+            detail = f"Primary provider failed: {str(primary_error)[:140]}."
+            if fallback_error:
+                detail += f" Local Ollama failed: {str(fallback_error)[:140]}."
+            log(
+                detail + " Created transcript-grounded review copy so title/description are present; "
+                "manual review is required before publishing."
+            )
+        return review_copy
 
 
 def build_metadata_failure_copy(creator_credit=""):

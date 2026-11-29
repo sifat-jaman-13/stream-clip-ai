@@ -23,6 +23,17 @@ def publisher_for(path, accounts, *, callback=None):
     return publisher
 
 
+def test_review_marked_clip_is_rejected_before_single_zernio_upload(tmp_path):
+    video = tmp_path / "review_clip.mp4"
+    video.write_bytes(b"video")
+    video.with_suffix(".txt").write_text("Title\n\nDescription", encoding="utf-8")
+    video.with_suffix(".review").write_text("needs_review", encoding="utf-8")
+    publisher = publisher_for(video, {"instagram": "ig-1"})
+    publisher._upload = lambda _path: pytest.fail("review-marked clip must not upload")
+    with pytest.raises(ValueError, match="manual review"):
+        publisher.publish_one(video)
+
+
 def test_207_partial_registers_only_platforms_that_published(monkeypatch, tmp_path):
     video = tmp_path / "clip.mp4"
     video.write_bytes(b"video")

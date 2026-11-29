@@ -307,6 +307,9 @@ class ZernioPublisher:
 
     def publish_one(self, path, instagram_id=None, youtube_id=None, schedule_minutes=None,
                     accounts=None, caption_override=None, idempotency_key=None, scheduled_for=None):
+        path = pathlib.Path(path)
+        if path.with_suffix(".review").is_file():
+            raise ValueError("Clip title/description needs manual review before Zernio posting.")
         old = (self.instagram_id, self.youtube_id, self.schedule_minutes, dict(self.accounts_map))
         if instagram_id is not None:
             self.instagram_id = str(instagram_id).strip()

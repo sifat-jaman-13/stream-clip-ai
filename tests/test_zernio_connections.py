@@ -281,6 +281,30 @@ def test_failed_destination_does_not_stop_other_selected_accounts(monkeypatch, t
     assert result["succeeded"] == ["workspace-1:first", "workspace-1:last"]
     assert [item["ref"] for item in result["failed"]] == ["workspace-1:fails"]
 
+def test_review_marked_clip_is_rejected_before_multi_zernio_upload(monkeypatch, tmp_path):
+    calls = []
+    class FakePublisher:
+        def __init__(self, log, config, on_success=None):
+            calls.append("created")
+        def publish_one(self, *args, **kwargs):
+            calls.append("uploaded")
+            return {"scheduled_destinations": ["instagram:ig-1"]}
+
+    monkeypatch.setattr(zc, "ZernioPublisher", FakePublisher)
+    video = tmp_path / "review_clip.mp4"
+    video.write_bytes(b"video")
+    video.with_suffix(".review").write_text("needs_review", encoding="utf-8")
+    publisher = zc.ZernioMultiPublisher(
+        lambda _message: None,
+        [{"id": "connection-1", "api_key": "test-key",
+          "accounts": [{"id": "ig-1", "platform": "instagram", "enabled": True}]}],
+    )
+    import pytest
+    with pytest.raises(ValueError, match="manual review"):
+        publisher.publish_one(video, accounts=[{"connection_id": "connection-1", "account_id": "ig-1"}])
+    assert calls == []
+
+
 def test_multi_publisher_requires_explicit_destination_acceptance(monkeypatch, tmp_path):
     callbacks = []
 

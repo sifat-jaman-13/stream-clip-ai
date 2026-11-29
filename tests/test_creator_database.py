@@ -87,16 +87,17 @@ class CreatorDatabaseTests(unittest.TestCase):
                     core.start(settings)
             self.assertFalse(core.running)
 
-    def test_open_creators_folder_opens_shared_per_creator_root(self):
+    def test_open_shared_clips_folder_opens_shared_clip_output(self):
         with tempfile.TemporaryDirectory() as folder:
-            with patch.object(autoclip, "_data_root", Path(folder)):
-                with patch.object(autoclip, "open_folder") as open_folder:
-                    core = object.__new__(autoclip.Core)
-                    result = core.open_creators_folder()
-                    expected = Path(folder) / "creators"
-                    self.assertTrue(expected.is_dir())
-                    self.assertEqual(result, {"ok": True})
-                    open_folder.assert_called_once_with(expected)
+            expected = Path(folder) / "out"
+            with patch.object(autoclip, "_data_root", Path(folder)), \
+                 patch.object(autoclip, "OUT", expected), \
+                 patch.object(autoclip, "open_folder") as open_folder:
+                core = object.__new__(autoclip.Core)
+                result = core.open_shared_clips_folder()
+                self.assertTrue(expected.is_dir())
+                self.assertEqual(result, {"ok": True})
+                open_folder.assert_called_once_with(expected)
 
     def test_legacy_creator_json_is_migrated_and_removed(self):
         with tempfile.TemporaryDirectory() as folder, patch.multiple(

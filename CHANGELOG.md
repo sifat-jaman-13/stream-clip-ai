@@ -1,3 +1,20 @@
+## [4.2.9] - 2026-11-30
+
+### Fixed
+- Standardize all rendered clips in Library/out and all source recordings in Library/src. Migrate legacy creator-nested clips, recordings, review markers, and the old default Library/rec folder safely; update clip database paths and remove empty legacy media folders.
+- Remove per-creator media path settings, creator-specific VOD folder watchers, and their UI/API routes. Creator profiles remain channel settings and clip attribution only.
+- Use Gemini's explicit 0-100 viral score directly; remove local transcript-based score reweighting so the selected AI model owns the virality score.
+- Retry Gemini social-copy generation on the selected model, then fall back to other Gemini text models; use local Ollama if Gemini models are unavailable.
+- If all AI copy providers fail, create transcript-grounded title and description, render the clip with a review marker, and keep it in the Clip Library instead of failing the clip job. Review-marked clips cannot be auto-posted or manually sent to Zernio until approved.
+- Strengthen social-copy grounding so a playful remark is not turned into an unsupported claim that an event happened.
+- Only move a clip from Clip Library to Scheduled after Zernio confirms that destination was accepted. Failed uploads remain in Clip Library; the MP4 stays in Library/out for Zernio.
+
+### Tests
+- Verify migration of creator clips and source recordings into the two shared folders without moving creator profile/config files.
+- Verify direct AI viral scores, Gemini model fallback, transcript-copy fallback, and manual-review gating.
+- Simulate Zernio rejection and confirmed scheduling; verify only the confirmed scheduled response moves the clip into the Scheduled view.
+- Keep real creator-stream Gemini/Whisper/FFmpeg integration QA and shared-folder path resolution checks.
+
 ## [4.2.8] - 2026-11-30
 
 ### Fixed

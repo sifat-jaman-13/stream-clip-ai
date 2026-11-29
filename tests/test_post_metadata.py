@@ -327,6 +327,14 @@ class PostMetadataTests(unittest.TestCase):
         self.assertIn("too fragmented", result["description"])
         self.assertNotIn("A Conversation About", result["title"])
 
+    def test_fragmentary_hospital_line_does_not_become_a_publishable_quote(self):
+        result = post_metadata.build_transcript_fallback("You don't have the hospital, baby.")
+        self.assertEqual(result["title"], "A Stream Moment Needs Review")
+        self.assertTrue(result["needs_review"])
+        self.assertNotIn("“", result["description"])
+        self.assertIn("review the clip", result["description"].lower())
+        self.assertEqual(result["hashtags"], [])
+
     def test_stream_intro_and_call_to_action_do_not_become_post_copy(self):
         transcript = (
             "Endo endo all right absolute heat all right guys I'm you there for today's episode "
@@ -349,6 +357,7 @@ class PostMetadataTests(unittest.TestCase):
         result = post_metadata.build_transcript_fallback("", "@zerkaa")
         self.assertTrue(result["needs_review"])
         self.assertIn("review this clip", result["description"].lower())
+        self.assertEqual(result["hashtags"], [])
 
     def test_empty_transcript_is_rejected_before_provider_request(self):
         with patch.object(post_metadata, "_provider_response") as request, \

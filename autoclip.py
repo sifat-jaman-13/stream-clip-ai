@@ -37,7 +37,7 @@ from ai_highlights import (AIAnalysisCancelled, AIProviderError, DEFAULT_GEMINI_
 from post_metadata import (DEFAULT_GEMINI_COPY_MODEL, build_hook_word_copy,
                             build_transcript_fallback, generate_social_copy)
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.1.6"
+APP_VERSION = "4.1.7"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -1220,6 +1220,9 @@ def apply_storage_paths(cfg):
 def streamer_credit(cfg):
     """Prefer an explicit credit, then infer public Twitch/YouTube handles from the source URL."""
     override = re.sub(r"[\n{}\\]", "", str(cfg.get("streamer_tag", "")).strip())[:80]
+    # A hashtag/category is not a creator identity and must never appear as a credit.
+    if override.startswith("#"):
+        override = ""
     if override:
         return override
     target = str(cfg.get("target", "")).strip().strip('"')
@@ -1291,11 +1294,11 @@ def build_clip_metadata_text(clip_filename, source_filename, start, end, transcr
         description = transcript or "A highlight from this video. No speech transcript was detected."
     if creator_credit and creator_credit.lower() not in description.lower():
         description += f"\n\nClip from {creator_credit}"
-    tags = post_hashtags if isinstance(post_hashtags, list) else []
-    tags = [str(tag).strip() for tag in tags if str(tag).strip()]
-    if not tags:
-        tags = CLIP_HASHTAGS.split()
-    description += f"\n\n{' '.join(tags)}"
+    tags = ([str(tag).strip() for tag in post_hashtags if str(tag).strip()]
+            if isinstance(post_hashtags, (list, tuple))
+            else CLIP_HASHTAGS.split() if post_hashtags is None else [])
+    if tags:
+        description += f"\n\n{' '.join(tags)}"
     if include_provenance:
         description += (
             f"\n\nClip: {clip_name}"
@@ -3536,7 +3539,7 @@ class Engine:
                     if post_copy and post_copy.get("description")
                     else "Review the clip and edit this description before publishing."
                 ),
-                post_hashtags=post_copy.get("hashtags") if post_copy else None,
+                post_hashtags=post_copy.get("hashtags") if post_copy else [],
             )
         except Exception:
             final_video.unlink(missing_ok=True)

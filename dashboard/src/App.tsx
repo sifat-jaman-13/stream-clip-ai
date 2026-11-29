@@ -698,7 +698,8 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
   const [detectingFacecam, setDetectingFacecam] = useState(false);
   const [drag, setDrag] = useState<{ region: "facecam" | "game"; mode: "move" | "resize"; startX: number; startY: number; box: typeof facecamBox } | null>(null);
   const [pinnedCreatorId, setSelectedCreatorId] = useState("");
-  const selectedCreatorId = pinnedCreatorId || preferredCreator?.id || workspace.creators.find((creator) => creator.id === String(settings.creator_id || "") || creatorTargetKey(creator.target) === creatorTargetKey(String(settings.target || "")))?.id || "";
+  const activeCaptureCreatorId = workspace.creators.find((creator) => isCreatorCaptureActive(creator, workspace))?.id || "";
+  const selectedCreatorId = activeCaptureCreatorId || pinnedCreatorId || preferredCreator?.id || workspace.creators.find((creator) => creator.id === String(settings.creator_id || "") || creatorTargetKey(creator.target) === creatorTargetKey(String(settings.target || "")))?.id || "";
   const [creatorSettingsLoadedId, setCreatorSettingsLoadedId] = useState("");
   const selectedCreator = workspace.creators.find((creator) => creator.id === selectedCreatorId)
     || workspace.creators.find((creator) => creator.id === String(settings.creator_id || ""))
@@ -722,7 +723,6 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
   const creatorProfileLoaded = mode !== "live" || Boolean(selectedCreatorId && creatorSettingsLoadedId === selectedCreatorId && String(settings.creator_id || "") === selectedCreatorId);
   const creatorSetupReady = mode !== "live" || Boolean(creatorProfileLoaded && settings.framing_configured && settings.captions_configured);
   const update = (patch: Partial<AppSettings>) => { setOutputPreview(""); workspace.updateSettings(patch); };
-  const detectedCreator = mode === "live" ? (selectedCreator?.name || inferCreatorTag(sourceTarget)) : "";
   const providerLabel = ({ gemini: "Gemini API", ollama: "Ollama", hooks: "Built-in hooks", huggingface: "Hugging Face", custom: "Custom API" } as Record<string, string>)[workspace.ai.provider] || "AI provider";
   const browse = async () => {
     const result = await post<{ path: string }>("browse-source", "/api/browse", {});
@@ -858,11 +858,19 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
       {mode === "live" ? <div className="live-creator-picker">
         <div className="live-creator-picker-heading"><div><strong>Choose a creator</strong><small>Saved creators keep their live recordings and clips in their own folders.</small></div><Button size="small" onClick={() => navigate("creators")}><Users size={14} />Manage creators</Button></div>
         {workspace.creators.length ? <div className="live-creator-list" role="listbox" aria-label="Saved creators">
-          {workspace.creators.map((creator) => <button type="button" role="option" aria-selected={selectedCreator?.id === creator.id} key={creator.id} className={"live-creator-option" + (selectedCreator?.id === creator.id ? " selected" : "")} onClick={() => { if (creator.id === selectedCreatorId) { setSetupTab("framing"); return; } setSelectedCreatorId(creator.id); setCreatorSettingsLoadedId(""); setTarget(creator.target); setFrame(""); setOutputPreview(""); setFacecamResult(null); setDrag(null); setSetupTab("framing"); }}>
+          {workspace.creators.map((creator) => <button type="button" role="option" aria-selected={selectedCreator?.id === creator.id} key={creator.id} className={"live-creator-option" + (selectedCreator?.id === creator.id ? " selected" : "")} disabled={running} onClick={() => { if (creator.id === selectedCreatorId) { setSetupTab("framing"); return; } setSelectedCreatorId(creator.id); setCreatorSettingsLoadedId(""); setTarget(creator.target); setFrame(""); setOutputPreview(""); setFacecamResult(null); setDrag(null); setSetupTab("framing"); }}>
             <span className="creator-initial">{creatorInitial(creator.name)}</span><span className="live-creator-option-copy"><strong>{creator.name}</strong><small>{isCreatorCaptureActive(creator, workspace) ? "Recording in Live Studio" : creator.status || creator.phase || creator.target}</small></span><StatusPill tone={isCreatorCaptureActive(creator, workspace) || creator.running ? "live" : "neutral"}>{isCreatorCaptureActive(creator, workspace) ? "Recording" : creator.running ? "Monitoring" : "Saved"}</StatusPill><span className="creator-select-mark"><Check size={15}/></span>
           </button>)}
         </div> : <EmptyState icon={Users} title="No saved creators yet" description="Add a Twitch or YouTube creator first. Your saved channels will appear here." action={<Button onClick={() => navigate("creators")}>Add a creator</Button>} />}
-        {selectedCreator ? <div className="studio-source-meta"><div className="studio-channel-detection"><span>Selected creator</span><strong>{selectedCreator.name}</strong><small>{selectedCreator.target}</small></div><StatusPill tone={isCreatorCaptureActive(selectedCreator, workspace) || selectedCreator.running ? "live" : "success"}>{isCreatorCaptureActive(selectedCreator, workspace) ? "Capture active" : selectedCreator.running ? "Monitoring" : "Ready"}</StatusPill></div> : null}
+        {selectedCreator ? <div className="studio-source-meta creator-capture-card">
+          <div className="studio-channel-detection"><span>Selected creator</span><strong>{selectedCreator.name}</strong><small>{selectedCreator.target}</small><small className="creator-capture-card-state">{isCreatorCaptureActive(selectedCreator, workspace) ? "Capture is running - Recording " + selectedCreator.name : selectedCreator.running ? "Background monitor active - stop it in Creators before starting a Live Studio capture." : creatorProfileLoaded && creatorSetupReady ? "Creator setup saved - Ready for capture" : "Save this creators framing and captions before capture."}</small></div>
+          <div className="studio-creator-controls">
+            <span className="studio-creator-save">{workspace.saving ? "Saving..." : workspace.saveError || ""}</span>
+            <Button size="small" onClick={() => void previewOutput()} disabled={!sourceTarget.trim() || !creatorSetupReady || !creatorProfileLoaded || !!busy || workspace.saving}><Eye size={14}/>Preview clip</Button>
+            {isCreatorCaptureActive(selectedCreator, workspace) ? <Button size="small" kind="danger" onClick={() => void stop()} disabled={!!busy || workspace.state.stopping}><Square size={13} fill="currentColor"/>{workspace.state.stopping ? "Finishing..." : "Stop capture"}</Button> : <Button size="small" kind="primary" onClick={() => void start()} disabled={!sourceTarget.trim() || !creatorSetupReady || !creatorProfileLoaded || selectedCreator.running || !!busy || workspace.saving || !workspace.configLoaded}><Play size={13} fill="currentColor"/>Start capture</Button>}
+          </div>
+          <StatusPill tone={isCreatorCaptureActive(selectedCreator, workspace) || selectedCreator.running ? "live" : "success"}>{isCreatorCaptureActive(selectedCreator, workspace) ? "Recording" : selectedCreator.running ? "Monitoring" : "Ready"}</StatusPill>
+        </div> : null}
       </div> : <Field label="Video file path" hint="Choose a local video supported by FFmpeg.">
         <div className="field-with-action"><input value={target} onChange={(event) => changeTarget(event.target.value)} disabled={running} placeholder="Choose a video file" /><Button onClick={() => void browse()} disabled={running || !!busy}><FolderOpen size={15} />Browse</Button></div>
       </Field>}
@@ -948,7 +956,7 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
       </section>
 
       <aside className="studio-session-column">
-        <Panel title="Session status" description="Live progress reported by the local engine.">
+        <Panel title={mode === "live" && selectedCreator ? selectedCreator.name + " session" : "Session status"} description={mode === "live" ? "Progress and capture activity for the selected creator." : "Live progress reported by the local engine."}>
           <div className="session-state">
             <span className={"session-state-icon" + (running ? " is-active" : "")}><RadioTower size={22} /></span>
             <span><strong>{running ? workspace.state.status : "No active session"}</strong><small>{running ? (workspace.state.mode === "file" ? "Processing a video file" : "Recording a live stream") + " · " + duration(workspace.state.session.elapsed) : "Progress appears here after capture starts."}</small></span>
@@ -966,17 +974,17 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
       </aside>
     </div>
 
-    <div className="studio-runbar" role="region" aria-label="Capture actions">
+    {mode === "file" ? <div className="studio-runbar" role="region" aria-label="Video processing actions">
       <div className="studio-runbar-copy">
         <span className={"studio-runbar-indicator" + (running ? " running" : "")} />
-        <span><strong>{running ? "Capture is running" : "Ready when you are"}</strong><small>{running ? (workspace.state.mode === "file" ? "Processing the selected video" : "Recording " + (detectedCreator || "the selected stream")) : (detectedCreator || (target.trim() ? "Source added" : "Choose a source")) + " · " + providerLabel + " · " + (mode === "live" ? (!creatorProfileLoaded ? "Loading creator settings" : !settings.framing_configured ? "Save framing to continue" : !settings.captions_configured ? "Save captions to continue" : "Creator setup saved") : "Settings ready")}</small></span>
+        <span><strong>{running ? "Processing video" : "Ready when you are"}</strong><small>{running ? "Processing the selected video" : (target.trim() ? "Video selected" : "Choose a video file") + " · " + providerLabel + " · " + (workspace.saving ? "Saving settings" : "Settings ready")}</small></span>
       </div>
       <div className="studio-runbar-actions">
         <span className="studio-runbar-save">{workspace.saving ? "Saving..." : workspace.saveError || ""}</span>
         <Button onClick={() => void previewOutput()} disabled={!sourceTarget.trim() || !!busy || !creatorSetupReady || workspace.saving}><Eye size={15} />Preview clip</Button>
         {!running ? <Button kind="primary" onClick={() => void start()} disabled={!sourceTarget.trim() || !!busy || workspace.saving || !workspace.configLoaded || !creatorSetupReady}><Play size={15} fill="currentColor" />Start capture</Button> : <Button kind="danger" onClick={() => void stop()} disabled={!!busy || workspace.state.stopping}><Square size={14} fill="currentColor" />{workspace.state.stopping ? "Finishing..." : "Stop capture"}</Button>}
       </div>
-    </div>
+    </div> : null}
     {outputPreview ? <Panel title={outputPreviewCreator + " · Rendered clip preview"} action={<Button kind="quiet" size="small" onClick={() => setOutputPreview("")}>Close</Button>}>
       <div className="clip-output-preview">
         <div className="clip-output-preview-viewport"><video src={outputPreview} controls autoPlay loop muted playsInline preload="auto" aria-label={"Rendered clip preview for " + outputPreviewCreator} /></div>

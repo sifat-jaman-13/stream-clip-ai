@@ -682,7 +682,7 @@ def build_transcript_fallback(transcript, creator_credit=""):
         result = {
             "title": "A Stream Moment Needs Review",
             "description": "The speech transcript is too unclear to create reliable post copy. Review this clip before posting.",
-            "hashtags": ["#clips"],
+            "hashtags": [],
             "provider": "transcript fallback",
             "needs_review": True,
         }
@@ -705,10 +705,16 @@ def build_transcript_fallback(transcript, creator_credit=""):
     # Long ASR fragments are not reliable headlines. If a candidate is longer
     # than a short spoken hook, keep the clip in review instead of publishing a
     # transcript dump as its title.
+    clear_event_action = bool(re.search(
+        r"\b(?:ran|fell|rolled|dropped|crashed|hit|broke|lost|threw|took|made|bought|buy|drove|drive|driving|started|trying|tried|fit|said|says|got|blowing|smashed|slipped|won|missed|scored|saved|killed|shot|jumped|escaped|revealed|found|discovered|stole|stuck|failed|passed|pulled|pushed|landed|exploded|burned|caught|ripped|built|fixed|changed|switched|refused|denied|admitted|challenged|argued|yelled|screamed)\b",
+        selected_line,
+        flags=re.I,
+    ))
     title_confident = bool(
         selected_line
         and len(selected_line.split()) <= 12
         and (len(set(selected_words)) >= 3 or short_complete_reaction)
+        and (clear_event_action or len(topics) >= 2 or short_complete_reaction)
         and not re.search(r"\b(?:more than|less than)\s+thanks\b", selected_line, flags=re.I)
         and not any(term in selected_line.lower() for term in ("leave a like", "subscribe", "today's episode"))
         and "****" not in selected_line
@@ -733,10 +739,10 @@ def build_transcript_fallback(transcript, creator_credit=""):
             "Review the clip for the full context."
         )
     else:
-        # Never expose a low-confidence ASR dump as public description text.
+        # Do not turn a one-line, topic-only fragment into a public quote or fake summary.
         description_context = (
-            "The speech transcript is too fragmented to identify this moment reliably. "
-            "Review the video and edit this description before publishing."
+            "The speech transcript is too fragmented to provide enough context to describe this moment accurately. "
+            "Review the clip and write its title and description before publishing."
         )
 
     if title_confident:
@@ -752,14 +758,14 @@ def build_transcript_fallback(transcript, creator_credit=""):
     elif any(term in lower_text for term in ("game", "gaming", "gta", "mission", "lobby", "controller")):
         hashtag = "#gaming"
     else:
-        hashtag = "#clips"
+        hashtag = ""
 
     result = {
         "title": title,
         "description": _clean_description(description),
-        "hashtags": [hashtag],
+        "hashtags": [hashtag] if hashtag and title_confident else [],
         "provider": "transcript fallback",
-        "needs_review": not title_confident or len(topics) < 2,
+        "needs_review": not title_confident,
     }
     if creator_credit:
         result["creator_credit"] = str(creator_credit)

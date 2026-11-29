@@ -768,6 +768,12 @@ html[data-theme="studio-dark"] .framing-camera { border-color: #7ed59b; backgrou
 .studio-channel-detection > span { color: var(--muted); font-size: 10px; font-weight: 650; }
 .studio-channel-detection strong { color: var(--ink); font-size: 14px; font-weight: 700; }
 .studio-channel-detection small { max-width: 72ch; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.creator-capture-card { align-items: flex-start; flex-wrap: wrap; }
+.creator-capture-card .studio-channel-detection { flex: 1 1 260px; }
+.studio-channel-detection .creator-capture-card-state { max-width: 82ch; color: var(--body); }
+.studio-creator-controls { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.studio-creator-save { color: var(--danger); font-size: 10px; }
+.creator-capture-card > .status-pill { margin-left: 2px; }
 .studio-workspace-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(275px, .86fr);
@@ -906,6 +912,7 @@ input, textarea { caret-color: var(--accent); }
 }
 @media (max-width: 700px) {
   .studio-source-meta { align-items: flex-start; flex-direction: column; gap: 9px; }
+  .studio-creator-controls { justify-content: flex-start; width: 100%; }
   .studio-setup-heading { align-items: flex-start; flex-direction: column; gap: 5px; }
   .studio-save-state { text-align: left; }
   .studio-tabs { display: flex; overflow-x: auto; overscroll-behavior-inline: contain; }

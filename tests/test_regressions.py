@@ -2239,6 +2239,10 @@ class RegressionTests(unittest.TestCase):
             autoclip.streamer_credit({"target": "https://twitch.tv/Ninja", "streamer_tag": "My channel"}),
             "My channel",
         )
+        self.assertEqual(
+            autoclip.streamer_credit({"target": "https://twitch.tv/Ninja", "streamer_tag": "#clips"}),
+            "@Ninja",
+        )
 
     def test_ai_settings_preserve_explicit_gemini_31_flash_lite_selection(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -3542,6 +3546,17 @@ class RegressionTests(unittest.TestCase):
             timer.start.assert_called_once_with()
             autoclip.cancel_window_close_shutdown()
 
+
+    def test_explicit_empty_post_hashtags_do_not_add_generic_clip_tags(self):
+        metadata = autoclip.build_clip_metadata_text(
+            "clip.mp4", "source.ts", 2, 12, "A transcript.",
+            post_title="A Specific Clip Title",
+            post_description="Review the video context before posting.",
+            post_hashtags=[],
+        )
+        self.assertNotIn("#clips", metadata)
+        self.assertNotIn("#viral", metadata)
+        self.assertNotIn("#shorts", metadata)
 
     def test_clip_metadata_title_stays_within_youtube_limit_and_keeps_full_text(self):
         transcript = (

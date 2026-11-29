@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+## [4.1.7] - 2026-11-29
+
+### Fixed
+- Move Live Studio Preview, Start, and Stop controls into the selected creator card; keep the selected creator pinned while its capture is running. The sticky action bar is now limited to local video/VOD processing.
+- Reject topic-only transcript fragments as publishable fallback titles. Unclear or empty transcripts now request review without quoting a fragment or appending generic hashtags.
+- Ignore hashtag-like values as creator credits and infer the actual Twitch/YouTube handle instead.
+
 ## [4.1.6] - 2026-11-29
 
 ### Fixed

@@ -386,6 +386,46 @@ def _grounding_tokens(value):
     return result
 
 
+def _grounded_title_anchor_phrases(transcript, highlight_reason=""):
+    """Suggest short title anchors that actually occur in the selected transcript."""
+    source_tokens = _grounding_tokens(transcript)
+    if not source_tokens:
+        return []
+    filler = {
+        "guys", "bro", "right", "almost", "something", "difference", "sudden",
+        "moment", "streamer", "creator", "remark", "comment", "question",
+        "asks", "asked", "mentions", "mention", "talk", "then", "before",
+        "after", "about", "here", "there", "really", "just", "like",
+    }
+    candidates = {}
+    for source_text in (highlight_reason, transcript):
+        words = re.findall(r"[A-Za-z0-9]+(?:[-'][A-Za-z0-9]+)*", str(source_text or ""))
+        for size in (3, 2, 1):
+            for start in range(max(0, len(words) - size + 1)):
+                phrase = " ".join(words[start:start + size]).strip()
+                tokens = _grounding_tokens(phrase)
+                if not tokens or not tokens.issubset(source_tokens):
+                    continue
+                if not any(len(token) >= 4 for token in tokens) or tokens.intersection(filler):
+                    continue
+                # Single-token suggestions are useful only for a compound such
+                # as "two-seater"; ordinary single words are weaker anchors.
+                if size == 1 and "-" not in phrase and "'" not in phrase:
+                    continue
+                score = (
+                    len(tokens) * 100
+                    + sum(min(len(token), 12) for token in tokens)
+                    + (25 if "-" in phrase else 0)
+                    + (10 if source_text == highlight_reason else 0)
+                )
+                identity = frozenset(tokens)
+                previous = candidates.get(identity)
+                if previous is None or score > previous[0]:
+                    candidates[identity] = (score, phrase.lower())
+    ranked = sorted(candidates.values(), key=lambda item: (-item[0], item[1]))
+    return [phrase for _score, phrase in ranked[:5]]
+
+
 def _validate_transcript_grounding(title, description, transcript, highlight_reason=""):
     """Reject generic headlines and unsupported claims in selected-moment copy."""
     source = re.sub(r"\s+", " ", str(transcript or "")).lower()
@@ -589,6 +629,15 @@ def _generate_valid_copy(transcript, creator_credit, config, log, provider_label
             last_error = exc
             if generation_attempt + 1 < max_generations:
                 correction = str(exc)
+                if "title does not contain at least two concrete details" in str(exc).lower():
+                    anchors = _grounded_title_anchor_phrases(transcript, highlight_reason)
+                    if anchors:
+                        correction += (
+                            " Use at least two of these transcript-grounded anchor phrases in the title: "
+                            + ", ".join(f'"{phrase}"' for phrase in anchors)
+                            + ". Combine two distinct details into a concise natural headline; "
+                            "do not invent an action or outcome."
+                        )
                 if callable(log):
                     log(
                         f"AI post copy did not pass the quality/grounding checks; "

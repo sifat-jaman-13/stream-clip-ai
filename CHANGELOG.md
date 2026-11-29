@@ -1,3 +1,11 @@
+## [4.3.2] - 2026-11-30
+
+### Fixed
+- Strengthen Gemini title retries with concise transcript-grounded anchor phrases when the generated headline fails the two-detail validator. The title/description grounding validators remain enabled.
+
+### Tests
+- Reproduce a one-detail Gemini title rejection and verify the correction prompt includes grounded phrases such as the selected two-seater and quick-kiss details.
+
 ## [4.3.1] - 2026-11-30
 
 ### Fixed

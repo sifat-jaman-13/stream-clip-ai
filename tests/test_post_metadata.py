@@ -466,6 +466,59 @@ class PostMetadataTests(unittest.TestCase):
         self.assertEqual(result["description"], response["description"])
         request.assert_called_once()
 
+    def test_gemini_title_retry_includes_grounded_anchor_phrases(self):
+        transcript = (
+            "It can't stash outfits guys that's the difference to a car. "
+            "JJ is here. This is a two-seater right? You obsessing me or something. Quick kiss."
+        )
+        reason = (
+            "The streamer mentions outfit storage in a two-seater car, then asks JJ about being "
+            "obsessed and makes a quick-kiss remark."
+        )
+        responses = [
+            {
+                "title": "Outfit Comment",
+                "description": (
+                    "The streamer mentions outfit storage in a two-seater car, then asks JJ "
+                    "about being obsessed and makes a quick-kiss remark. The sudden shift "
+                    "from car talk to banter makes the exchange stand out."
+                ),
+                "hashtags": ["#funny"],
+            },
+            {
+                "title": "Two-Seater and Quick-Kiss Remark",
+                "description": (
+                    "The streamer mentions outfit storage in a two-seater car, then asks JJ "
+                    "about being obsessed and makes a quick-kiss remark. The sudden shift "
+                    "from car talk to banter makes the exchange stand out."
+                ),
+                "hashtags": ["#funny"],
+            },
+        ]
+        prompts = []
+
+        def respond(prompt, config, log=None):
+            prompts.append(prompt)
+            return responses.pop(0)
+
+        with patch.object(post_metadata, "_provider_response", side_effect=respond):
+            result = post_metadata.generate_social_copy(
+                transcript, "@ohnepixel", {"provider": "gemini"},
+                highlight_reason=reason,
+            )
+
+        self.assertEqual(result["provider"], "gemini")
+        self.assertEqual(result["title"], "Two-Seater and Quick-Kiss Remark")
+        correction = prompts[1].split(
+            "CORRECTION REQUIRED FROM YOUR PREVIOUS RESPONSE:", 1
+        )[1].split("TRANSCRIPT START", 1)[0]
+        self.assertIn(
+            "Use at least two of these transcript-grounded anchor phrases",
+            correction,
+        )
+        self.assertIn("two-seater", correction.lower())
+        self.assertIn("quick-kiss", correction.lower())
+
     def test_generate_social_copy_uses_specific_reason_when_gemini_and_ollama_fail(self):
         transcript = (
             "It can't stash outfits guys that's the difference to a car. "

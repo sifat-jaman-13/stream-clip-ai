@@ -645,7 +645,7 @@ def generate_social_copy(transcript, creator_credit, config, log=lambda _message
         # every AI provider is unavailable. Mark it for human review so it can
         # never be mistaken for approved AI copy or sent to Zernio automatically.
         try:
-            review_copy = build_transcript_fallback(transcript, creator_credit)
+            review_copy = build_transcript_fallback(transcript, creator_credit, highlight_reason)
         except Exception:
             review_copy = build_metadata_failure_copy(creator_credit)
         review_copy = dict(review_copy)
@@ -863,7 +863,68 @@ def _build_recognizable_stream_moment_fallback(text, creator_credit=""):
     return None
 
 
-def build_transcript_fallback(transcript, creator_credit=""):
+def _highlight_reason_review_copy(transcript, creator_credit="", highlight_reason=""):
+    """Turn a grounded AI highlight reason into specific review copy when social-copy AI fails."""
+    reason = re.sub(r"\s+", " ", str(highlight_reason or "")).strip().strip(" .")
+    if len(re.findall(r"[A-Za-z0-9']+", reason)) < 7:
+        return None
+    transcript_words = set(re.findall(r"[a-z0-9']+", str(transcript or "").casefold()))
+    reason_words = [
+        word for word in re.findall(r"[a-z0-9']+", reason.casefold())
+        if len(word) >= 4 and word not in _FALLBACK_STOP_WORDS
+    ]
+    if len(set(reason_words) & transcript_words) < 2:
+        return None
+
+    title_source = reason
+    title_source = re.sub(
+        r"^(?:the streamer|the creator|the player|the moment|this moment|in this clip)\s+",
+        "", title_source, flags=re.I
+    )
+    title_source = re.sub(
+        r"^(?:points out|realizes|notices|explains|mentions|asks|reacts to|is surprised by)\s+(?:that\s+)?",
+        "", title_source, flags=re.I
+    )
+    first_clause = re.split(
+        r"[,;:—–]|\b(?:then|while|because|which)\b",
+        title_source, maxsplit=1, flags=re.I
+    )[0].strip().rstrip(" .")
+    words = first_clause.split()
+    if len(words) > 10:
+        first_clause = " ".join(words[:10])
+    title = _fallback_title_case(first_clause)
+    if len(title.split()) < 3:
+        anchors = []
+        for word in reason_words:
+            if word in transcript_words and word not in anchors:
+                anchors.append(word)
+            if len(anchors) >= 4:
+                break
+        title = _fallback_title_case(" ".join(anchors) + " Moment") if anchors else ""
+    title = re.sub(r"\s+", " ", str(title or "")).strip()
+    if not title or title.casefold() in {
+        "a stream moment needs review", "a clip needs review", "stream moment"
+    }:
+        return None
+    if len(title) > 90:
+        title = title[:87].rsplit(" ", 1)[0].rstrip(" .,:;!?-") + "..."
+    description = reason
+    if description[-1:] not in ".!?":
+        description += "."
+    description += " The transcript is fragmented, so review the clip before posting."
+    result = {
+        "title": title,
+        "description": _clean_description(description),
+        "hashtags": [],
+        "provider": "transcript fallback",
+        "needs_review": True,
+    }
+    if creator_credit:
+        result["creator_credit"] = str(creator_credit)
+    return result
+
+
+def build_transcript_fallback(transcript, creator_credit="", highlight_reason=""):
     """Create conservative transcript-based copy; never pretend a transcript is AI-written context."""
     text = re.sub(r"\s+", " ", str(transcript or "")).strip()
     if not text:
@@ -877,6 +938,10 @@ def build_transcript_fallback(transcript, creator_credit=""):
         if creator_credit:
             result["creator_credit"] = str(creator_credit)
         return result
+
+    reason_copy = _highlight_reason_review_copy(text, creator_credit, highlight_reason)
+    if reason_copy:
+        return reason_copy
 
     recognizable = _build_recognizable_stream_moment_fallback(text, creator_credit)
     if recognizable:

@@ -1,3 +1,15 @@
+## [4.3.0] - 2026-11-30
+
+### Fixed
+- When Gemini and local social-copy providers fail, use the selected AI highlight reason—validated against transcript anchors—to generate a specific title and description instead of a generic review headline.
+- Keep fallback-generated metadata explicitly marked for manual review; it remains blocked from Zernio until approved.
+- Remove creator-specific hardcoded fallback headlines so the fallback logic works across different creators and topics.
+
+### Tests
+- Verify reason-grounded fallback title and description generation when Gemini and Ollama both fail.
+- Verify Zernio rejection leaves the clip in Clip Library and only a confirmed scheduled response moves it to Scheduled; the MP4 remains in Library/out.
+- Run the real configured Gemini model against an actual creator clip transcript and verify the generated title and description are post-ready.
+
 ## [4.2.9] - 2026-11-30
 
 ### Fixed

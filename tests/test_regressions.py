@@ -2046,7 +2046,7 @@ class RegressionTests(unittest.TestCase):
                  patch.object(autoclip, "has_nvenc", return_value=False), \
                  patch.object(autoclip, "ffmpeg_exe", return_value="ffmpeg"), \
                  patch.object(autoclip, "generate_social_copy", side_effect=RuntimeError("Gemini timeout")) as copy, \
-                 patch.object(autoclip, "build_transcript_fallback", return_value=fallback_copy):
+                 patch.object(autoclip, "build_transcript_fallback", return_value=fallback_copy) as fallback:
                 engine.render("source_recording.mp4", 10, 18, words, "fallback_clip",
                               viral_score=92.4,
                               highlight_reason="A sudden reversal makes the selected beat unusually funny.")
@@ -2061,6 +2061,8 @@ class RegressionTests(unittest.TestCase):
             self.assertEqual(copy.call_args.kwargs["viral_score"], 92.4)
             self.assertIn("sudden reversal", copy.call_args.kwargs["highlight_reason"])
             self.assertTrue(any("manual review" in str(value).lower() for _kind,value in logs))
+            fallback.assert_called_once()
+            self.assertIn("sudden reversal", fallback.call_args.args[2])
 
     def test_legacy_cta_settings_are_ignored_and_no_cta_overlay_is_written(self):
         cfg = autoclip.clean_cfg({

@@ -442,6 +442,41 @@ class PostMetadataTests(unittest.TestCase):
         self.assertIn("running away", result["description"].lower())
         self.assertFalse(result["needs_review"])
 
+    def test_generate_social_copy_uses_specific_reason_when_gemini_and_ollama_fail(self):
+        transcript = (
+            "It can't stash outfits guys that's the difference to a car. "
+            "JJ is here. This is a two-seater right? You obsessing me or something. Quick kiss."
+        )
+        reason = (
+            "The streamer points out that this vehicle cannot stash outfits like a car, "
+            "then asks JJ if they are obsessed and says quick kiss."
+        )
+        failures = [post_metadata.AIProviderError("Gemini unavailable"),
+                   post_metadata.AIProviderError("Ollama offline")]
+        with patch.object(post_metadata, "_generate_valid_copy", side_effect=failures):
+            result = post_metadata.generate_social_copy(
+                transcript, "@ohnepixel", {"provider": "gemini"}, highlight_reason=reason
+            )
+        self.assertEqual(result["title"], "This Vehicle Cannot Stash Outfits Like a Car")
+        self.assertIn("stash outfits", result["description"].lower())
+        self.assertTrue(result["needs_review"])
+
+    def test_highlight_reason_fallback_is_specific_and_review_marked(self):
+        transcript = (
+            "It can't stash outfits guys that's the difference to a car. "
+            "JJ is here. This is a two-seater right? You obsessing me or something. Quick kiss."
+        )
+        reason = (
+            "The streamer points out that this vehicle cannot stash outfits like a car, "
+            "then asks JJ if they are obsessed and says quick kiss."
+        )
+        result = post_metadata.build_transcript_fallback(transcript, "@ohnepixel", reason)
+        self.assertEqual(result["title"], "This Vehicle Cannot Stash Outfits Like a Car")
+        self.assertIn("stash outfits", result["description"].lower())
+        self.assertIn("quick kiss", result["description"].lower())
+        self.assertTrue(result["needs_review"])
+        self.assertNotEqual(result["title"], "A Stream Moment Needs Review")
+
     def test_unclear_asr_fallback_uses_review_copy_instead_of_guessing_topic(self):
         transcript = "I can fit more than thanks to the bike bro. Is it like what matter?"
         result = post_metadata.build_transcript_fallback(transcript, "@zerkaa")

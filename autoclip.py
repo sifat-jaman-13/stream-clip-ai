@@ -38,7 +38,7 @@ from post_metadata import (
     DEFAULT_GEMINI_COPY_MODEL, build_transcript_fallback, generate_social_copy,
 )
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.2.9"
+APP_VERSION = "4.3.0"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -3553,12 +3553,12 @@ class Engine:
                 f"{provider.title()} AI copy generation exhausted its providers ({str(exc)[:220]}). "
                 "Creating transcript-grounded title/description and marking the clip for manual review."
             )
-            post_copy = build_transcript_fallback(metadata_transcript, tag)
+            post_copy = build_transcript_fallback(metadata_transcript, tag, highlight_reason)
             post_copy = dict(post_copy)
             post_copy["provider"] = "transcript fallback"
             post_copy["needs_review"] = True
         if not isinstance(post_copy, dict) or not post_copy.get("title") or not post_copy.get("description"):
-            post_copy = build_transcript_fallback(metadata_transcript, tag)
+            post_copy = build_transcript_fallback(metadata_transcript, tag, highlight_reason)
             post_copy = dict(post_copy)
             post_copy["provider"] = "transcript fallback"
             post_copy["needs_review"] = True

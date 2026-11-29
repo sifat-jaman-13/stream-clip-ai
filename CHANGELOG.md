@@ -1,5 +1,23 @@
 ## [Unreleased]
 
+## [4.2.4] - 2026-11-29
+
+### Changed
+- Move AI provider configuration out of Live Studio and into the application-wide Settings > AI provider section.
+- Move transcription engine, Whisper model, language, and custom transcription command into Settings > Transcriber model.
+- Live Studio now contains only source/capture, creator framing, and creator caption controls.
+- Make the selected AI provider/model and transcriber configuration app-wide; every creator reads the same application defaults.
+
+### Fixed
+- Add a dedicated authenticated API endpoint for saving the app-wide transcriber configuration.
+- Prevent creator-profile saves from changing the app-wide transcriber provider, command, language, or model.
+- Keep creator profile persistence limited to creator-specific visual framing and caption/profanity appearance; preserve the global transcriber configuration when switching creators.
+
+### Tests
+- Verify a creator cannot override transcriber settings by saving its profile.
+- Verify changing the transcriber in application Settings changes the effective settings for every saved creator.
+- Build and lint the relocated Settings UI.
+
 ## [4.2.3] - 2026-11-29
 
 ### Fixed

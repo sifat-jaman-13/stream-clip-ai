@@ -259,6 +259,31 @@ export function useWorkspace() {
   }, []);
 
 
+  const saveTranscriberSettings = useCallback(async (patch: {
+    transcriber_provider: string;
+    transcriber_command: string;
+    transcriber_language: string;
+    model: string;
+  }) => {
+    if (settingsTimer.current !== null) {
+      window.clearTimeout(settingsTimer.current);
+      settingsTimer.current = null;
+    }
+    try {
+      const result = await apiPost<{ settings: AppSettings }>("/api/settings/transcriber", patch);
+      const next = { ...(settingsRef.current || {}), ...result.settings };
+      settingsRef.current = next;
+      setSettings(next);
+      setSavedAt(Date.now());
+      setSaveError("");
+      return result.settings;
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : "Transcriber settings could not be saved.";
+      setSaveError(message);
+      throw new Error(message);
+    }
+  }, []);
+
   const loadCreatorSettings = useCallback(async (creatorId: string) => {
     const request = ++creatorSettingsRequest.current;
     const result = await apiGet<{ settings: AppSettings }>("/api/creators/settings?id=" + encodeURIComponent(creatorId));
@@ -395,6 +420,7 @@ export function useWorkspace() {
     loadConfig,
     updateSettings,
     saveSettings,
+    saveTranscriberSettings,
     loadCreatorSettings,
     updateAI,
     saveAI,

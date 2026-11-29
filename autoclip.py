@@ -37,7 +37,7 @@ from ai_highlights import (AIAnalysisCancelled, AIProviderError, DEFAULT_GEMINI_
 from post_metadata import (DEFAULT_GEMINI_COPY_MODEL, build_metadata_failure_copy,
                             generate_social_copy, social_copy_provider_configured)
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.2.3"
+APP_VERSION = "4.2.4"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -1167,12 +1167,15 @@ CREATOR_PROFILE_SETTING_KEYS = (
 )
 
 CREATOR_SHARED_SETTING_KEYS = (
-    # AI provider lives in /api/ai/settings. These are shared transcription and
-    # clipping defaults; visual layout and captions belong to each creator.
-    "transcriber_provider", "transcriber_command", "transcriber_language", "model",
+    # Capture/clipping defaults may be edited from Live Studio, but are still
+    # persisted only in the app-wide settings store.
     "compute_device", "cpu_threads", "language",
     "clips_per_chunk", "chunk_min", "clip_duration", "min_score",
     "capture_bitrate_kbps", "delete_rec",
+)
+
+APP_GLOBAL_TRANSCRIBER_SETTING_KEYS = (
+    "transcriber_provider", "transcriber_command", "transcriber_language", "model",
 )
 
 
@@ -4227,6 +4230,36 @@ class Core:
         merged["creator_id"] = creator_id
         return clean_cfg(merged)
 
+    def save_transcriber_settings(self, settings):
+        """Persist transcription engine/model once for the whole application."""
+        incoming = settings if isinstance(settings, dict) else {}
+        updates = {
+            key: incoming[key] for key in APP_GLOBAL_TRANSCRIBER_SETTING_KEYS if key in incoming
+        }
+        if not updates:
+            return {
+                key: self._creator_default_settings()[key]
+                for key in APP_GLOBAL_TRANSCRIBER_SETTING_KEYS
+            }
+
+        defaults = self._creator_default_settings()
+        validated = clean_cfg({**defaults, **updates})
+        next_defaults = clean_cfg({
+            **defaults,
+            **{key: validated[key] for key in updates},
+        })
+        # Persist before mutating runtime defaults so a disk failure is reported
+        # and does not leave the UI displaying an unsaved global selection.
+        save_settings(next_defaults)
+        self.default_settings = next_defaults
+        if not self.running:
+            current = clean_cfg(getattr(self, "settings", defaults))
+            current.update({key: next_defaults[key] for key in updates})
+            self.settings = clean_cfg(current)
+        return {
+            key: next_defaults[key] for key in APP_GLOBAL_TRANSCRIBER_SETTING_KEYS
+        }
+
     def save_creator_settings(self, creator_id, settings):
         creator_id = re.sub(r"[^A-Za-z0-9_-]", "", str(creator_id))[:48]
         if creator_id not in self.creators:
@@ -4234,8 +4267,9 @@ class Core:
         self._init_creator_database()
         incoming = settings if isinstance(settings, dict) else {}
 
-        # AI provider, transcription, and clipping remain shared. Visual layout,
-        # framing geometry, and caption treatment are saved only to this creator.
+        # AI provider and transcriber settings are only writable through their
+        # application-wide Settings endpoints. Creator saves may update shared
+        # capture defaults but can never set a creator-specific speech model.
         shared_updates = {key: incoming[key] for key in CREATOR_SHARED_SETTING_KEYS if key in incoming}
         if shared_updates:
             defaults = self._creator_default_settings()
@@ -6638,6 +6672,10 @@ class AppRoutes:
                     return self._send(200, CORE.stop_creator(body.get("id"), body.get("force", False)))
                 if path == "/api/creators/stop-capture":
                     return self._send(200, CORE.stop_creator_capture(body.get("id"), body.get("force", False)))
+                if path == "/api/settings/transcriber":
+                    return self._send(200, {
+                        "settings": CORE.save_transcriber_settings(body)
+                    })
                 if path == "/api/settings":
                     cfg = clean_cfg(body)
                     if CORE.running and (cfg.get("rec_dir") != CORE.settings.get("rec_dir") or cfg.get("out_dir") != CORE.settings.get("out_dir")):

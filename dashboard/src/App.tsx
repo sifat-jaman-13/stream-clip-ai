@@ -19,7 +19,7 @@ import "./App.css";
 type PageId = "overview" | "live" | "creators" | "clips" | "published" | "publishing" | "words" | "activity" | "settings" | "help" | "about";
 type ThemeId = "studio-dark" | "studio-light" | "solarized";
 type FontId = "jetbrains-mono" | "manrope" | "inter" | "segoe-ui" | "aptos" | "arial" | "tahoma" | "verdana" | "trebuchet-ms" | "consolas" | "georgia" | "times-new-roman";
-type StudioSetupTab = "capture" | "framing" | "ai" | "speech" | "captions";
+type StudioSetupTab = "capture" | "framing" | "captions";
 type RecordLike = Record<string, any>;
 type ToastDetail = { tone: "success" | "error" | "info"; title: string; message?: string };
 
@@ -714,7 +714,6 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
   const creatorProfileLoaded = mode !== "live" || Boolean(selectedCreatorId && creatorSettingsLoadedId === selectedCreatorId && String(settings.creator_id || "") === selectedCreatorId);
   const creatorSetupReady = mode !== "live" || Boolean(creatorProfileLoaded && settings.framing_configured && settings.captions_configured);
   const update = (patch: Partial<AppSettings>) => { setOutputPreview(""); workspace.updateSettings(patch); };
-  const providerLabel = ({ gemini: "Gemini API", ollama: "Ollama", hooks: "Built-in hooks", huggingface: "Hugging Face", custom: "Custom API" } as Record<string, string>)[workspace.ai.provider] || "AI provider";
   const browse = async () => {
     const result = await post<{ path: string }>("browse-source", "/api/browse", {});
     if (result?.path) {
@@ -762,11 +761,11 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
     delete captureConfig.creator_id;
     if (matchingCreator) captureConfig.creator_id = matchingCreator.id;
     if (workspace.ai.provider === "gemini" && !workspace.ai.gemini_key_set) {
-      setSetupTab("ai");
+      navigate("settings");
       window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
         tone: "error",
         title: "Gemini API key required",
-        message: "Add your Gemini API key and save AI settings before starting capture, or choose another provider.",
+        message: "Open Settings → AI provider, add your app-wide Gemini API key, and save it before starting capture.",
       } }));
       return;
     }
@@ -835,8 +834,6 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
   const tabs: Array<{ id: StudioSetupTab; label: string; icon: LucideIcon }> = [
     { id: "capture", label: "Capture", icon: Radio },
     { id: "framing", label: "Framing", icon: Video },
-    { id: "ai", label: "AI provider", icon: Sparkles },
-    { id: "speech", label: "Transcription", icon: FileText },
     { id: "captions", label: "Captions", icon: Clapperboard },
   ];
   return <div className="page-stack live-studio-page">
@@ -887,14 +884,11 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
               document.getElementById("studio-tab-" + next.id)?.focus();
             }}>
               <Icon size={16} /><span>{tab.label}</span>
-              {tab.id === "ai" ? <small>{providerLabel}</small> : null}
             </button>;
           })}
         </nav>
         <div className="studio-tab-panel" id="studio-setup-panel" role="tabpanel" aria-labelledby={"studio-tab-" + setupTab}>
           {setupTab === "capture" ? <CaptureSettings workspace={workspace} /> : null}
-          {setupTab === "ai" ? <AISettings workspace={workspace} /> : null}
-          {setupTab === "speech" ? <SpeechSettings workspace={workspace} /> : null}
           {setupTab === "captions" ? (mode === "live" && !creatorProfileLoaded ? <div className="facecam-empty"><Clapperboard size={22}/><strong>{selectedCreator ? "Loading captions for " + selectedCreator.name : "Choose a creator first"}</strong><small>Each creator has separate caption styles and placement.</small></div> : <CaptionSettings workspace={workspace} mode={mode} target={target} />) : null}
           {setupTab === "framing" ? (
             (mode === "live" && !creatorProfileLoaded ? <div className="facecam-empty"><Video size={22}/><strong>{selectedCreator ? "Loading framing for " + selectedCreator.name : "Choose a creator first"}</strong><small>The previous creator preview is cleared. This creator profile loads before editing.</small></div> : <Panel title="Facecam detection and layout" description="Find the webcam from multiple video frames, then inspect and adjust its exact region before rendering.">
@@ -968,7 +962,7 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
     {mode === "file" ? <div className="studio-runbar" role="region" aria-label="Video processing actions">
       <div className="studio-runbar-copy">
         <span className={"studio-runbar-indicator" + (running ? " running" : "")} />
-        <span><strong>{running ? "Processing video" : "Ready when you are"}</strong><small>{running ? "Processing the selected video" : (target.trim() ? "Video selected" : "Choose a video file") + " · " + providerLabel + " · " + (workspace.saving ? "Saving settings" : "Settings ready")}</small></span>
+        <span><strong>{running ? "Processing video" : "Ready when you are"}</strong><small>{running ? "Processing the selected video" : (target.trim() ? "Video selected" : "Choose a video file") + " · App-wide AI and transcription · " + (workspace.saving ? "Saving settings" : "Settings ready")}</small></span>
       </div>
       <div className="studio-runbar-actions">
         <span className="studio-runbar-save">{workspace.saving ? "Saving..." : workspace.saveError || ""}</span>
@@ -1489,12 +1483,17 @@ function ActivityRow({ log, post, busy }: { log: LogEntry; post: <T,>(key: strin
 function SettingsPage({ workspace, theme, setTheme, customAccent, setCustomAccent, font, setFont, busy, post, navigate }: { workspace: Workspace; theme: ThemeId; setTheme: (theme: ThemeId) => void; customAccent: string; setCustomAccent: (value: string) => void; font: FontId; setFont: (font: FontId) => void; busy: string; post: <T,>(key: string, path: string, body?: RecordLike) => Promise<T | null>; navigate: (page: PageId) => void }) {
   const [section, setSection] = useState("general");
   const sections: Array<[string, string, LucideIcon]> = [
-    ["general", "General", Settings], ["appearance", "Appearance", Palette],
+    ["general", "General", Settings],
+    ["ai-provider", "AI provider", Sparkles],
+    ["transcriber", "Transcriber model", FileText],
+    ["appearance", "Appearance", Palette],
   ];
-  return <div className="page-stack"><PageHeading title="Settings" description="Manage application storage and workspace appearance. Prepare each capture session in Live Studio." />
+  return <div className="page-stack"><PageHeading title="Settings" description="Configure app-wide AI and transcription services once. Every creator uses the same provider and transcriber model." />
     <div className="settings-layout"><nav className="settings-subnav" aria-label="Application settings">{sections.map(([id, label, Icon]) => <button key={id} className={section === id ? "active" : ""} onClick={() => setSection(id)}><Icon size={16} />{label}</button>)}</nav>
       <div className="settings-main-column">
-        {section === "general" ? <><GeneralSettings workspace={workspace} busy={busy} post={post} /><Panel title="Session setup lives in Studio" description="Capture behavior, AI provider, transcription, and caption design sit beside the source controls so they can be checked before a session starts."><Button kind="primary" onClick={() => navigate("live")}><Radio size={15} />Open Live Studio setup</Button></Panel></> : null}
+        {section === "general" ? <><GeneralSettings workspace={workspace} busy={busy} post={post} /><Panel title="Capture setup" description="Choose a source and configure creator-specific framing and captions in Live Studio. AI provider and transcription are managed here in application Settings."><Button kind="primary" onClick={() => navigate("live")}><Radio size={15} />Open Live Studio</Button></Panel></> : null}
+        {section === "ai-provider" ? <AISettings workspace={workspace} /> : null}
+        {section === "transcriber" ? <SpeechSettings workspace={workspace} /> : null}
         {section === "appearance" ? <AppearanceSettings theme={theme} setTheme={setTheme} customAccent={customAccent} setCustomAccent={setCustomAccent} font={font} setFont={setFont} /> : null}
       </div>
     </div>
@@ -1625,9 +1624,9 @@ function AISettings({ workspace }: { workspace: Workspace }) {
     } catch { /* API layer reports errors. */ }
   };
   return <div className="page-stack compact-stack">
-    <Panel title="Highlight analysis provider" description="Gemini is the first-run default. Choose a local or hosted provider for highlight evaluation.">
+    <Panel title="AI provider" description="One app-wide provider handles viral-moment analysis and AI-written titles and descriptions for every creator. Gemini is the first-run default.">
       <Field label="Provider"><select value={ai.provider} onChange={(event) => set("provider", event.target.value)}><option value="gemini">Google Gemini · recommended default</option><option value="ollama">Ollama · local</option><option value="hooks">Built-in hook words · offline</option><option value="huggingface">Hugging Face</option><option value="custom">Custom OpenAI-compatible API</option></select></Field>
-      {ai.provider === "gemini" ? <div className="provider-info"><StatusPill tone={ai.gemini_key_set ? "success" : "warning"}>{ai.gemini_key_set ? "Gemini key saved" : "Gemini API key required"}</StatusPill><small>Transcript text is sent to Google Gemini for highlight analysis. API usage counts against your Google AI quota.</small></div> : null}
+      {ai.provider === "gemini" ? <div className="provider-info"><StatusPill tone={ai.gemini_key_set ? "success" : "warning"}>{ai.gemini_key_set ? "Gemini key saved" : "Gemini API key required"}</StatusPill><small>The same Google Gemini account analyzes viral moments and writes titles and descriptions for every creator. API usage counts against your Google AI quota.</small></div> : null}
       {ai.provider === "ollama" ? <><div className="settings-grid"><Field label="Ollama URL"><input value={ai.ollama_url} onChange={(event) => set("ollama_url", event.target.value)} /></Field><Field label="Model name"><input value={ai.ollama_model} onChange={(event) => set("ollama_model", event.target.value)} /></Field></div><Button onClick={() => void detect()}><RefreshCw size={14} />Detect installed models</Button>{models.length ? <div className="chip-cloud">{models.map((model) => <button key={model} onClick={() => set("ollama_model", model)}>{model}</button>)}</div> : null}</> : null}
       {ai.provider === "gemini" ? <><Field label="Gemini model" hint="Choose a model ID or select Custom to enter another model supported by your API key."><select value={["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.1-pro-preview", "gemini-2.5-flash"].includes(ai.gemini_model) ? ai.gemini_model : "custom"} onChange={(event) => set("gemini_model", event.target.value === "custom" ? "" : event.target.value)}><option value="gemini-3.8-flash">Gemini 3.8 Flash · recommended</option><option value="gemini-3.6-flash">Gemini 3.6 Flash</option><option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite · economical</option><option value="gemini-3.1-flash-lite">Gemini 3.1 Flash-Lite · low cost</option><option value="gemini-3.1-pro-preview">Gemini 3.1 Pro Preview · advanced reasoning</option><option value="gemini-2.5-flash">Gemini 2.5 Flash · legacy / access restricted</option><option value="custom">Custom model ID…</option></select></Field>{!["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.1-pro-preview", "gemini-2.5-flash"].includes(ai.gemini_model) ? <Field label="Custom Gemini model ID"><input value={ai.gemini_model} onChange={(event) => set("gemini_model", event.target.value)} placeholder="e.g. model ID from Google AI Studio" /></Field> : null}<Field label="Gemini API key" hint={ai.gemini_key_set ? "A key is already saved. Leave blank to keep it." : "Stored locally and never returned to the interface."}><input type="password" autoComplete="new-password" value={secrets.gemini_api_key} onChange={(event) => setSecret("gemini_api_key", event.target.value)} placeholder={ai.gemini_key_set ? "Saved key" : "Enter API key"} /></Field></> : null}
       {ai.provider === "huggingface" ? <><Field label="Hugging Face model"><input value={ai.huggingface_model} onChange={(event) => set("huggingface_model", event.target.value)} /></Field><Field label="Hugging Face token" hint={ai.huggingface_token_set ? "A token is already saved. Leave blank to keep it." : "Stored locally and never returned to the interface."}><input type="password" autoComplete="new-password" value={secrets.huggingface_token} onChange={(event) => setSecret("huggingface_token", event.target.value)} placeholder={ai.huggingface_token_set ? "Saved token" : "Enter token"} /></Field></> : null}
@@ -1641,13 +1640,74 @@ function AISettings({ workspace }: { workspace: Workspace }) {
 }
 function SpeechSettings({ workspace }: { workspace: Workspace }) {
   const settings = workspace.settings || {};
-  const update = (patch: Partial<AppSettings>) => workspace.updateSettings(patch);
-  return <Panel title="Caption provider" description="This provider is shared by every creator. Each creator keeps its own framing, subtitle appearance, and profanity treatment. Faster-Whisper runs locally by default; a custom command can be supplied when needed.">
-    <Field label="Caption / transcription provider"><select value={String(settings.transcriber_provider || "faster-whisper")} onChange={(event) => update({ transcriber_provider: event.target.value })}><option value="faster-whisper">Faster-Whisper</option><option value="custom-command">Custom command</option></select><small className="field-hint">Shared default across all creators.</small></Field>
-    <div className="settings-grid"><Field label="Language"><input value={String(settings.transcriber_language || "auto")} onChange={(event) => update({ transcriber_language: event.target.value })} placeholder="auto" /><small className="field-hint">Use a language code, or auto for detection.</small></Field><Field label="Whisper model"><select value={String(settings.model || "distil-large-v3")} onChange={(event) => update({ model: event.target.value })}>{["distil-large-v3", "large-v3-turbo", "medium", "large-v3", "small", "base"].map((model) => <option key={model}>{model}</option>)}</select></Field></div>
-    {settings.transcriber_provider === "custom-command" ? <Field label="Custom transcription command" hint="Executed by the local engine."><textarea rows={4} value={String(settings.transcriber_command || "")} onChange={(event) => update({ transcriber_command: event.target.value })} /></Field> : null}
-    <ToolRow icon={Cpu} title="GPU-first processing" detail="A supported GPU is used first. CPU processing is used only when no supported GPU is available." />
-  </Panel>;
+  const [draft, setDraft] = useState({
+    transcriber_provider: String(settings.transcriber_provider || "faster-whisper"),
+    transcriber_command: String(settings.transcriber_command || ""),
+    transcriber_language: String(settings.transcriber_language || "auto"),
+    model: String(settings.model || "distil-large-v3"),
+  });
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- synchronize the app-wide draft after async settings hydration.
+    setDraft({
+      transcriber_provider: String(settings.transcriber_provider || "faster-whisper"),
+      transcriber_command: String(settings.transcriber_command || ""),
+      transcriber_language: String(settings.transcriber_language || "auto"),
+      model: String(settings.model || "distil-large-v3"),
+    });
+  }, [settings.transcriber_provider, settings.transcriber_command, settings.transcriber_language, settings.model]);
+
+  const save = async () => {
+    setSaving(true);
+    setSaved(false);
+    try {
+      await workspace.saveTranscriberSettings(draft);
+      setSaved(true);
+      window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
+        tone: "success",
+        title: "Transcriber settings saved",
+        message: "This speech-to-text model and provider now apply to every creator.",
+      } }));
+    } catch {
+      window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
+        tone: "error", title: "Transcriber settings were not saved",
+        message: workspace.saveError || "Check the settings and try again.",
+      } }));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return <div className="page-stack compact-stack">
+    <Panel title="Transcriber model" description="One app-wide speech-to-text configuration. Every creator, live capture, and VOD uses this same transcriber; creator profiles cannot override it.">
+      <Field label="Transcription engine">
+        <select value={draft.transcriber_provider} onChange={(event) => setDraft((current) => ({ ...current, transcriber_provider: event.target.value }))}>
+          <option value="faster-whisper">Faster-Whisper · local GPU/CPU</option>
+          <option value="custom-command">Custom command</option>
+        </select>
+      </Field>
+      <div className="settings-grid">
+        <Field label="Language">
+          <input value={draft.transcriber_language} onChange={(event) => setDraft((current) => ({ ...current, transcriber_language: event.target.value }))} placeholder="auto" />
+          <small className="field-hint">Use a language code, or auto for detection.</small>
+        </Field>
+        <Field label="Whisper model">
+          <select value={draft.model} onChange={(event) => setDraft((current) => ({ ...current, model: event.target.value }))}>
+            {["distil-large-v3", "large-v3-turbo", "medium", "large-v3", "small", "base"].map((model) => <option key={model}>{model}</option>)}
+          </select>
+        </Field>
+      </div>
+      {draft.transcriber_provider === "custom-command" ? <Field label="Custom transcription command" hint="Executed by the local engine for every creator.">
+        <textarea rows={4} value={draft.transcriber_command} onChange={(event) => setDraft((current) => ({ ...current, transcriber_command: event.target.value }))} />
+      </Field> : null}
+      <ToolRow icon={Cpu} title="GPU-first processing" detail="A supported GPU is used first. CPU processing is used only when no supported GPU is available." />
+      <div className="form-actions">
+        <Button kind="primary" onClick={() => void save()} disabled={saving}><Check size={15} />{saving ? "Saving…" : "Save transcriber settings"}</Button>
+        {saved ? <StatusPill tone="success">Saved · app-wide</StatusPill> : null}
+      </div>
+    </Panel>
+  </div>;
 }
 function RangeSetting({ label, value, min, max, step = 1, onChange }: {
   label: string; value: number; min: number; max: number; step?: number; onChange: (value: number) => void;

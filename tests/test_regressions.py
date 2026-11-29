@@ -1471,7 +1471,7 @@ class RegressionTests(unittest.TestCase):
         self.assertTrue(engine.out_dir.is_dir())
         self.assertTrue(engine.rec_dir.is_dir())
 
-    def test_creator_profiles_isolate_framing_and_caption_style_but_share_providers_and_clipping_defaults(self):
+    def test_creator_profiles_isolate_visual_settings_and_cannot_override_app_wide_transcriber(self):
         with tempfile.TemporaryDirectory() as directory:
             with patch.multiple(
                 autoclip, _data_root=Path(directory),
@@ -1506,9 +1506,28 @@ class RegressionTests(unittest.TestCase):
                 self.assertEqual((two["cam_x"], two["cam_y"], two["subtitle_style"], two["caption_size"]),
                                  (autoclip.DEFAULTS["cam_x"], autoclip.DEFAULTS["cam_y"],
                                   autoclip.DEFAULTS["subtitle_style"], autoclip.DEFAULTS["caption_size"]))
-                self.assertEqual((two["transcriber_provider"], two["transcriber_command"],
-                                  two["transcriber_language"], two["model"]),
-                                 ("custom-command", "caption-engine", "en", "medium"))
+                default_transcriber = tuple(autoclip.DEFAULTS[key] for key in (
+                    "transcriber_provider", "transcriber_command", "transcriber_language", "model",
+                ))
+                self.assertEqual(tuple(one[key] for key in (
+                    "transcriber_provider", "transcriber_command", "transcriber_language", "model",
+                )), default_transcriber)
+                self.assertEqual(tuple(two[key] for key in (
+                    "transcriber_provider", "transcriber_command", "transcriber_language", "model",
+                )), default_transcriber)
+
+                core.save_transcriber_settings({
+                    "transcriber_provider": "custom-command",
+                    "transcriber_command": "caption-engine",
+                    "transcriber_language": "en",
+                    "model": "medium",
+                })
+                one = core.get_creator_settings(first)
+                two = core.get_creator_settings(second)
+                for creator_settings in (one, two):
+                    self.assertEqual(tuple(creator_settings[key] for key in (
+                        "transcriber_provider", "transcriber_command", "transcriber_language", "model",
+                    )), ("custom-command", "caption-engine", "en", "medium"))
                 self.assertEqual((one["layout"], one["output_format"]), ("Blur background", "16:9"))
                 self.assertEqual((two["layout"], two["output_format"]),
                                  (autoclip.DEFAULTS["layout"], autoclip.DEFAULTS["output_format"]))

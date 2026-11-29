@@ -65,11 +65,11 @@ function Remove-UntrustedPathEntries {
     foreach ($entry in ($env:Path -split ";")) {
         $candidate = ([string]$entry).Trim().Trim([char]34).TrimEnd([char]92)
         if (-not $candidate) { continue }
-        $leafName = Split-Path -LiteralPath $candidate -Leaf
-        $parentPath = Split-Path -LiteralPath $candidate -Parent
-        $parentName = Split-Path -LiteralPath $parentPath -Leaf
-        $grandparentPath = Split-Path -LiteralPath $parentPath -Parent
-        $grandparentName = Split-Path -LiteralPath $grandparentPath -Leaf
+        $leafName = [IO.Path]::GetFileName($candidate)
+        $parentPath = [IO.Path]::GetDirectoryName($candidate)
+        $parentName = if ($parentPath) { [IO.Path]::GetFileName($parentPath) } else { "" }
+        $grandparentPath = if ($parentPath) { [IO.Path]::GetDirectoryName($parentPath) } else { "" }
+        $grandparentName = if ($grandparentPath) { [IO.Path]::GetFileName($grandparentPath) } else { "" }
         if ($leafName -ieq "bin" -and $parentName -ieq "Codex" -and $grandparentName -ieq "OpenAI") {
             $removedTransientMount = $true
             continue

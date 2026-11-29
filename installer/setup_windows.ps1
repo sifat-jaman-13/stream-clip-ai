@@ -27,7 +27,7 @@ if (-not $setupMutexOwned) {
 }
 
 . (Join-Path $PSScriptRoot "python315_support.ps1")
-$RuntimeSchema = "5"
+$RuntimeSchema = "6"
 $transcriptStarted = $false
 $exitCode = 0
 
@@ -104,51 +104,47 @@ function Test-SupportedPython([string]$File, [string[]]$Prefix = @()) {
 }
 
 function Test-PythonDependencyCompatibility($Python, [string]$RequirementsPath) {
-    # Resolve requirements in a disposable venv. Create it without ensurepip:
-    # some valid newer CPython builds fail while ensurepip bootstraps its seed
-    # pip, even though the base interpreter's pip works correctly.
+    # Resolve dependencies with the selected base interpreter directly. Pip's
+    # dry-run + ignore-installed flags perform a real wheel/marker resolution
+    # without creating a venv or modifying the user's global environment.
     $profilePath = New-StreamSnipRequirementsProfile $Python.Version $RequirementsPath
-    $probeRoot = Join-Path $env:TEMP ("streamsnip-python-probe-" + [guid]::NewGuid().ToString("N"))
-    $probePython = Join-Path $probeRoot "Scripts\python.exe"
+    $reportPath = Join-Path $env:TEMP ("streamsnip-python-resolution-" + [guid]::NewGuid().ToString("N") + ".json")
     $ErrorActionPreference = "Continue"
     try {
-        $venvArgs = @($Python.Prefix) + @("-m", "venv", "--without-pip", $probeRoot)
-        $venvOutput = & $Python.File @venvArgs 2>&1
-        $venvExitCode = $LASTEXITCODE
-        if ($venvExitCode -ne 0 -or -not (Test-Path -LiteralPath $probePython)) {
-            $detail = @($venvOutput | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() } | Select-Object -Last 1)
-            $detailText = if ($detail.Count) { ": " + $detail[-1] } else { "" }
-            Write-Host "Skipping Python $($Python.Version): isolated environment creation failed$detailText" -ForegroundColor DarkYellow
-            return $false
-        }
-
-        # Seed pip in the disposable venv using the base interpreter. This
-        # avoids the ensurepip bootstrap that fails on some valid CPython builds.
-        $pipBootstrap = @($Python.Prefix) + @("-m", "pip", "--python", $probePython, "install", "--upgrade", "pip", "--disable-pip-version-check", "--quiet")
-        $bootstrapOutput = & $Python.File @pipBootstrap 2>&1
-        if ($LASTEXITCODE -ne 0) {
-            $detail = @($bootstrapOutput | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() } | Select-Object -Last 1)
-            $detailText = if ($detail.Count) { ": " + $detail[-1] } else { "" }
-            Write-Host "Skipping Python $($Python.Version): isolated pip bootstrap failed$detailText" -ForegroundColor DarkYellow
-            return $false
-        }
-
-        $resolution = & $probePython -m pip install --dry-run --prefer-binary --disable-pip-version-check -r $profilePath 2>&1
+        $pipArgs = @($Python.Prefix) + @(
+            "-m", "pip", "install",
+            "--dry-run",
+            "--ignore-installed",
+            "--prefer-binary",
+            "--disable-pip-version-check",
+            "--report", $reportPath,
+            "-r", $profilePath
+        )
+        $resolution = & $Python.File @pipArgs 2>&1
         $resolutionExitCode = $LASTEXITCODE
         if ($resolutionExitCode -ne 0) {
-            $detail = @($resolution | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() } | Select-Object -Last 1)
-            Write-Host "Skipping Python $($Python.Version): $($detail -join '')" -ForegroundColor DarkYellow
+            $details = @(
+                $resolution | ForEach-Object {
+                    if ($_ -is [System.Management.Automation.ErrorRecord]) {
+                        $_.Exception.Message
+                    } else {
+                        [string]$_
+                    }
+                } | Where-Object { $_ -and $_.Trim() } | Select-Object -Last 5
+            )
+            $detailText = if ($details.Count) { ": " + ($details -join " | ") } else { "" }
+            Write-Host "Skipping Python $($Python.Version): pip could not resolve the StreamSnip requirements$detailText" -ForegroundColor DarkYellow
             return $false
         }
         return $true
     } catch {
-        Write-Host "Skipping Python $($Python.Version): $($_.Exception.Message)" -ForegroundColor DarkYellow
+        Write-Host "Skipping Python $($Python.Version): dependency compatibility check failed: $($_.Exception.Message)" -ForegroundColor DarkYellow
         return $false
     } finally {
-        if ($profilePath -and $profilePath -ne $RequirementsPath) { Remove-Item -LiteralPath $profilePath -Force -ErrorAction SilentlyContinue }
-        if (Test-Path -LiteralPath $probeRoot) {
-            Remove-Item -LiteralPath $probeRoot -Recurse -Force -ErrorAction SilentlyContinue
+        if ($profilePath -and $profilePath -ne $RequirementsPath) {
+            Remove-Item -LiteralPath $profilePath -Force -ErrorAction SilentlyContinue
         }
+        Remove-Item -LiteralPath $reportPath -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -618,10 +614,7 @@ try {
                 if ($venvResult -ne 0 -or -not (Test-Path $runtimePython)) {
                     throw "Could not create the StreamSnip AI Python runtime."
                 }
-                $pipSeedResult = Invoke-Python $python @("-m", "pip", "--python", $runtimePython, "install", "--upgrade", "pip")
-                if ($pipSeedResult -ne 0) {
-                    throw "Could not bootstrap pip into the isolated StreamSnip AI runtime."
-                }
+                Install-StreamSnipBootstrapPip $python $runtimePython
                 $runtimeInfo = Test-SupportedPython $runtimePython
                 if (-not $runtimeInfo) { throw "The StreamSnip AI Python runtime is invalid." }
                 $runtimeVersion = [version]$runtimeInfo.Version

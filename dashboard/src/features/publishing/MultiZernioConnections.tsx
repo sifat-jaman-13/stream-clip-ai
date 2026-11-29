@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertCircle, Camera, CheckCircle2, CirclePlay, RefreshCw, ShieldCheck, Trash2, Users } from "lucide-react";
+import { AlertCircle, Camera, CheckCircle2, CirclePlay, RefreshCw, Save, Trash2, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { PublishingAccount, PublishingConnection, Workspace } from "../../workspace";
 import "./MultiZernioConnections.css";
+import { buildZernioConnectionSavePayload } from "./zernioForm.ts";
 
 type ConnectionDraft = { id: string; label: string; apiKey: string; saved: boolean; slotNumber: number };
 const EMPTY_CONNECTIONS: PublishingConnection[] = [];
@@ -76,11 +77,11 @@ export default function MultiZernioConnections({ workspace }: { workspace: Works
     }, 60_000);
     return () => window.clearInterval(timer);
   }, [refreshPublishing]);
-  const [saving, setSaving] = useState(false);
+  const [savingSlots, setSavingSlots] = useState<string[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshingSlots, setRefreshingSlots] = useState<string[]>([]);
   const [disconnecting, setDisconnecting] = useState<string[]>([]);
-  const [busyAccounts, setBusyAccounts] = useState<string[]>([]);
+  const [postingDrafts, setPostingDrafts] = useState<Record<string, boolean>>({});
 
   const accountGroups = useMemo(() => {
     const groups = new Map<string, PublishingAccount[]>();
@@ -92,11 +93,17 @@ export default function MultiZernioConnections({ workspace }: { workspace: Works
     return groups;
   }, [workspace.accounts]);
 
+  const postingEnabled = (account: PublishingAccount) => {
+    const key = (account.connection_id || "") + ":" + account.id;
+    return Object.prototype.hasOwnProperty.call(postingDrafts, key)
+      ? postingDrafts[key]
+      : Boolean(account.posting_enabled);
+  };
   const connectedCount = workspace.accounts.filter((account) =>
     account.is_active !== false && account.provider_enabled !== false,
   ).length;
   const postingCount = workspace.accounts.filter((account) =>
-    account.posting_enabled && account.is_active !== false && account.provider_enabled !== false,
+    postingEnabled(account) && account.is_active !== false && account.provider_enabled !== false,
   ).length;
 
   const updateDraft = (id: string, patch: Partial<ConnectionDraft>) => {
@@ -106,33 +113,49 @@ export default function MultiZernioConnections({ workspace }: { workspace: Works
     }));
   };
 
-  const saveConnections = async () => {
-    const connections = drafts.filter((item) => item.saved || item.apiKey.trim()).map((item) => ({
-      id: item.id,
-      label: item.label.trim() || item.id,
-      ...(item.apiKey.trim() ? { api_key: item.apiKey.trim() } : {}),
-      accounts: (accountGroups.get(item.id) || []).map((account) => ({
-        id: account.id, posting_enabled: Boolean(account.posting_enabled),
-      })),
-    }));
-    setSaving(true);
+  const saveConnection = async (item: ConnectionDraft) => {
+    const savedConnection = remoteConnections.find((connection) => connection.id === item.id);
+    if (!savedConnection?.api_key_set && !item.apiKey.trim()) {
+      showToast("error", "Add an API key first", "Enter a Zernio API key for " + item.label + ", then save this connection.");
+      return;
+    }
+    if (savingSlots.length) return;
+
+    setSavingSlots((items) => items.concat(item.id));
     try {
-      await workspace.savePublishing({
+      const connections = buildZernioConnectionSavePayload({
+        drafts,
+        savedConnections: remoteConnections,
+        accountsByConnection: accountGroups,
+        postingSelections: postingDrafts,
+        targetConnectionId: item.id,
+      });
+      const result = await workspace.savePublishing({
         connections,
         auto_post: Boolean(workspace.publishing.auto_post),
         schedule_minutes: Number(workspace.publishing.schedule_minutes || 0),
         visibility: workspace.publishing.visibility || "public",
       });
-      setDraftOverrides({});
-      try {
-        const discovered = await workspace.fetchAccounts();
-        showToast("success", "Zernio keys saved", String(discovered.length) + " supported account(s) discovered. Existing account selections were kept.");
-      } catch (error) {
-        showToast("info", "Zernio keys saved", "Account discovery could not complete. Use Refresh all accounts to retry. " + (error instanceof Error ? error.message : ""));
-      }
+      setDraftOverrides((current) => {
+        const next = { ...current };
+        delete next[item.id];
+        return next;
+      });
+      setPostingDrafts((current) => Object.fromEntries(
+        Object.entries(current).filter(([key]) => !key.startsWith(item.id + ":")),
+      ));
+      const updated = result.connections?.find((connection) => connection.id === item.id);
+      const discoveredCount = updated?.accounts?.length ?? 0;
+      showToast(
+        "success",
+        item.label + " saved",
+        discoveredCount + " account(s) returned for this API key. Other connection keys and account selections were kept separate.",
+      );
     } catch (error) {
-      showToast("error", "Could not save Zernio connections", error instanceof Error ? error.message : "Check the API keys and try again.");
-    } finally { setSaving(false); }
+      showToast("error", "Could not save " + item.label, error instanceof Error ? error.message : "Check this API key and try again.");
+    } finally {
+      setSavingSlots((items) => items.filter((id) => id !== item.id));
+    }
   };
 
   const refreshAccounts = async (connectionId?: string) => {
@@ -150,14 +173,11 @@ export default function MultiZernioConnections({ workspace }: { workspace: Works
     }
   };
 
-  const togglePosting = async (account: PublishingAccount, enabled: boolean) => {
+  const togglePosting = (account: PublishingAccount, enabled: boolean) => {
     const connectionId = account.connection_id || "";
+    if (!connectionId) return;
     const key = connectionId + ":" + account.id;
-    setBusyAccounts((items) => items.concat(key));
-    try { await workspace.setPublishingAccount(connectionId, account.id, enabled); }
-    catch (error) {
-      showToast("error", "Account setting was not saved", error instanceof Error ? error.message : "Try again.");
-    } finally { setBusyAccounts((items) => items.filter((item) => item !== key)); }
+    setPostingDrafts((current) => ({ ...current, [key]: enabled }));
   };
 
   const removeConnection = async (item: ConnectionDraft) => {
@@ -183,25 +203,18 @@ export default function MultiZernioConnections({ workspace }: { workspace: Works
     }
   };
 
-  const lastConfiguredIndex = drafts.reduce(
-    (last, draft, index) => draft.saved || draft.apiKey.trim() ? index : last,
-    -1,
-  );
-  const visibleDrafts = drafts.slice(0, Math.min(5, lastConfiguredIndex + 2));
+  const visibleDrafts = drafts;
 
   return (
     <section className="zernio-multi panel">
       <div className="panel-heading">
         <div>
           <h2>Zernio connections</h2>
-          <p>Save each API key, discover its connected social accounts, then choose which destinations can receive clips. Add connections only as you need them.</p>
+          <p>Each card has its own API key, account list, and Save action. A card can only discover and publish to accounts returned by its own Zernio key.</p>
         </div>
         <div className="zernio-connection-actions">
-          <button className="button button-secondary button-small" type="button" onClick={() => void refreshAccounts()} disabled={refreshing || !remoteConnections.length}>
-            <RefreshCw size={14} className={refreshing ? "zernio-spin" : ""} />{refreshing ? "Discovering…" : "Refresh all accounts"}
-          </button>
-          <button className="button button-primary button-small" type="button" onClick={() => void saveConnections()} disabled={saving}>
-            <ShieldCheck size={14} />{saving ? "Saving…" : "Save keys & discover"}
+          <button className="button button-secondary button-small" type="button" onClick={() => void refreshAccounts()} disabled={refreshing || !remoteConnections.length || savingSlots.length > 0}>
+            <RefreshCw size={14} className={refreshing ? "zernio-spin" : ""} />{refreshing ? "Checking…" : "Check all accounts"}
           </button>
         </div>
       </div>
@@ -223,6 +236,9 @@ export default function MultiZernioConnections({ workspace }: { workspace: Works
           const accounts = accountGroups.get(draft.id) || [];
           const savedConnection = remoteConnections.find((item) => item.id === draft.id);
           const isSaved = Boolean(draft.saved && savedConnection?.api_key_set);
+          const isSaving = savingSlots.includes(draft.id);
+          const isChecking = refreshingSlots.includes(draft.id);
+          const hasPendingSave = isSaved || Boolean(draft.apiKey.trim());
           return (
             <div className="zernio-connection-card" key={draft.id}>
               <div className="zernio-connection-head">
@@ -237,22 +253,12 @@ export default function MultiZernioConnections({ workspace }: { workspace: Works
                   </div>
                 </div>
                 <div className="zernio-slot-actions">
-                  <button
-                    type="button"
-                    className="button button-secondary button-small"
-                    onClick={() => void refreshAccounts(draft.id)}
-                    disabled={!isSaved || refreshingSlots.includes(draft.id)}
-                    title={isSaved ? "Refresh accounts for this API key" : "Save an API key before refreshing accounts"}
-                  >
-                    <RefreshCw size={13} className={refreshingSlots.includes(draft.id) ? "zernio-spin" : ""} />
-                    {refreshingSlots.includes(draft.id) ? "Refreshing" : "Refresh"}
-                  </button>
                   {isSaved ? (
                     <button
                       type="button"
                       className="button button-secondary button-small zernio-disconnect"
                       onClick={() => void removeConnection(draft)}
-                      disabled={disconnecting.includes(draft.id) || Boolean(workspace.publishing.publishing_active)}
+                      disabled={disconnecting.includes(draft.id) || Boolean(workspace.publishing.publishing_active) || savingSlots.length > 0}
                       aria-label={"Disconnect " + draft.label}
                     >
                       <Trash2 size={13} />{disconnecting.includes(draft.id) ? "Disconnecting" : "Disconnect"}
@@ -276,6 +282,27 @@ export default function MultiZernioConnections({ workspace }: { workspace: Works
                   placeholder={isSaved ? "Key saved · paste to replace" : "Paste Zernio API key"} />
               </label>
 
+              <div className="zernio-card-actions">
+                <button
+                  type="button"
+                  className="button button-primary button-small"
+                  onClick={() => void saveConnection(draft)}
+                  disabled={!hasPendingSave || savingSlots.length > 0 || Boolean(workspace.publishing.publishing_active)}
+                >
+                  <Save size={14} />{isSaving ? "Saving…" : "Save connection"}
+                </button>
+                <button
+                  type="button"
+                  className="button button-secondary button-small"
+                  onClick={() => void refreshAccounts(draft.id)}
+                  disabled={!isSaved || isChecking || savingSlots.length > 0}
+                  title={isSaved ? "Check accounts returned by this API key only" : "Save this API key before checking its accounts"}
+                >
+                  <RefreshCw size={14} className={isChecking ? "zernio-spin" : ""} />
+                  {isChecking ? "Checking…" : "Check for accounts"}
+                </button>
+              </div>
+
               {accounts.length && isSaved ? (
                 <div className="zernio-account-section">
                   <div className="zernio-account-heading"><strong>Discovered accounts</strong><span>{accounts.length} found</span></div>
@@ -285,9 +312,10 @@ export default function MultiZernioConnections({ workspace }: { workspace: Works
                     const Icon = platform.icon;
                     const ref = (account.connection_id || draft.id) + ":" + account.id;
                     const unavailable = account.is_active === false || account.provider_enabled === false;
-                    const disabled = unavailable || busyAccounts.includes(ref);
+                    const enabled = postingEnabled(account);
+                    const disabled = unavailable || savingSlots.length > 0;
                     return (
-                      <div className={"zernio-account-row" + (account.posting_enabled ? " is-enabled" : "")} key={ref}>
+                      <div className={"zernio-account-row" + (enabled ? " is-enabled" : "")} key={ref}>
                         <span className={"zernio-platform-icon zernio-" + account.platform}><Icon size={15} /></span>
                         <span className="zernio-account-identity">
                           <strong>{accountHandle(account)}</strong>
@@ -298,22 +326,22 @@ export default function MultiZernioConnections({ workspace }: { workspace: Works
                           {account.is_over_limit ? <span className="zernio-warning" title="Zernio reports this profile is over its plan limit.">Plan limit</span> : null}
                           {unavailable ? <span className="zernio-muted">Disconnected</span> : null}
                         </span>
-                        <label className="zernio-switch" title={disabled ? "This account is not available for posting." : account.posting_enabled ? "Turn posting off for this account" : "Turn posting on for this account"}>
-                          <input type="checkbox" aria-label={`${account.posting_enabled ? "Disable" : "Enable"} posting for ${accountHandle(account)} on ${platform.label}`} checked={Boolean(account.posting_enabled)} disabled={disabled}
-                            onChange={(event) => void togglePosting(account, event.target.checked)} />
+                        <label className="zernio-switch" title={disabled ? "This account is not available for posting." : enabled ? "Turn posting off for this account, then save this connection" : "Turn posting on for this account, then save this connection"}>
+                          <input type="checkbox" aria-label={(enabled ? "Disable" : "Enable") + " posting for " + accountHandle(account) + " on " + platform.label} checked={enabled} disabled={disabled}
+                            onChange={(event) => togglePosting(account, event.target.checked)} />
                           <span />
                         </label>
                       </div>
                     );
                   })}
                   {accounts.some((account) => account.rate_limited && account.last_error) ? (
-                    <p className="zernio-account-note"><AlertCircle size={13} />Zernio limited this account, so only this destination is paused. The switch can be re-enabled manually; when Zernio supplies a reset time, StreamSnip follows it.</p>
+                    <p className="zernio-account-note"><AlertCircle size={13} />Zernio limited this account, so only this destination is paused. Change the switch and save this card to store the destination selection; when Zernio supplies a reset time, StreamSnip follows it.</p>
                   ) : null}
                 </div>
               ) : isSaved ? (
-                <div className="zernio-empty-accounts">No supported Facebook, Instagram or YouTube accounts returned for this API key. Refresh to check again.</div>
+                <div className="zernio-empty-accounts">No supported accounts returned for this API key yet. Check for accounts again after connecting profiles in Zernio.</div>
               ) : (
-                <div className="zernio-empty-accounts">Add an API key, then choose Save keys & discover to find this connection's accounts.</div>
+                <div className="zernio-empty-accounts">Add an API key, then save this card and check for accounts.</div>
               )}
             </div>
           );

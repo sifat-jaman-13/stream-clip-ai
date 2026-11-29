@@ -576,7 +576,7 @@ function Field({ label, hint, children, className = "" }: { label: string; hint?
   return <label className={"field " + className}><span className="field-label">{label}</span>{children}{hint ? <small className="field-hint">{hint}</small> : null}</label>;
 }
 function Toggle({ checked, onChange, label, description }: { checked: boolean; onChange: (value: boolean) => void; label: string; description?: string }) {
-  return <label className="toggle-row"><span><strong>{label}</strong>{description ? <small>{description}</small> : null}</span><input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} /><i /></label>;
+  return <label className="toggle-row"><span><strong>{label}</strong>{description ? <small>{description}</small> : null}</span><input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} /><i aria-hidden="true" /></label>;
 }
 function Stat({ label, value, detail }: { label: string; value: string | number; detail?: string }) {
   return <div className="summary-stat"><span>{label}</span><strong>{value}</strong>{detail ? <small>{detail}</small> : null}</div>;
@@ -1362,7 +1362,8 @@ function PublishingPage({ workspace, clip, bulkNames, busy, post, openLibrary }:
   busy: string; post: <T,>(key: string, path: string, body?: RecordLike) => Promise<T | null>; openLibrary: () => void;
 }) {
   const pub = workspace.publishing.providers?.zernio || workspace.publishing;
-  const [autoPost, setAutoPost] = useState(Boolean(pub.auto_post));
+  const [autoPostDraft, setAutoPostDraft] = useState<{ value: boolean; dirty: boolean } | null>(null);
+  const autoPost = autoPostDraft?.dirty ? autoPostDraft.value : Boolean(pub.auto_post);
   const [schedule, setSchedule] = useState(String(Math.max(0, num(pub.schedule_minutes, 0))));
   const [visibility, setVisibility] = useState(String(pub.visibility || "public"));
   const [title, setTitle] = useState(clip?.title || "");
@@ -1381,6 +1382,7 @@ function PublishingPage({ workspace, clip, bulkNames, busy, post, openLibrary }:
     setSchedule(String(scheduleMinutes));
     try {
       await workspace.savePublishing({ auto_post: autoPost, schedule_minutes: scheduleMinutes, visibility });
+      setAutoPostDraft(null);
     } catch { /* The API layer reports failures. */ }
   };
   const publish = async () => {
@@ -1395,7 +1397,7 @@ function PublishingPage({ workspace, clip, bulkNames, busy, post, openLibrary }:
         <MultiZernioConnections workspace={workspace} />
         <Panel title="Publisher defaults" description="These options apply to Zernio jobs.">
           <div className="settings-grid"><Field label="YouTube visibility"><select value={visibility} onChange={(event) => setVisibility(event.target.value)}><option value="public">Public</option><option value="unlisted">Unlisted</option><option value="private">Private</option></select></Field><Field label="Queue interval (minutes)" hint="Auto schedule spaces clips by this interval. When set to 0, Auto schedule uses 5 minutes; per-video Publish sends immediately. Zernio controls account and workspace limits."><input type="number" min="0" step="1" value={schedule} onChange={(event) => setSchedule(event.target.value)} onBlur={() => setSchedule(String(Math.round(Math.max(0, Number(schedule) || 0))))} /></Field></div>
-          <Toggle checked={autoPost} onChange={setAutoPost} label="Automatically submit finished clips" description="When enabled and configured, the local publisher submits completed clips to selected accounts." />
+          <Toggle checked={autoPost} onChange={(value) => setAutoPostDraft({ value, dirty: true })} label="Automatically submit finished clips" description="When enabled, every new finished clip is sent to each account enabled above. The saved title and description go with the same video through each selected connection's own API key." />
           <div className="form-actions"><Button kind="primary" onClick={() => void saveSettings()} disabled={!!busy}><Check size={15} />Save Publisher defaults</Button></div>
         </Panel>
       </div>

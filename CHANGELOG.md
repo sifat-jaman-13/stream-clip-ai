@@ -1,5 +1,18 @@
 ## [Unreleased]
 
+## [4.2.0] - 2026-11-29
+
+### Fixed
+- Keep the automatic-submit toggle anchored within its own settings row and hydrate its value from the saved Zernio status without overwriting an in-progress edit.
+- Give each of the five Zernio API connection cards its own Save connection and Check for accounts actions.
+- Show all five connection cards, including unconfigured slots, instead of hiding the fourth and fifth slots.
+- Stage account enable/disable choices per connection and save only that card's changes; preserve every other saved key, account list, and selection.
+- Keep account IDs scoped to their owning connection so the same account ID under different API keys cannot be merged.
+- Clarify that automatic submission sends the same finished video and its title/description to every selected destination.
+
+### Tests
+- Add frontend regression tests for per-card save isolation, unsaved API keys, replacement keys, and overlapping account IDs.
+
 ## [4.1.9] - 2026-11-29
 
 ### Fixed

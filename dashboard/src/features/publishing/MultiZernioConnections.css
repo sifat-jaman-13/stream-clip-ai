@@ -26,6 +26,8 @@
 .zernio-connection-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; min-width:0; }
 .zernio-slot-actions { display:flex; align-items:center; justify-content:flex-end; gap:6px; flex-wrap:wrap; }
 .zernio-slot-actions .button { white-space:nowrap; }
+.zernio-card-actions { display:flex; align-items:center; justify-content:flex-start; gap:8px; flex-wrap:wrap; padding-top:2px; }
+.zernio-card-actions .button { white-space:nowrap; }
 .zernio-disconnect { color:var(--danger); }
 .zernio-disconnect:hover:not(:disabled) { border-color:var(--danger); background:var(--danger-soft); }
 .zernio-slot-label { color:var(--muted); font-size:10px; font-weight:700; letter-spacing:.07em; }

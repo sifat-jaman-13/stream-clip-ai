@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { creatorInitial, quantity } from "../src/uiText.ts";
+import { buildZernioConnectionSavePayload } from "../src/features/publishing/zernioForm.ts";
 
 const fox = "\u{1F98A}";
 const technologist = "\u{1F469}\u{1F3FD}\u{200D}\u{1F4BB}";
@@ -21,4 +22,67 @@ test("quantity uses singular wording for exactly one", () => {
   assert.equal(quantity(2, "ready clip"), "2 ready clips");
   assert.equal(quantity(2, "valid entry", "valid entries"), "2 valid entries");
   assert.equal(quantity(Number.NaN, "file"), "0 files");
+});
+
+test("saving one Zernio card does not submit another unsaved key or its draft selection", () => {
+  const payload = buildZernioConnectionSavePayload({
+    drafts: [
+      { id: "slot-1", label: "Edited but not saved", apiKey: "", saved: true },
+      { id: "slot-2", label: "Second brand", apiKey: "  key-two  ", saved: false },
+      { id: "slot-3", label: "Third brand", apiKey: "key-three", saved: false },
+    ],
+    savedConnections: [
+      { id: "slot-1", label: "Saved first brand", accounts: [{ id: "same-account", posting_enabled: true }] },
+    ],
+    accountsByConnection: new Map([
+      ["slot-1", [{ id: "same-account", posting_enabled: true }]],
+      ["slot-2", [{ id: "same-account", posting_enabled: false }]],
+    ]),
+    postingSelections: {
+      "slot-1:same-account": false,
+      "slot-2:same-account": true,
+    },
+    targetConnectionId: "slot-2",
+  });
+
+  assert.deepEqual(payload, [
+    {
+      id: "slot-1",
+      label: "Saved first brand",
+      accounts: [{ id: "same-account", posting_enabled: true }],
+    },
+    {
+      id: "slot-2",
+      label: "Second brand",
+      api_key: "key-two",
+      accounts: [{ id: "same-account", posting_enabled: true }],
+    },
+  ]);
+});
+
+test("saving a replacement key preserves every other saved connection without mixing account IDs", () => {
+  const payload = buildZernioConnectionSavePayload({
+    drafts: [
+      { id: "slot-1", label: "First brand", apiKey: "replacement-one", saved: true },
+      { id: "slot-2", label: "Second brand changed locally", apiKey: "", saved: true },
+      { id: "slot-3", label: "Unconfigured", apiKey: "", saved: false },
+    ],
+    savedConnections: [
+      { id: "slot-1", label: "First brand", accounts: [{ id: "shared-id", posting_enabled: true }] },
+      { id: "slot-2", label: "Second brand", accounts: [{ id: "shared-id", posting_enabled: false }] },
+    ],
+    accountsByConnection: new Map([
+      ["slot-1", [{ id: "shared-id", posting_enabled: true }]],
+      ["slot-2", [{ id: "shared-id", posting_enabled: false }]],
+    ]),
+    postingSelections: { "slot-2:shared-id": true },
+    targetConnectionId: "slot-1",
+  });
+
+  assert.equal(payload.length, 2);
+  assert.equal(payload[0].api_key, "replacement-one");
+  assert.equal("api_key" in payload[1], false);
+  assert.equal(payload[1].label, "Second brand");
+  assert.deepEqual(payload[0].accounts, [{ id: "shared-id", posting_enabled: true }]);
+  assert.deepEqual(payload[1].accounts, [{ id: "shared-id", posting_enabled: false }]);
 });

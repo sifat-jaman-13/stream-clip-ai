@@ -126,6 +126,8 @@ class DesktopShellInstallerTests(unittest.TestCase):
         # The actual runtime still has isolated site-packages, but pip is copied
         # from the exact base interpreter instead of using ensurepip or pip --python.
         self.assertIn('@("-m", "venv", "--without-pip", $runtime)', runtime_creation)
+        self.assertIn('& $runtimePython -m pip --version 2>$null | Out-Null', runtime_creation)
+        self.assertIn("The existing StreamSnip AI runtime is missing pip; it will be rebuilt.", runtime_creation)
         self.assertIn("Install-StreamSnipBootstrapPip $python $runtimePython", runtime_creation)
         self.assertIn("pip.__file__", support)
         self.assertIn('glob("pip-*.dist-info")', support)

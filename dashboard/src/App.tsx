@@ -1478,8 +1478,8 @@ function GeneralSettings({ workspace, busy, post }: { workspace: Workspace; busy
         return;
       }
       if (!window.confirm(
-        "StreamSnip AI v" + latest + " is available (you have v" + current + ").\\n\\n" +
-        "The app will download the official Windows installer, verify its SHA-256 checksum, close, install the update, and reopen automatically.\\n\\nInstall now?"
+        "StreamSnip AI v" + latest + " is available (you have v" + current + ").\n\n" +
+        "The app will download the official Windows installer, verify its SHA-256 checksum, close, install the update, and reopen automatically.\n\nInstall now?"
       )) return;
 
       const update = await apiPost<RecordLike>("/api/install_app_update", {});

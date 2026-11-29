@@ -600,6 +600,13 @@ try {
                 $installedRuntimeVersion.Minor -eq $selectedPythonVersion.Minor
             )
         }
+        if ($runtimeMatchesSelectedPython) {
+            & $runtimePython -m pip --version 2>$null | Out-Null
+            $runtimeMatchesSelectedPython = ($LASTEXITCODE -eq 0)
+            if (-not $runtimeMatchesSelectedPython) {
+                Write-Host "The existing StreamSnip AI runtime is missing pip; it will be rebuilt." -ForegroundColor Yellow
+            }
+        }
 
         $runtimeBackup = Join-Path $AppDir "runtime.previous"
         if (Test-Path -LiteralPath $runtimeBackup) {

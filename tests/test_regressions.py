@@ -1153,6 +1153,10 @@ class RegressionTests(unittest.TestCase):
         core.progress = 0
         core.session = {"clips": 0, "chunks": 0, "started": None, "ended": None}
         core.push = MagicMock()
+        core.get_creator_settings = MagicMock(return_value=autoclip.clean_cfg({
+            "framing_configured": True, "captions_configured": True,
+        }))
+        core.save_creator_settings = MagicMock(side_effect=lambda _creator_id, values: values)
         paths = {
             "live_clips": Path(tempfile.gettempdir()) / "creator-a-live-clips",
             "live_recordings": Path(tempfile.gettempdir()) / "creator-a-live-recordings",
@@ -1413,7 +1417,8 @@ class RegressionTests(unittest.TestCase):
                                   two["transcriber_language"], two["model"]),
                                  ("custom-command", "caption-engine", "en", "medium"))
                 self.assertEqual((one["layout"], one["output_format"]), ("Blur background", "16:9"))
-                self.assertEqual((two["layout"], two["output_format"]), ("Blur background", "16:9"))
+                self.assertEqual((two["layout"], two["output_format"]),
+                                 (autoclip.DEFAULTS["layout"], autoclip.DEFAULTS["output_format"]))
                 self.assertEqual(
                     (two["clips_per_chunk"], two["chunk_min"], two["clip_duration"],
                      two["pre"], two["post"], two["min_score"],
@@ -1431,8 +1436,7 @@ class RegressionTests(unittest.TestCase):
                     ).fetchone()["settings_json"])
                 for shared_key in ("transcriber_provider", "transcriber_command", "transcriber_language",
                                    "model", "clips_per_chunk", "chunk_min", "clip_duration",
-                                   "min_score", "capture_bitrate_kbps", "delete_rec", "cpu_threads", "language",
-                                   "layout", "output_format"):
+                                   "min_score", "capture_bitrate_kbps", "delete_rec", "cpu_threads", "language"):
                     self.assertNotIn(shared_key, stored)
                 for profile_key in ("profanity_filter_enabled", "profanity_filter_words", "profanity_audio_mode"):
                     self.assertIn(profile_key, stored)
@@ -1476,11 +1480,12 @@ class RegressionTests(unittest.TestCase):
                         "SELECT settings_json FROM creator_settings WHERE creator_id=?", (creator_id,)
                     ).fetchone()["settings_json"])
                 for shared_key in ("transcriber_provider", "transcriber_command", "transcriber_language",
-                                   "model", "min_score", "clips_per_chunk", "chunk_min", "layout", "output_format"):
+                                   "model", "min_score", "clips_per_chunk", "chunk_min"):
                     self.assertNotIn(shared_key, migrated)
                 self.assertEqual(migrated["cam_x"], 17)
                 self.assertEqual(migrated["subtitle_style"], "Neon")
                 self.assertEqual(migrated["subtitle_animation"], "pop_in")
+                self.assertEqual((migrated["layout"], migrated["output_format"]), ("Blur background", "16:9"))
                 self.assertIn("profanity_filter_enabled", migrated)
 
                 effective = core.get_creator_settings(creator_id)
@@ -1490,7 +1495,7 @@ class RegressionTests(unittest.TestCase):
                                  ("faster-whisper", "en", "medium"))
                 self.assertEqual((effective["min_score"], effective["clips_per_chunk"], effective["chunk_min"]),
                                  (73, 1, 6))
-                self.assertEqual((effective["layout"], effective["output_format"]), ("Fill (crop center)", "4:5"))
+                self.assertEqual((effective["layout"], effective["output_format"]), ("Blur background", "16:9"))
 
                 core.save_creator_settings(creator_id, effective)
                 with core._creator_db() as db:
@@ -1498,7 +1503,7 @@ class RegressionTests(unittest.TestCase):
                         "SELECT settings_json FROM creator_settings WHERE creator_id=?", (creator_id,)
                     ).fetchone()["settings_json"])
                 for shared_key in ("transcriber_provider", "transcriber_command", "transcriber_language",
-                                   "model", "min_score", "clips_per_chunk", "chunk_min", "layout", "output_format"):
+                                   "model", "min_score", "clips_per_chunk", "chunk_min"):
                     self.assertNotIn(shared_key, compacted)
                 for profile_key in ("profanity_filter_enabled", "profanity_filter_words", "profanity_audio_mode"):
                     self.assertIn(profile_key, compacted)
@@ -1526,7 +1531,7 @@ class RegressionTests(unittest.TestCase):
                 self.assertEqual(new_profile["font"], autoclip.DEFAULTS["font"])
                 self.assertEqual((first_profile["layout"], first_profile["output_format"]),
                                  ("Blur background", "9:16"))
-                self.assertEqual((new_profile["layout"], new_profile["output_format"]), ("Blur background", "9:16"))
+                self.assertEqual((new_profile["layout"], new_profile["output_format"]), ("Fill (crop center)", "4:5"))
 
     def test_creator_profiles_are_validated_and_persisted_locally(self):
         with tempfile.TemporaryDirectory() as directory:

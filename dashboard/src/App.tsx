@@ -697,7 +697,9 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
   const [facecamResult, setFacecamResult] = useState<RecordLike | null>(null);
   const [detectingFacecam, setDetectingFacecam] = useState(false);
   const [drag, setDrag] = useState<{ region: "facecam" | "game"; mode: "move" | "resize"; startX: number; startY: number; box: typeof facecamBox } | null>(null);
-  const [selectedCreatorId, setSelectedCreatorId] = useState(() => preferredCreator?.id || workspace.creators.find((creator) => creator.id === String(settings.creator_id || "") || creatorTargetKey(creator.target) === creatorTargetKey(String(settings.target || "")))?.id || "");
+  const [pinnedCreatorId, setSelectedCreatorId] = useState("");
+  const selectedCreatorId = pinnedCreatorId || preferredCreator?.id || workspace.creators.find((creator) => creator.id === String(settings.creator_id || "") || creatorTargetKey(creator.target) === creatorTargetKey(String(settings.target || "")))?.id || "";
+  const [creatorSettingsLoadedId, setCreatorSettingsLoadedId] = useState("");
   const selectedCreator = workspace.creators.find((creator) => creator.id === selectedCreatorId)
     || workspace.creators.find((creator) => creator.id === String(settings.creator_id || ""))
     || workspace.creators.find((creator) => creatorTargetKey(creator.target) === creatorTargetKey(target))
@@ -706,9 +708,19 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
   const running = workspace.state.running;
   const loadCreatorSettings = workspace.loadCreatorSettings;
   useEffect(() => {
-    if (!selectedCreatorId || running) return;
-    void loadCreatorSettings(selectedCreatorId).catch(() => undefined);
-  }, [selectedCreatorId, running, loadCreatorSettings]);
+    if (mode !== "live" || !selectedCreatorId) return;
+    let current = true;
+    void loadCreatorSettings(selectedCreatorId).then((loaded) => {
+      if (current && loaded) setCreatorSettingsLoadedId(selectedCreatorId);
+    }).catch(() => {
+      if (current) window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
+        tone: "error", title: "Creator settings could not be loaded", message: "Select the creator again and retry.",
+      } }));
+    });
+    return () => { current = false; };
+  }, [selectedCreatorId, mode, loadCreatorSettings]);
+  const creatorProfileLoaded = mode !== "live" || Boolean(selectedCreatorId && creatorSettingsLoadedId === selectedCreatorId && String(settings.creator_id || "") === selectedCreatorId);
+  const creatorSetupReady = mode !== "live" || Boolean(creatorProfileLoaded && settings.framing_configured && settings.captions_configured);
   const update = (patch: Partial<AppSettings>) => { setOutputPreview(""); workspace.updateSettings(patch); };
   const detectedCreator = mode === "live" ? (selectedCreator?.name || inferCreatorTag(sourceTarget)) : "";
   const providerLabel = ({ gemini: "Gemini API", ollama: "Ollama", hooks: "Built-in hooks", huggingface: "Hugging Face", custom: "Custom API" } as Record<string, string>)[workspace.ai.provider] || "AI provider";
@@ -724,6 +736,9 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
   const changeMode = (value: string) => {
     setMode(value);
     setOutputPreview("");
+    setFrame("");
+    setFacecamResult(null);
+    if (value !== "live") setCreatorSettingsLoadedId("");
     update({ mode: value });
   };
   const changeTarget = (value: string) => {
@@ -734,9 +749,24 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
   const start = async () => {
     const source = sourceTarget.trim();
     if (!source || running || busy || !workspace.configLoaded) return;
-    const matchingCreator = mode === "live"
-      ? workspace.creators.find((creator) => creatorTargetKey(creator.target) === creatorTargetKey(source))
+    const matchingCreator = mode === "live" && selectedCreator
+      && creatorTargetKey(selectedCreator.target) === creatorTargetKey(source)
+      ? selectedCreator
       : undefined;
+    if (mode === "live" && (!matchingCreator || !creatorProfileLoaded)) {
+      setSetupTab("framing");
+      window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
+        tone: "error", title: "Creator settings are not ready", message: "Load the selected creator profile before starting capture.",
+      } }));
+      return;
+    }
+    if (mode === "live" && (!settings.framing_configured || !settings.captions_configured)) {
+      setSetupTab(settings.framing_configured ? "captions" : "framing");
+      window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
+        tone: "error", title: "Finish creator setup", message: "Save framing and captions for this creator before starting capture.",
+      } }));
+      return;
+    }
     const captureConfig: AppSettings = { ...(workspace.settings || settings), mode, target: source };
     delete captureConfig.creator_id;
     if (matchingCreator) captureConfig.creator_id = matchingCreator.id;
@@ -761,6 +791,26 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
       return;
     }
     await post("start-capture", "/api/start", captureConfig);
+  };
+  const saveFraming = async () => {
+    const next: AppSettings = {
+      ...settings,
+      ...(mode === "live" ? { creator_id: selectedCreatorId, framing_configured: true } : {}),
+      cam_x: Number(facecamBox.x.toFixed(1)), cam_y: Number(facecamBox.y.toFixed(1)),
+      cam_w: Number(facecamBox.w.toFixed(1)), cam_h: Number(facecamBox.h.toFixed(1)),
+      game_area_x: Number(gameBox.x.toFixed(1)), game_area_y: Number(gameBox.y.toFixed(1)),
+      game_area_w: Number(gameBox.w.toFixed(1)), game_area_h: Number(gameBox.h.toFixed(1)),
+    };
+    try {
+      await workspace.saveSettings(next);
+      window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
+        tone: "success", title: "Framing saved", message: "This creator will use these facecam and game regions.",
+      } }));
+    } catch {
+      window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
+        tone: "error", title: "Framing was not saved", message: workspace.saveError || "Try saving again.",
+      } }));
+    }
   };
   const stop = async () => {
     if (workspace.state.stopping || !running) return;
@@ -808,7 +858,7 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
       {mode === "live" ? <div className="live-creator-picker">
         <div className="live-creator-picker-heading"><div><strong>Choose a creator</strong><small>Saved creators keep their live recordings and clips in their own folders.</small></div><Button size="small" onClick={() => navigate("creators")}><Users size={14} />Manage creators</Button></div>
         {workspace.creators.length ? <div className="live-creator-list" role="listbox" aria-label="Saved creators">
-          {workspace.creators.map((creator) => <button type="button" role="option" aria-selected={selectedCreator?.id === creator.id} key={creator.id} className={"live-creator-option" + (selectedCreator?.id === creator.id ? " selected" : "")} onClick={() => { setSelectedCreatorId(creator.id); setTarget(creator.target); setOutputPreview(""); setFacecamResult(null); }}>
+          {workspace.creators.map((creator) => <button type="button" role="option" aria-selected={selectedCreator?.id === creator.id} key={creator.id} className={"live-creator-option" + (selectedCreator?.id === creator.id ? " selected" : "")} onClick={() => { if (creator.id === selectedCreatorId) { setSetupTab("framing"); return; } setSelectedCreatorId(creator.id); setCreatorSettingsLoadedId(""); setTarget(creator.target); setFrame(""); setOutputPreview(""); setFacecamResult(null); setDrag(null); setSetupTab("framing"); }}>
             <span className="creator-initial">{creatorInitial(creator.name)}</span><span className="live-creator-option-copy"><strong>{creator.name}</strong><small>{isCreatorCaptureActive(creator, workspace) ? "Recording in Live Studio" : creator.status || creator.phase || creator.target}</small></span><StatusPill tone={isCreatorCaptureActive(creator, workspace) || creator.running ? "live" : "neutral"}>{isCreatorCaptureActive(creator, workspace) ? "Recording" : creator.running ? "Monitoring" : "Saved"}</StatusPill><span className="creator-select-mark"><Check size={15}/></span>
           </button>)}
         </div> : <EmptyState icon={Users} title="No saved creators yet" description="Add a Twitch or YouTube creator first. Your saved channels will appear here." action={<Button onClick={() => navigate("creators")}>Add a creator</Button>} />}
@@ -846,9 +896,9 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
           {setupTab === "capture" ? <CaptureSettings workspace={workspace} /> : null}
           {setupTab === "ai" ? <AISettings workspace={workspace} /> : null}
           {setupTab === "speech" ? <SpeechSettings workspace={workspace} /> : null}
-          {setupTab === "captions" ? <CaptionSettings workspace={workspace} mode={mode} target={target} /> : null}
+          {setupTab === "captions" ? (mode === "live" && !creatorProfileLoaded ? <div className="facecam-empty"><Clapperboard size={22}/><strong>{selectedCreator ? "Loading captions for " + selectedCreator.name : "Choose a creator first"}</strong><small>Each creator has separate caption styles and placement.</small></div> : <CaptionSettings workspace={workspace} mode={mode} target={target} />) : null}
           {setupTab === "framing" ? (
-            <Panel title="Facecam detection and layout" description="Find the webcam from multiple video frames, then inspect and adjust its exact region before rendering.">
+            (mode === "live" && !creatorProfileLoaded ? <div className="facecam-empty"><Video size={22}/><strong>{selectedCreator ? "Loading framing for " + selectedCreator.name : "Choose a creator first"}</strong><small>The previous creator preview is cleared. This creator profile loads before editing.</small></div> : <Panel title="Facecam detection and layout" description="Find the webcam from multiple video frames, then inspect and adjust its exact region before rendering.">
       <div className="facecam-toolbar">
         <div><strong>Automatic facecam finder</strong><small>Local YuNet face detection + stable-border analysis. No cloud AI required.</small></div>
         <div className="facecam-toolbar-actions">
@@ -889,10 +939,10 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
       </div><small className="facecam-editor-hint"><b>Pink:</b> facecam (top panel). <b>Cyan:</b> gameplay capture (bottom panel). Drag either box to move; use its corner handle to resize.</small>
       <div className="facecam-editor-actions">
         <Button onClick={() => { setFacecamBox({ x: 70, y: 4, w: 29, h: 37 }); setGameBox({ x: 23.6, y: 0, w: 52.8, h: 100 }); setOutputPreview(""); setFacecamResult(null); }}>Reset both regions</Button>
-        <Button kind="primary" onClick={() => { update({ cam_x: Number(facecamBox.x.toFixed(1)), cam_y: Number(facecamBox.y.toFixed(1)), cam_w: Number(facecamBox.w.toFixed(1)), cam_h: Number(facecamBox.h.toFixed(1)), game_area_x: Number(gameBox.x.toFixed(1)), game_area_y: Number(gameBox.y.toFixed(1)), game_area_w: Number(gameBox.w.toFixed(1)), game_area_h: Number(gameBox.h.toFixed(1)) } as Partial<AppSettings>); window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: { tone: "success", title: "Framing saved", message: "Both facecam and game capture regions will be used by the renderer." } })); }}>Save framing</Button>
+        <Button kind="primary" onClick={() => void saveFraming()} disabled={workspace.saving || (mode === "live" && !creatorProfileLoaded)}>Save framing</Button>
       </div></div> : <div className="facecam-empty"><Video size={22}/><strong>Load a frame to set up both regions</strong><small>Automatic detection finds the facecam; the game capture region can be moved and resized independently.</small></div>}
       <div className="facecam-layout-values"><span>Facecam <b>{facecamBox.x.toFixed(1)}%, {facecamBox.y.toFixed(1)}% · {facecamBox.w.toFixed(1)} × {facecamBox.h.toFixed(1)}%</b></span><span>Game <b>{gameBox.x.toFixed(1)}%, {gameBox.y.toFixed(1)}% · {gameBox.w.toFixed(1)} × {gameBox.h.toFixed(1)}%</b></span></div>
-    </Panel>
+    </Panel>)
           ) : null}
         </div>
       </section>
@@ -919,12 +969,12 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
     <div className="studio-runbar" role="region" aria-label="Capture actions">
       <div className="studio-runbar-copy">
         <span className={"studio-runbar-indicator" + (running ? " running" : "")} />
-        <span><strong>{running ? "Capture is running" : "Ready when you are"}</strong><small>{running ? (workspace.state.mode === "file" ? "Processing the selected video" : "Recording " + (detectedCreator || "the selected stream")) : (detectedCreator || (target.trim() ? "Source added" : "Choose a source")) + " · " + providerLabel + " · " + (workspace.saving ? "Saving settings" : "Settings ready")}</small></span>
+        <span><strong>{running ? "Capture is running" : "Ready when you are"}</strong><small>{running ? (workspace.state.mode === "file" ? "Processing the selected video" : "Recording " + (detectedCreator || "the selected stream")) : (detectedCreator || (target.trim() ? "Source added" : "Choose a source")) + " · " + providerLabel + " · " + (mode === "live" ? (!creatorProfileLoaded ? "Loading creator settings" : !settings.framing_configured ? "Save framing to continue" : !settings.captions_configured ? "Save captions to continue" : "Creator setup saved") : "Settings ready")}</small></span>
       </div>
       <div className="studio-runbar-actions">
         <span className="studio-runbar-save">{workspace.saving ? "Saving..." : workspace.saveError || ""}</span>
-        <Button onClick={() => void previewOutput()} disabled={!sourceTarget.trim() || !!busy}><Eye size={15} />Preview clip</Button>
-        {!running ? <Button kind="primary" onClick={() => void start()} disabled={!sourceTarget.trim() || !!busy || workspace.saving || !workspace.configLoaded}><Play size={15} fill="currentColor" />Start capture</Button> : <Button kind="danger" onClick={() => void stop()} disabled={!!busy || workspace.state.stopping}><Square size={14} fill="currentColor" />{workspace.state.stopping ? "Finishing..." : "Stop capture"}</Button>}
+        <Button onClick={() => void previewOutput()} disabled={!sourceTarget.trim() || !!busy || !creatorSetupReady || workspace.saving}><Eye size={15} />Preview clip</Button>
+        {!running ? <Button kind="primary" onClick={() => void start()} disabled={!sourceTarget.trim() || !!busy || workspace.saving || !workspace.configLoaded || !creatorSetupReady}><Play size={15} fill="currentColor" />Start capture</Button> : <Button kind="danger" onClick={() => void stop()} disabled={!!busy || workspace.state.stopping}><Square size={14} fill="currentColor" />{workspace.state.stopping ? "Finishing..." : "Stop capture"}</Button>}
       </div>
     </div>
     {outputPreview ? <Panel title={outputPreviewCreator + " · Rendered clip preview"} action={<Button kind="quiet" size="small" onClick={() => setOutputPreview("")}>Close</Button>}>
@@ -1612,8 +1662,20 @@ function CaptionSettings({ workspace, mode, target }: { workspace: Workspace; mo
   };
   const previewHighlightColor = highlightColors[String(settings.color || "Yellow")] || highlightColors.Yellow;
   const setRange = (key: string, value: number) => update({ [key]: value });
+  const saveCaptions = async () => {
+    try {
+      await workspace.saveSettings({ ...settings, captions_configured: true });
+      window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
+        tone: "success", title: "Captions saved", message: "These caption settings are saved for this creator.",
+      } }));
+    } catch {
+      window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
+        tone: "error", title: "Captions were not saved", message: workspace.saveError || "Try saving again.",
+      } }));
+    }
+  };
   return <div className="page-stack compact-stack">
-    <Panel title="Video layout" description="Shared clipping defaults across creators: output aspect ratio and rendering layout. Facecam/game regions, selected crop coordinates, subtitle styling, and profanity treatment stay with each creator.">
+    <Panel title="Video layout" description="Output format, layout, crop, and every caption choice are saved separately for the selected creator.">
       <div className="settings-grid"><Field label="Output format"><select value={String(settings.output_format || "9:16")} onChange={(event) => update({ output_format: event.target.value })}>{["9:16", "16:9", "1:1", "4:5"].map((format) => <option key={format}>{format}</option>)}</select></Field><Field label="Layout preset"><select value={String(settings.layout || "Facecam + game (Twitch)")} onChange={(event) => update({ layout: event.target.value })}>{["Facecam + game (Twitch)", "Blur background", "Fill (crop center)", "Selected crop"].map((layout) => <option key={layout}>{layout}</option>)}</select></Field></div>
     </Panel>
     {layout === "Selected crop" ? <Panel title="Selected crop area" description="Set the crop rectangle as percentages of the source frame.">
@@ -1663,6 +1725,7 @@ function CaptionSettings({ workspace, mode, target }: { workspace: Workspace; mo
           </div>
         </div>
       </div>
+      {mode === "live" ? <div className="form-actions"><Button kind="primary" onClick={() => void saveCaptions()} disabled={!settings.creator_id || workspace.saving}>Save captions</Button></div> : null}
     </Panel>
     <Panel title="Creator credit and profanity filter" description="Control the credit overlay and how detected profanity is treated.">
       <Field label="Creator credit" hint={settings.streamer_tag ? "Manual creator credit override." : detectedTag ? "Auto-detected as " + detectedTag + ". Edit to set an override; clear the field to return to automatic detection." : "A channel handle is inferred when the source URL exposes one."}><input maxLength={80} value={String(settings.streamer_tag || detectedTag)} onChange={(event) => update({ streamer_tag: event.target.value })} placeholder="Auto-detected from source URL" /></Field>

@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+## [4.1.6] - 2026-11-29
+
+### Fixed
+- Save video layout, output format, framing geometry, caption appearance, creator credit, and profanity treatment separately for each creator.
+- Clear the previous creator frame when switching sources and ignore late settings responses from a previously selected creator.
+- Require explicitly saved framing and caption setup before a live capture can start; enforce the requirement in both the UI and local engine.
+
 ## [4.1.5] - 2026-11-29
 
 ### Fixed

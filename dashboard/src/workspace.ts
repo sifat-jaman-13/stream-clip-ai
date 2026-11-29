@@ -146,6 +146,7 @@ export function useWorkspace() {
   const settingsRef = useRef<AppSettings | null>(null);
   const aiRef = useRef<AISettings>(emptyAI);
   const settingsTimer = useRef<number | null>(null);
+  const creatorSettingsRequest = useRef(0);
 
   const refresh = useCallback(async () => {
     try {
@@ -259,7 +260,9 @@ export function useWorkspace() {
 
 
   const loadCreatorSettings = useCallback(async (creatorId: string) => {
+    const request = ++creatorSettingsRequest.current;
     const result = await apiGet<{ settings: AppSettings }>("/api/creators/settings?id=" + encodeURIComponent(creatorId));
+    if (request !== creatorSettingsRequest.current) return null;
     const next = { ...result.settings, creator_id: creatorId };
     settingsRef.current = next;
     setSettings(next);

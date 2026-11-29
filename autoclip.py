@@ -37,7 +37,7 @@ from ai_highlights import (AIAnalysisCancelled, AIProviderError, DEFAULT_GEMINI_
 from post_metadata import (DEFAULT_GEMINI_COPY_MODEL, build_hook_word_copy,
                             build_transcript_fallback, generate_social_copy)
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.1.5"
+APP_VERSION = "4.1.6"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -1058,6 +1058,7 @@ DEFAULTS = {
     "subtitle_font_size": 82, "subtitle_text_color": "#FFFFFF", "subtitle_stroke_color": "#000000",
     "subtitle_position": "Bottom", "subtitle_alignment": "Center", "subtitle_nudge": 0,
     "streamer_tag": "", "show_tag_video": True,
+    "framing_configured": False, "captions_configured": False,
     "capture_bitrate_kbps": 8000,
     "layout": "Facecam + game (Twitch)", "output_format": "9:16", "crop_x": 34.2, "crop_y": 0.0,
     "crop_w": 31.6, "crop_h": 100.0, "delete_rec": True,
@@ -1123,6 +1124,8 @@ def clean_cfg(raw):
                     ("subtitle_alignment", SUBTITLE_ALIGNMENTS)):
         if raw.get(k) in opts: c[k] = raw[k]
     c["subtitle_custom"] = bool(raw.get("subtitle_custom", False))
+    c["framing_configured"] = bool(raw.get("framing_configured", False))
+    c["captions_configured"] = bool(raw.get("captions_configured", False))
     c["profanity_filter_enabled"] = bool(raw.get("profanity_filter_enabled", c["profanity_filter_enabled"]))
     audio_mode = str(raw.get("profanity_audio_mode", c["profanity_audio_mode"]) or "beep").strip().lower()
     c["profanity_audio_mode"] = audio_mode if audio_mode in {"beep", "mute"} else "beep"
@@ -1153,7 +1156,8 @@ CREATOR_PROFILE_SETTING_KEYS = (
     # Per-creator visual treatment only: source geometry, subtitles, and profanity.
     "cam_x", "cam_y", "cam_w", "cam_h", "game_x",
     "game_area_x", "game_area_y", "game_area_w", "game_area_h",
-    "crop_x", "crop_y", "crop_w", "crop_h",
+    "crop_x", "crop_y", "crop_w", "crop_h", "layout", "output_format",
+    "framing_configured", "captions_configured",
     "color", "position", "caption_size", "words_per_line", "font",
     "subtitle_custom", "subtitle_mode", "subtitle_style", "subtitle_animation",
     "subtitle_font_size", "subtitle_text_color", "subtitle_stroke_color",
@@ -1163,14 +1167,18 @@ CREATOR_PROFILE_SETTING_KEYS = (
 )
 
 CREATOR_SHARED_SETTING_KEYS = (
-    # AI provider lives in /api/ai/settings. These are shared caption-provider and
-    # clipping/rendering defaults, including the output layout and aspect ratio.
+    # AI provider lives in /api/ai/settings. These are shared transcription and
+    # clipping defaults; visual layout and captions belong to each creator.
     "transcriber_provider", "transcriber_command", "transcriber_language", "model",
     "compute_device", "cpu_threads", "language",
     "clips_per_chunk", "chunk_min", "clip_duration", "min_score",
-    "capture_bitrate_kbps", "delete_rec", "layout", "output_format",
+    "capture_bitrate_kbps", "delete_rec",
 )
 
+
+def creator_setup_complete(settings):
+    """A creator can be captured only after framing and captions were explicitly saved."""
+    return bool(isinstance(settings, dict) and settings.get("framing_configured") and settings.get("captions_configured"))
 
 def creator_profile_values(raw):
     """Return only validated creator-specific framing and caption appearance fields."""
@@ -3952,9 +3960,11 @@ class Core:
         return clean_cfg(getattr(self, "default_settings", getattr(self, "settings", {})))
 
     def _creator_profile_defaults(self):
-        # New creator records contain only personal framing and visual caption treatment.
-        # Video layout, output aspect, AI/caption providers, and clipping stay global.
+        # Each creator starts with the current visual layout, then owns it independently.
         defaults = clean_cfg(DEFAULTS)
+        shared = self._creator_default_settings()
+        defaults["layout"] = shared["layout"]
+        defaults["output_format"] = shared["output_format"]
         return {key: defaults[key] for key in CREATOR_PROFILE_SETTING_KEYS}
     @contextmanager
     def _creator_db(self):
@@ -4073,8 +4083,8 @@ class Core:
         self._init_creator_database()
         incoming = settings if isinstance(settings, dict) else {}
 
-        # AI provider remains in its separate global AI settings object. Caption/transcription,
-        # video layout/aspect, and clipping settings are shared; visual caption/profanity treatment is per creator.
+        # AI provider, transcription, and clipping remain shared. Visual layout,
+        # framing geometry, and caption treatment are saved only to this creator.
         shared_updates = {key: incoming[key] for key in CREATOR_SHARED_SETTING_KEYS if key in incoming}
         if shared_updates:
             defaults = self._creator_default_settings()
@@ -4665,6 +4675,8 @@ class Core:
                     raise ValueError("That video file doesn't exist.")
             cfg = dict(cfg, target=t)
             creator_id = str(cfg.get("creator_id") or "").strip()
+            if cfg["mode"] == "live" and not creator_id:
+                raise ValueError("Choose a saved creator and save its framing and captions before starting capture.")
             if creator_id:
                 profile = getattr(self, "creators", {}).get(creator_id)
                 if not profile:
@@ -4676,6 +4688,10 @@ class Core:
                     raise ValueError("Saved creator folders are only available for live streams.")
                 if normalize_stream_target(profile.get("target", "")) != t:
                     raise ValueError("The selected creator does not match the live stream URL.")
+                creator_settings = self.get_creator_settings(creator_id)
+                if not creator_setup_complete(creator_settings):
+                    raise ValueError("Save framing and captions for this creator before starting capture.")
+                cfg.update({key: creator_settings[key] for key in CREATOR_PROFILE_SETTING_KEYS})
                 paths = self._ensure_creator_paths(creator_id)
                 cfg["creator_out_dir"] = str(paths["live_clips"])
                 cfg["creator_rec_dir"] = str(paths["live_recordings"])

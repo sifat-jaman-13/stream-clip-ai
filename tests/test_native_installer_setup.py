@@ -135,6 +135,19 @@ class DesktopShellInstallerTests(unittest.TestCase):
         self.assertIn("& $RuntimePython -m pip --version", support)
         self.assertNotIn('"--python"', support)
 
+    def test_python_315_pip_probe_uses_script_file_for_windows_powershell_quoting(self):
+        support = (ROOT / "installer" / "python315_support.ps1").read_text(encoding="utf-8")
+        bootstrap = support.split("function Install-StreamSnipBootstrapPip", 1)[1]
+
+        # Windows PowerShell 5.1 strips quotes inside multiline native -c
+        # arguments. A real temporary .py file preserves glob's quoted pattern.
+        self.assertIn('("streamsnip-pip-probe-"', bootstrap)
+        self.assertIn("[IO.File]::WriteAllText($probePath, $probe, $utf8NoBom)", bootstrap)
+        self.assertIn('$probeArgs = @($Python.Prefix) + @($probePath)', bootstrap)
+        self.assertNotIn('@("-c", $probe)', bootstrap)
+        self.assertIn('$ErrorActionPreference = "Continue"', bootstrap)
+        self.assertIn('Remove-Item -LiteralPath $probePath', bootstrap)
+
     def test_user_python_and_ffmpeg_are_never_claimed_or_removed_without_ownership(self):
         setup = (ROOT / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")
         cleanup = (ROOT / "installer" / "uninstall_windows.ps1").read_text(encoding="utf-8")

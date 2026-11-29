@@ -2584,6 +2584,26 @@ class RegressionTests(unittest.TestCase):
             self.assertGreaterEqual(end, peak)
             self.assertLessEqual(end - start, 60)
 
+    def test_clip_bounds_preserves_requested_duration_when_peak_near_segment_end(self):
+        start, end = autoclip.clip_bounds(
+            peak=177, duration=179, before=2, after=28,
+            words=[], limit=30, align_to_speech=False,
+        )
+        self.assertEqual((start, end), (149, 179))
+        self.assertEqual(end - start, 30)
+        self.assertLessEqual(start, 177)
+        self.assertGreaterEqual(end, 177)
+
+    def test_clip_bounds_preserves_requested_duration_when_peak_near_segment_start(self):
+        start, end = autoclip.clip_bounds(
+            peak=1, duration=179, before=2, after=28,
+            words=[], limit=30, align_to_speech=False,
+        )
+        self.assertEqual((start, end), (0, 30))
+        self.assertEqual(end - start, 30)
+        self.assertLessEqual(start, 1)
+        self.assertGreaterEqual(end, 1)
+
     def test_clip_bounds_puts_hook_after_fixed_two_second_lead_in(self):
         start, end = autoclip.clip_bounds(
             peak=25, duration=120, before=2, after=28,

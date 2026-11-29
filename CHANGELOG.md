@@ -1,3 +1,13 @@
+## [4.2.6] - 2026-11-30
+
+### Fixed
+- Preserve the configured clip duration when a selected viral moment is near the beginning or end of a recording segment by shifting the clip window within the available source.
+- Prevent edge-of-segment highlights from rendering as only a few seconds long and starving transcription-based title/description generation of speech context.
+
+### Tests
+- Add regression coverage for 30-second clips selected near both recording boundaries.
+- Verify the selected viral moment remains inside the clip and the configured duration cap is respected.
+
 ## [4.2.5] - 2026-11-30
 
 ### Fixed

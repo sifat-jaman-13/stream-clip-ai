@@ -37,7 +37,7 @@ from ai_highlights import (AIAnalysisCancelled, AIProviderError, DEFAULT_GEMINI_
 from post_metadata import (DEFAULT_GEMINI_COPY_MODEL, build_metadata_failure_copy,
                             generate_social_copy, social_copy_provider_configured)
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.2.5"
+APP_VERSION = "4.2.6"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -2909,6 +2909,19 @@ def clip_bounds(peak, duration, before, after, words, limit=60, *, align_to_spee
     if end - start > limit:
         start = max(0.0, min(peak - limit / 2, duration - limit))
         end = min(duration, start + limit)
+
+    # Keep the requested hook/context duration when a selected moment is near
+    # a segment boundary. Without shifting the window, a peak at the end of a
+    # 3-minute live segment can produce a 3?4 second clip from a 30-second
+    # request, starving both the viewer and the AI metadata writer of context.
+    requested_window = min(limit, before + after)
+    if end - start < requested_window:
+        if start <= 0:
+            start = 0.0
+            end = min(duration, requested_window)
+        elif end >= duration:
+            end = duration
+            start = max(0.0, duration - requested_window)
 
     if align_to_speech:
         starts = [w for w in words if abs(w[0] - start) < 3 and w[0] <= peak]

@@ -3184,6 +3184,29 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(result["installer_size"], 12345)
         self.assertEqual(result["installer_url"], release["assets"][0]["browser_download_url"])
 
+    def test_app_update_does_not_offer_native_installer_for_source_checkout(self):
+        release = {
+            "tag_name": "v4.1.4",
+            "html_url": "https://github.com/sifat-jaman-13/stream-clip-ai/releases/tag/v4.1.4",
+            "assets": [{
+                "name": "StreamSnipAI-Setup.exe",
+                "browser_download_url": "https://github.com/sifat-jaman-13/stream-clip-ai/releases/download/v4.1.4/StreamSnipAI-Setup.exe",
+                "digest": "sha256:" + ("a" * 64),
+                "size": 12345,
+            }],
+        }
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = json.dumps(release).encode("utf-8")
+        with patch.object(autoclip, "_installed_app_info", return_value={
+            "version": "4.1.3", "installed": False,
+        }), patch.object(autoclip.urllib.request, "urlopen", return_value=response):
+            result = autoclip.check_app_update()
+
+        self.assertTrue(result["update"])
+        self.assertFalse(result["installed"])
+        self.assertFalse(result["can_install"])
+        self.assertTrue(result["installer_url"])
+
     @unittest.skipUnless(autoclip.os.name == "nt", "Windows-only native installer handoff")
     def test_install_app_update_downloads_verifies_and_schedules_installer(self):
         payload = b"test-installer-payload"

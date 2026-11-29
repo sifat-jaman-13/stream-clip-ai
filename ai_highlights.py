@@ -134,7 +134,7 @@ def _prompt(words, duration):
             f"Duration: {int(duration)} seconds\nTranscript:\n{_transcript(words, duration)}")
 
 
-def _parse_moments(value, duration):
+def _parse_moments(value, duration, include_reasons=False):
     if isinstance(value, dict):
         moments = value.get("moments", value.get("highlights", []))
     else:
@@ -144,7 +144,7 @@ def _parse_moments(value, duration):
             moments = json.loads(moments)
         except json.JSONDecodeError as exc:
             raise AIProviderError("AI response contained an invalid moments JSON string.") from exc
-        return _parse_moments(moments, duration)
+        return _parse_moments(moments, duration, include_reasons=include_reasons)
     result = []
     if not isinstance(moments, list):
         raise AIProviderError("AI response did not include a moments list.")
@@ -162,7 +162,12 @@ def _parse_moments(value, duration):
         except (TypeError, ValueError):
             continue
         if 0 <= time_sec < duration:
-            result.append((int(time_sec), max(0.0, min(100.0, score))))
+            normalized_score = max(0.0, min(100.0, score))
+            if include_reasons:
+                reason = re.sub(r"\s+", " ", str(item.get("reason", "") or "")).strip()[:280]
+                result.append((int(time_sec), normalized_score, reason))
+            else:
+                result.append((int(time_sec), normalized_score))
     return result
 
 
@@ -698,7 +703,8 @@ def _call_backend(backend, prompt, config, cancelled):
             continue
 
 
-def select_moments(provider, words, duration, config, log=lambda _message: None, cancelled=None):
+def select_moments(provider, words, duration, config, log=lambda _message: None, cancelled=None,
+                   include_reasons=False):
     """Analyze the full transcript in user-selected 3–15 minute windows."""
     if provider == "hooks":
         return None
@@ -749,7 +755,9 @@ def select_moments(provider, words, duration, config, log=lambda _message: None,
             continue
         try:
             raw = _call_backend(active_backend, prompt, config, cancelled)
-            parsed_window = _parse_moments(raw, window_end - window_start)
+            parsed_window = _parse_moments(
+                raw, window_end - window_start, include_reasons=include_reasons
+            )
         except AIProviderError as exc:
             if provider == "gemini" and active_provider == "gemini" and (exc.quota or exc.retryable):
                 fallback_reason = "quota/rate limit" if exc.quota else "temporary model/API failures"
@@ -764,7 +772,9 @@ def select_moments(provider, words, duration, config, log=lambda _message: None,
                     try:
                         log(f"Trying fallback provider: {fallback_name}.")
                         raw = _call_backend(fallback_fn, prompt, config, cancelled)
-                        parsed_window = _parse_moments(raw, window_end - window_start)
+                        parsed_window = _parse_moments(
+                            raw, window_end - window_start, include_reasons=include_reasons
+                        )
                         active_backend = fallback_fn
                         active_provider = fallback_name
                         log(f"Fallback provider {fallback_name} is working. It will handle the remaining windows in this analysis; Gemini remains selected for the next video/task.")
@@ -784,11 +794,20 @@ def select_moments(provider, words, duration, config, log=lambda _message: None,
                 log(f"{active_provider.title()} could not analyze transcript window {int(window_start)}–{int(window_end)}s: {exc}. Skipping this window; keeping earlier highlights.")
                 window_start += window_size
                 continue
-        for second, score in parsed_window:
+        for moment in parsed_window:
+            second, score = moment[:2]
+            reason = str(moment[2]).strip() if len(moment) > 2 else ""
             absolute_second = int(window_start + second)
             calibrated_score = _calibrate_score(score, local_words, second)
-            picks[absolute_second] = max(picks.get(absolute_second, 0.0), calibrated_score)
+            previous = picks.get(absolute_second)
+            if previous is None or calibrated_score >= previous[0]:
+                picks[absolute_second] = (calibrated_score, reason)
         window_start += window_size
     if fell_back:
         log(f"Remaining transcript windows were analyzed with {active_provider} after Gemini {fallback_reason}.")
-    return sorted(picks.items())
+    if include_reasons:
+        return [
+            (second, score, reason)
+            for second, (score, reason) in sorted(picks.items())
+        ]
+    return [(second, score) for second, (score, _reason) in sorted(picks.items())]

@@ -73,7 +73,7 @@ class RegressionTests(unittest.TestCase):
             engine.status = lambda *_args: None
             engine.log = lambda *_args: None
             engine.check = lambda: None
-            def render(_source, _start, _end, _words, name, _metadata_words=None):
+            def render(_source, _start, _end, _words, name, _metadata_words=None, **_metadata_context):
                 (out / f"{name}.mp4").write_bytes(b"complete rendered video")
             engine.render = render
             engine.emit = lambda *_args: None
@@ -117,7 +117,7 @@ class RegressionTests(unittest.TestCase):
             engine.status = lambda *_args: None
             engine.log = lambda *_args: None
             engine.check = lambda: None
-            def render(_source, _start, _end, _words, name, _metadata_words=None):
+            def render(_source, _start, _end, _words, name, _metadata_words=None, **_metadata_context):
                 (out / f"{name}.mp4").write_bytes(b"complete rendered video")
             engine.render = render
             engine.emit = lambda *_args: None
@@ -140,7 +140,7 @@ class RegressionTests(unittest.TestCase):
             engine.status = lambda *_args: None
             engine.log = lambda *_args: None
             engine.check = lambda: None
-            def render(_source, _start, _end, _words, name, _metadata_words=None):
+            def render(_source, _start, _end, _words, name, _metadata_words=None, **_metadata_context):
                 (out / f"{name}.mp4").write_bytes(b"complete rendered video")
             engine.render = render
             engine.emit = lambda *_args: None
@@ -1960,14 +1960,16 @@ class RegressionTests(unittest.TestCase):
             engine.find_peaks("second-source.mp4", [])
         reload_settings.assert_not_called()
 
-    def test_renderer_keeps_clip_and_uses_transcript_fallback_when_ai_copy_fails(self):
+    def test_renderer_keeps_clip_but_marks_ai_metadata_failure_for_review(self):
         cfg = autoclip.clean_cfg({
             "compute_device": "cpu",
         })
         logs = []
         engine = autoclip.Engine(cfg, lambda kind, value: logs.append((kind, value)))
         engine.ai_cfg_for_render = {"provider": "gemini", "gemini_api_key": "test-key", "gemini_model": "gemini-3.1-flash-lite"}
-        engine.transcribe_metadata_clip = MagicMock(return_value="That was unbelievable!")
+        engine.transcribe_metadata_clip = MagicMock(return_value=(
+            "The player rolls the car down the hill and everyone laughs at the sudden turn."
+        ))
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
 
@@ -1985,21 +1987,30 @@ class RegressionTests(unittest.TestCase):
                      "provider": "gemini", "metadata_copy_enabled": "true"
                  }), \
                  patch.object(autoclip, "generate_social_copy",
-                              side_effect=RuntimeError("Gemini timeout")) as copy:
+                              side_effect=[
+                                  RuntimeError("Gemini timeout"),
+                                  RuntimeError("Gemini copy validation failed"),
+                              ]) as copy:
                 engine.render(
                     "source_recording.mp4", 10, 18,
                     [(10.1, 10.5, "That"), (10.5, 11.0, "was"),
                      (11.0, 11.5, "unbelievable!")],
-                    "fallback_clip"
+                    "fallback_clip",
+                    viral_score=92.4,
+                    highlight_reason="A sudden reversal makes the selected beat unusually funny.",
                 )
 
             self.assertTrue((output / "fallback_clip.mp4").is_file())
             self.assertTrue(autoclip.clip_needs_review(output / "fallback_clip.mp4"))
             sidecar = (output / "fallback_clip.txt").read_text(encoding="utf-8")
-            self.assertEqual(sidecar.splitlines()[0], "That Was Unbelievable!")
-            self.assertIn("That was unbelievable!", sidecar)
-            self.assertEqual(copy.call_count, 1)
-            self.assertTrue(any("using concise transcript fallback" in str(value).lower()
+            self.assertEqual(sidecar.splitlines()[0], "AI Metadata Needs Review")
+            self.assertIn("AI provider could not generate its title and description", sidecar)
+            self.assertNotIn("That was unbelievable!", sidecar)
+            self.assertEqual(copy.call_count, 2)
+            for call in copy.call_args_list:
+                self.assertEqual(call.kwargs["viral_score"], 92.4)
+                self.assertIn("sudden reversal", call.kwargs["highlight_reason"])
+            self.assertTrue(any("AI title/description generation failed" in str(value)
                                 for _kind, value in logs))
 
     def test_legacy_cta_settings_are_ignored_and_no_cta_overlay_is_written(self):
@@ -2529,10 +2540,20 @@ class RegressionTests(unittest.TestCase):
         )
         engine.transcribe = lambda _: [(0.0, 1.0, "hello"), (60.0, 61.0, "again")]
         engine.find_peaks = lambda *_: ([(90, 99.0)], 180)
+        engine.ai_highlight_reasons = {90: "The high-speed turn creates a sudden surprise payoff."}
         rendered = []
-        engine.render = lambda _src, start, end, *_: rendered.append((start, end))
+        metadata_contexts = []
+        def render(_src, start, end, *args, **metadata_context):
+            rendered.append((start, end))
+            metadata_contexts.append(metadata_context)
+        engine.render = render
         engine.process("long-video.mp4")
         self.assertEqual(len(rendered), 1)
+        self.assertEqual(metadata_contexts[0]["viral_score"], 99.0)
+        self.assertEqual(
+            metadata_contexts[0]["highlight_reason"],
+            "The high-speed turn creates a sudden surprise payoff.",
+        )
         self.assertLessEqual(rendered[0][1] - rendered[0][0], 60)
         self.assertLessEqual(rendered[0][0], 90)
         self.assertGreaterEqual(rendered[0][1], 90)
@@ -2569,7 +2590,7 @@ class RegressionTests(unittest.TestCase):
         engine.status = MagicMock()
         engine.rms_per_second = lambda _path: __import__("numpy").ones(201) * 0.01
 
-        def picks(*_args):
+        def picks(*_args, **_kwargs):
             return [(100, 100), (20, 90), (160, 80)]
 
         engine.rms_per_second = lambda _path: __import__("numpy").where(

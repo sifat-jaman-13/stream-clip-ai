@@ -1,0 +1,149 @@
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import ai_highlights
+import autoclip
+import post_metadata
+
+
+class HighlightContextFlowTests(unittest.TestCase):
+    def test_parser_preserves_editorial_reason_when_requested_and_keeps_legacy_shape(self):
+        payload = {"moments": [{
+            "time": 12, "score": 93, "reason": "A sudden reversal followed by a shocked reaction."
+        }]}
+        self.assertEqual(ai_highlights._parse_moments(payload, 60), [(12, 93.0)])
+        self.assertEqual(
+            ai_highlights._parse_moments(payload, 60, include_reasons=True),
+            [(12, 93.0, "A sudden reversal followed by a shocked reaction.")],
+        )
+
+    def test_selected_highlight_returns_reason_after_window_offset(self):
+        words = [(185, 186, "wow"), (186, 187, "that"), (187, 188, "was")]
+        response = {"moments": [{
+            "time": 5, "score": 95,
+            "reason": "The sudden reversal creates a clear surprise payoff."
+        }]}
+        with patch.object(ai_highlights, "_call_backend", return_value=response), \
+             patch.object(ai_highlights, "_calibrate_score", return_value=91.5):
+            result = ai_highlights.select_moments(
+                "ollama", words, 200, {"ai_window_minutes": 3}, include_reasons=True
+            )
+        self.assertEqual(result, [
+            (185, 91.5, "The sudden reversal creates a clear surprise payoff.")
+        ])
+
+    def test_ai_copy_prompt_receives_selected_viral_score_and_reason(self):
+        prompt = post_metadata.build_copy_prompt(
+            "The player thought the car was safe, then it rolled down the hill.",
+            "@creator",
+            viral_score=91.5,
+            highlight_reason="The unexpected downhill roll creates a strong visual-payoff setup.",
+        )
+        self.assertIn("91.5/100", prompt)
+        self.assertIn("unexpected downhill roll", prompt.lower())
+        self.assertIn("original social copy", prompt.lower())
+        self.assertIn("not a transcript rewrite", prompt.lower())
+
+    def test_ai_copy_can_use_editorial_context_without_copying_transcript_as_caption(self):
+        transcript = (
+            "The player thought the car was safe, then it suddenly rolled down the hill. "
+            "Everyone started laughing and the streamer could not believe it."
+        )
+        response = {
+            "title": "The Car Takes an Unexpected Trip Downhill",
+            "description": (
+                "A routine drive turns into an uncontrolled downhill roll, catching the player completely off guard. "
+                "The sudden loss of control turns the car into the punchline and sparks laughter."
+            ),
+            "hashtags": ["#gaming", "#funny"],
+        }
+        with patch.object(post_metadata, "_provider_response", return_value=response) as request:
+            result = post_metadata.generate_social_copy(
+                transcript,
+                "@creator",
+                {"provider": "ollama"},
+                viral_score=91.5,
+                highlight_reason="An unexpected downhill roll turns an ordinary drive into a funny payoff.",
+            )
+        self.assertEqual(result["title"], response["title"])
+        self.assertEqual(result["description"], response["description"])
+        prompt = request.call_args.args[0]
+        self.assertIn("91.5/100", prompt)
+        self.assertIn("funny payoff", prompt.lower())
+        self.assertNotIn("copied VERBATIM and CONTIGUOUSLY", prompt)
+
+    def test_metadata_failure_is_explicit_and_never_uses_transcript_template_as_ai_copy(self):
+        result = post_metadata.build_metadata_failure_copy("@creator")
+        self.assertTrue(result["needs_review"])
+        self.assertEqual(result["provider"], "generation failed")
+        self.assertIn("AI provider could not generate", result["description"])
+        self.assertNotIn("too fragmented", result["description"].lower())
+        self.assertNotIn("transcript", result["description"].lower())
+
+    def test_find_peaks_retains_reason_for_the_selected_scored_moment(self):
+        engine = autoclip.Engine(
+            autoclip.clean_cfg({"compute_device": "cpu", "clips_per_chunk": 0, "min_score": 70}),
+            lambda *_: None,
+        )
+        engine.rms_per_second = lambda _path: autoclip.np.ones(120)
+        reason = "A sudden reversal followed by a shocked reaction creates a strong payoff."
+        with patch.object(autoclip, "load_custom", return_value=[]), \
+             patch.object(autoclip, "load_ai_settings", return_value={"provider": "gemini"}), \
+             patch.object(autoclip, "select_moments", return_value=[(35, 95.0, reason)]):
+            picks, duration = engine.find_peaks("clip.mp4", [(35, 36, "wow!")])
+        self.assertEqual(duration, 120)
+        self.assertIn((35, 95.0), picks)
+        self.assertEqual(engine.ai_highlight_reasons[35], reason)
+
+
+    def test_renderer_does_not_substitute_transcript_when_ai_provider_is_unconfigured(self):
+        engine = autoclip.Engine(autoclip.clean_cfg({"compute_device": "cpu"}), lambda *_: None)
+        engine.ai_cfg_for_render = {
+            "provider": "gemini",
+            "gemini_model": "gemini-3.1-flash-lite",
+        }
+        engine.transcribe_metadata_clip = MagicMock(
+            return_value="A recovered transcript that must not become the post description."
+        )
+        words = [
+            (0.1, 0.3, "The"), (0.3, 0.6, "player"), (0.6, 0.9, "drives"),
+            (0.9, 1.2, "the"), (1.2, 1.5, "car"), (1.5, 1.8, "down"),
+            (1.8, 2.1, "the"), (2.1, 2.4, "hill"), (2.4, 2.7, "and"),
+            (2.7, 3.0, "everyone"), (3.0, 3.3, "starts"), (3.3, 3.6, "laughing"),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            engine.out_dir = output
+
+            def fake_run(command, cwd, **_kwargs):
+                (Path(cwd) / command[-1]).write_bytes(b"test video")
+                return types.SimpleNamespace(returncode=0, stderr="")
+
+            with patch.object(autoclip, "OUT", output), \
+                 patch.object(autoclip, "make_ass"), \
+                 patch.object(autoclip, "run", side_effect=fake_run), \
+                 patch.object(autoclip, "ffmpeg_cuda_decode_args", return_value=[]), \
+                 patch.object(autoclip, "has_nvenc", return_value=False), \
+                 patch.object(autoclip, "ffmpeg_exe", return_value="ffmpeg"), \
+                 patch.object(autoclip, "generate_social_copy") as generate:
+                engine.render(
+                    "source_recording.mp4", 0, 8, words, "unconfigured_clip",
+                    viral_score=88.4,
+                    highlight_reason="The car's sudden downhill roll creates the payoff.",
+                )
+
+            sidecar = (output / "unconfigured_clip.txt").read_text(encoding="utf-8")
+            self.assertEqual(sidecar.splitlines()[0], "AI Metadata Needs Review")
+            self.assertIn("AI provider could not generate its title and description", sidecar)
+            self.assertNotIn("recovered transcript", sidecar.lower())
+            self.assertNotIn("player drives the car", sidecar.lower())
+            self.assertTrue(autoclip.clip_needs_review(output / "unconfigured_clip.mp4"))
+            generate.assert_not_called()
+            engine.transcribe_metadata_clip.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

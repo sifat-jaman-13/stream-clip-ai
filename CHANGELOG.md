@@ -1,5 +1,18 @@
 ## [Unreleased]
 
+## [4.2.3] - 2026-11-29
+
+### Fixed
+- Preserve each AI-selected highlight's editorial reason alongside its calibrated viral score and pass both into clip metadata generation.
+- Generate original AI titles and descriptions after viral-score selection, focused on the specific scored moment rather than rewriting or dumping its transcript.
+- Pass the same score and highlight reason into the Whisper large-v3 recovery attempt before asking the AI writer to regenerate metadata.
+- Stop substituting transcript-derived descriptions when the AI provider is unconfigured or generation fails; render the clip, mark the metadata for review, and block automatic publishing until valid AI copy exists.
+
+### Tests
+- Add regression coverage for score/reason propagation from highlight selection through rendering and AI metadata generation.
+- Verify the no-credential path does not use transcript text as public post copy and keeps the clip in review.
+- Update AI prompt and render expectations for original, selected-moment metadata.
+
 ## [4.2.2] - 2026-11-29
 
 ### Fixed

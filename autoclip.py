@@ -34,11 +34,10 @@ import numpy as np
 from ai_highlights import (AIAnalysisCancelled, AIProviderError, DEFAULT_GEMINI_MODEL,
                            DEFAULT_HUGGINGFACE_MODEL, RETIRED_GEMINI_MODELS,
                            ollama_models, select_moments, test_provider)
-from post_metadata import (DEFAULT_GEMINI_COPY_MODEL, build_hook_word_copy,
-                            build_transcript_fallback, generate_social_copy,
-                            social_copy_provider_configured)
+from post_metadata import (DEFAULT_GEMINI_COPY_MODEL, build_metadata_failure_copy,
+                            generate_social_copy, social_copy_provider_configured)
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.2.2"
+APP_VERSION = "4.2.3"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -3411,6 +3410,7 @@ class Engine:
     def find_peaks(self, path, words):
         self.best_score = 0.0
         self.ai_strict_no_clip = False
+        self.ai_highlight_reasons = {}
         rms = self.rms_per_second(path)
         n = len(rms)
         if n < 10:
@@ -3456,12 +3456,20 @@ class Engine:
             self.log(f"Highlight analysis starting with {mode}; analyzing the full transcript in {ai_cfg['ai_window_minutes']}-minute windows.")
             self.status(f"Finding viral moments with {mode}...", "transcribing", 100)
             try:
-                ai_picks = select_moments(provider, words, n, ai_cfg, self.log, self.ai_cancel.is_set)
+                ai_picks = select_moments(
+                    provider, words, n, ai_cfg, self.log, self.ai_cancel.is_set,
+                    include_reasons=True,
+                )
                 if ai_picks:
                     ai_score = np.zeros(n, dtype=float)
-                    for second, value in ai_picks:
+                    for moment in ai_picks:
+                        second, value = moment[:2]
+                        reason = str(moment[2]).strip() if len(moment) > 2 else ""
                         if 0 <= int(second) < n:
-                            ai_score[int(second)] = max(ai_score[int(second)], float(value))
+                            second = int(second)
+                            ai_score[second] = max(ai_score[second], float(value))
+                            if reason:
+                                self.ai_highlight_reasons[second] = reason
                     score = ai_score
                     self.log(f"AI highlight analysis returned {len(ai_picks)} transcript highlights; scores were calibrated against nearby transcript engagement before applying the viral-score floor.")
                 else:
@@ -3495,7 +3503,8 @@ class Engine:
         return picks, n
 
     # ---- render
-    def render(self, src, start, end, words, name, metadata_words=None):
+    def render(self, src, start, end, words, name, metadata_words=None,
+               viral_score=None, highlight_reason=""):
         cfg = self.cfg
         words = censor_transcript_words(
             words, enabled=cfg.get("profanity_filter_enabled", True),
@@ -3582,54 +3591,60 @@ class Engine:
             ai_cfg = getattr(self, "ai_cfg_for_render", None)
             if not isinstance(ai_cfg, dict):
                 ai_cfg = load_ai_settings()
-            # Reuse the exact provider selected for highlight detection; there is no separate copy provider.
             provider = str(ai_cfg.get("provider", "gemini")).strip().lower()
-            if metadata_transcript and provider in {"ollama", "gemini", "huggingface", "custom", "openai", "anthropic"}:
-                if social_copy_provider_configured(ai_cfg):
-                    post_copy = generate_social_copy(metadata_transcript, tag, ai_cfg, log=self.log)
-                else:
-                    self.log(
-                        f"{provider.title()} social-copy credentials/model are not configured; "
-                        "using transcript-grounded fallback instead of claiming AI copy was generated."
-                    )
-                    post_copy = build_transcript_fallback(metadata_transcript, tag)
-            elif metadata_transcript and provider == "hooks":
-                self.log("Hook words is selected; the strongest exact hook phrase is used as the title.")
-                hook_terms = dict(load_custom())
-                hook_terms.update({term: 1.0 for term in HYPE_WORDS | HYPE_PHRASES})
-                post_copy = build_hook_word_copy(metadata_transcript, tag, hook_terms)
+            provider_configured = social_copy_provider_configured(ai_cfg)
+            if metadata_transcript and provider_configured:
+                self.log(
+                    f"Generating AI title and description for the selected {float(viral_score or 0):.1f}/100 "
+                    f"viral moment with {provider.title()}."
+                )
+                post_copy = generate_social_copy(
+                    metadata_transcript, tag, ai_cfg, log=self.log,
+                    viral_score=viral_score, highlight_reason=highlight_reason,
+                )
+            elif not provider_configured:
+                self.log(
+                    f"{provider.title()} social-copy credentials/model are not configured; "
+                    "AI metadata will remain pending instead of substituting transcript text."
+                )
         except Exception as exc:
             provider = str(ai_cfg.get("provider", "unknown")).lower()
             self.log(
-                f"{provider.title()} post copy unavailable or failed validation; "
-                f"using concise transcript fallback: {str(exc)[:220]}"
+                f"{provider.title()} AI title/description generation failed: {str(exc)[:220]}. "
+                "Trying one high-accuracy transcript recovery before marking metadata for review."
             )
-            if transcript:
-                post_copy = build_transcript_fallback(transcript, tag)
-        if not post_copy or post_copy.get("needs_review"):
+
+        # The rendered clip may provide a cleaner ASR pass than the original live segment.
+        # Re-run the AI writer with the same selected score/reason; never use ASR text as social copy.
+        if (not post_copy or post_copy.get("needs_review")) and social_copy_provider_configured(ai_cfg):
             try:
-                self.log("First-pass post copy is incomplete; retrying metadata transcription on the rendered clip with Whisper large-v3.")
+                self.log(
+                    "AI post copy is incomplete; retrying metadata transcription on the rendered clip "
+                    "with Whisper large-v3 before asking the AI writer again."
+                )
                 recovered_transcript = self.transcribe_metadata_clip(self.out_dir / tmp)
                 if recovered_transcript and recovered_transcript.casefold() != metadata_transcript.casefold():
-                    recovered_copy = None
-                    if social_copy_provider_configured(ai_cfg):
-                        try:
-                            recovered_copy = generate_social_copy(recovered_transcript, tag, ai_cfg, log=self.log)
-                        except Exception as exc:
-                            self.log(f"High-accuracy AI post copy was unavailable; using transcript-grounded copy: {str(exc)[:180]}")
-                    if not recovered_copy:
-                        recovered_copy = build_transcript_fallback(recovered_transcript, tag)
-                    if recovered_copy:
-                        post_copy = recovered_copy
-                        metadata_transcript = recovered_transcript
-                        transcript = recovered_transcript
-                        self.log("Replaced the generic first-pass review copy with metadata from the recovered clip transcript.")
+                    recovered_copy = generate_social_copy(
+                        recovered_transcript, tag, ai_cfg, log=self.log,
+                        viral_score=viral_score, highlight_reason=highlight_reason,
+                    )
+                    post_copy = recovered_copy
+                    metadata_transcript = recovered_transcript
+                    transcript = recovered_transcript
+                    self.log("AI-generated title and description were regenerated from the recovered clip transcript.")
             except Stopped:
                 raise
             except Exception as exc:
-                self.log(f"High-accuracy metadata retry could not complete; retaining review copy: {str(exc)[:220]}")
-        if post_copy and post_copy.get("needs_review"):
-            self.log("Transcript copy is low-confidence. Review this clip's title and description before posting.")
+                self.log(
+                    f"High-accuracy AI metadata retry failed: {str(exc)[:220]}. "
+                    "The clip will be kept for manual metadata review."
+                )
+
+        if not post_copy:
+            post_copy = build_metadata_failure_copy(tag)
+            self.log("AI title/description could not be generated. The rendered clip is held for review and cannot auto-publish.")
+        if post_copy.get("needs_review"):
+            self.log("AI metadata needs review before this clip can be published.")
         if post_copy and cfg.get("profanity_filter_enabled", True):
             post_copy = dict(post_copy)
             extra_terms = cfg.get("profanity_filter_words", "")
@@ -3741,7 +3756,11 @@ class Engine:
             self.status(f"Rendering clip {i} of {len(peaks)} (hype score {sc:.1f})...", "rendering",
                         int((i - 1) / max(1, len(peaks)) * 100))
             try:
-                self.render(path, start, end, words, name, raw_words)
+                self.render(
+                    path, start, end, words, name, raw_words,
+                    viral_score=sc,
+                    highlight_reason=getattr(self, "ai_highlight_reasons", {}).get(int(p), ""),
+                )
                 completed_clip = self.out_dir / f"{name}.mp4"
                 if not completed_clip.is_file() or completed_clip.stat().st_size <= 0:
                     raise RuntimeError("The renderer returned without creating a complete clip file.")

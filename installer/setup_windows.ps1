@@ -225,6 +225,7 @@ function Find-SupportedPython([string]$RequirementsPath) {
     if ($supported.Count -eq 0) { return $null }
     $ordered = @($supported | Sort-Object -Property @{ Expression = { [version]$_.Version }; Descending = $true })
     foreach ($candidate in $ordered) {
+        Write-Host "Checking Python $($candidate.Version) with a non-installing dependency resolution..." -ForegroundColor DarkGray
         if (Test-PythonDependencyCompatibility $candidate $RequirementsPath) {
             Write-Host "Using compatible Python $($candidate.Version): $($candidate.Executable)" -ForegroundColor Green
             return $candidate

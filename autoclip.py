@@ -6288,13 +6288,47 @@ def parse_json_object(raw):
     return body
 
 
-def schedule_quit_after_response(delay=0.8):
+def schedule_quit_after_response(delay=2.0):
     """Signal application shutdown after the API response has been returned to ASGI."""
     timer = threading.Timer(max(0.25, float(delay)), QUIT.set)
     timer.daemon = True
     timer.name = "streamsnip-quit-after-response"
     timer.start()
     return timer
+
+
+def run_shutdown_steps_bounded(steps, timeout=8.0):
+    """Run potentially lock-blocked cleanup without trapping the app's main thread."""
+    completed = threading.Event()
+
+    def cleanup():
+        try:
+            for label, callback in steps:
+                try:
+                    callback()
+                except Exception as exc:
+                    print(
+                        f"Shutdown step failed ({label}): {type(exc).__name__}: {exc}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+        finally:
+            completed.set()
+
+    worker = threading.Thread(
+        target=cleanup,
+        daemon=True,
+        name="streamsnip-bounded-shutdown",
+    )
+    worker.start()
+    finished = completed.wait(max(0.1, float(timeout)))
+    if not finished:
+        print(
+            "Shutdown cleanup exceeded its time budget; closing the app anyway.",
+            file=sys.stderr,
+            flush=True,
+        )
+    return finished
 
 
 _CLIP_THUMBNAIL_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="clip-thumbnail")
@@ -6882,8 +6916,8 @@ class AppRoutes:
                 if path == "/api/update_components":
                     return self._send(200, update_components())
                 if path == "/api/quit":
-                    CORE.stop(True)
-                    CORE.stop_all_creators()
+                    # A capture/creator worker may hold CORE.lock. Acknowledge Quit
+                    # first; the main lifecycle thread performs cleanup afterwards.
                     cancel_window_close_shutdown()
                     self._send(200, {"ok": True, "shutting_down": True})
                     schedule_quit_after_response()
@@ -7035,18 +7069,37 @@ def main():
     except KeyboardInterrupt:
         pass
     cancel_window_close_shutdown()
-    CORE.shutdown()
-    try:
-        time.sleep(0.3)
-    except KeyboardInterrupt:
-        pass
+    # Cleanup may wait on a capture/creator lock. Never let that prevent Quit.
+    run_shutdown_steps_bounded((
+        ("child processes", shutdown_child_processes),
+        ("creator monitors", CORE.stop_all_creators),
+        ("core", CORE.shutdown),
+    ), timeout=8.0)
     server.should_exit = True
-    server_thread.join(timeout=10)
+    server_thread.join(timeout=5)
     if server_thread.is_alive():
         server.force_exit = True
         server_thread.join(timeout=2)
-    # Keep the single-instance lock until the HTTP server has fully stopped.
-    shutdown_runtime_resources(wait=True)
+    # Do not wait indefinitely for thumbnail workers during application exit.
+    shutdown_runtime_resources(wait=False)
+    lingering = [
+        thread for thread in threading.enumerate()
+        if thread is not threading.current_thread()
+        and thread.is_alive()
+        and not thread.daemon
+    ]
+    if lingering:
+        names = ", ".join(thread.name for thread in lingering[:8])
+        print(
+            f"Exiting with non-daemon workers still stopping: {names}",
+            file=sys.stderr,
+            flush=True,
+        )
+        sys.stdout.flush()
+        sys.stderr.flush()
+        # The process owns these workers; a hard exit prevents orphaned UI/backend
+        # processes when a third-party worker refuses to release during shutdown.
+        os._exit(0)
 
 if __name__ == "__main__":
     main()

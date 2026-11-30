@@ -16,10 +16,7 @@ class PostMetadataTests(unittest.TestCase):
         )
         self.valid_response = {
             "title": "The Car Rolls Down the Hill and Everyone Laughs",
-            "description": (
-                "“It suddenly rolled down the hill.”\n\n"
-                "Everyone starts laughing as the streamer watches the car roll away and cannot believe it."
-            ),
+            "description": "The car rolls down the hill, and everyone laughs at the streamer’s reaction.",
             "hashtags": ["#funny"],
         }
         self.payload = {
@@ -153,7 +150,8 @@ class PostMetadataTests(unittest.TestCase):
         self.assertIn("35–75 characters preferred", prompt)
         self.assertIn("Do not use vague templates", prompt)
         self.assertIn("copy it VERBATIM and CONTIGUOUSLY", prompt)
-        self.assertIn("normally 20–50 words", prompt)
+        self.assertIn("8–20 words preferred; 25 words maximum", prompt)
+        self.assertIn("ONE short, natural sentence", prompt)
         self.assertIn("not a transcript rewrite", prompt)
         self.assertIn("Known creator credit: @creator", prompt)
         self.assertIn("3–5 specific, transcript-grounded topical hashtags", prompt)
@@ -450,23 +448,21 @@ class PostMetadataTests(unittest.TestCase):
         self.assertTrue(result["needs_review"])
         self.assertNotEqual(result["description"], response["description"])
 
-    def test_title_case_emoji_and_two_part_description_are_accepted(self):
+    def test_title_case_emoji_and_short_description_are_accepted(self):
         transcript = (
             "He was talking about an old car. Remember how it used to take you forever to hotwire a car? "
             "He tries to deny the whole story, and says it wasn't his car."
         )
         response = {
             "title": "He Tries to Deny an Old Hotwire Story 💀😂",
-            "description": (
-                "“Remember how it used to take you forever to hotwire a car?” 💀\n\n"
-                "He tries to deny the whole story and says the car was not his."
-            ),
+            "description": "He denies the old hotwire story and says the car was not his.",
             "hashtags": ["#funny"],
         }
         with patch.object(post_metadata, "_provider_response", return_value=response):
             result = post_metadata.generate_social_copy(transcript, "@creator", {"provider": "ollama"})
         self.assertEqual(result["title"], response["title"])
-        self.assertIn("“Remember how it used to take you forever", result["description"])
+        self.assertLessEqual(len(result["description"].split()), 25)
+        self.assertIn("hotwire story", result["description"])
         self.assertEqual(
             result["hashtags"],
             ["#shorts", "#fyp", "#streamer"],
@@ -557,7 +553,7 @@ class PostMetadataTests(unittest.TestCase):
     def test_highlight_reason_cannot_validate_invented_race_details(self):
         transcript = "I can't believe that happened bro, what was that?"
         reason = "A race car launches at the start of the Monaco Grand Prix and crashes."
-        with self.assertRaisesRegex(post_metadata.AIProviderError, "two concrete details"):
+        with self.assertRaisesRegex(post_metadata.AIProviderError, "selected clip"):
             post_metadata._validate_transcript_grounding(
                 "Immediate Chaos at the Start of the Race",
                 "The race car launches at the Monaco Grand Prix before a dramatic crash.",
@@ -583,18 +579,16 @@ class PostMetadataTests(unittest.TestCase):
             {
                 "title": "Outfit Comment",
                 "description": (
-                    "The streamer mentions outfit storage in a two-seater car, then asks JJ "
-                    "about being obsessed and makes a quick-kiss remark. The sudden shift "
-                    "from car talk to banter makes the exchange stand out."
+                    "The streamer jokes about outfit storage in a two-seater, then turns "
+                    "the chat into a quick-kiss remark to JJ."
                 ),
                 "hashtags": ["#funny"],
             },
             {
                 "title": "Two-Seater and Quick-Kiss Remark",
                 "description": (
-                    "The streamer mentions outfit storage in a two-seater car, then asks JJ "
-                    "about being obsessed and makes a quick-kiss remark. The sudden shift "
-                    "from car talk to banter makes the exchange stand out."
+                    "The streamer jokes about outfit storage in a two-seater, then turns "
+                    "the chat into a quick-kiss remark to JJ."
                 ),
                 "hashtags": ["#funny"],
             },
@@ -617,11 +611,12 @@ class PostMetadataTests(unittest.TestCase):
             "CORRECTION REQUIRED FROM YOUR PREVIOUS RESPONSE:", 1
         )[1].split("TRANSCRIPT START", 1)[0]
         self.assertIn(
-            "Use at least two of these transcript-grounded anchor phrases",
+            "EXACT SELECTED-MOMENT EVIDENCE WORDS",
             correction,
         )
         self.assertIn("two-seater", correction.lower())
-        self.assertIn("quick kiss", correction.lower())
+        self.assertIn("quick", correction.lower())
+        self.assertIn("kiss", correction.lower())
 
     def test_generate_social_copy_uses_specific_reason_when_gemini_and_ollama_fail(self):
         transcript = (
@@ -707,6 +702,87 @@ class PostMetadataTests(unittest.TestCase):
                     {"provider": "ollama", "ollama_model": "llama3.2:3b"},
                 )
         request.assert_not_called()
+
+    def test_copy_prompt_and_validator_enforce_short_single_sentence_description(self):
+        prompt = post_metadata.build_copy_prompt(
+            "The player thought the car was safe, then it rolled down the hill. Everyone laughed."
+        )
+        self.assertIn("8–20 words preferred; 25 words maximum", prompt)
+        self.assertNotIn("20–50 words", prompt)
+        post_metadata._validate_description_length(
+            "The car rolls downhill while the streamer reacts."
+        )
+
+        with self.assertRaisesRegex(post_metadata.AIProviderError, "5–25 words"):
+            post_metadata._validate_description_length(
+                "The streamer says the car is safe, then everyone laughs while the whole "
+                "thing turns into a long explanation that keeps going without adding any "
+                "useful detail or context for the selected moment."
+            )
+
+    def test_clean_title_corrects_obvious_grand_prix_asr_error(self):
+        self.assertEqual(
+            post_metadata._clean_title("Monaco Grompre Slipstream"),
+            "Monaco Grand Prix Slipstream",
+        )
+
+    def test_highlight_reason_fallback_builds_a_complete_title_for_fragmented_asr(self):
+        transcript = "There's been lag going on. They're already in my way. Watch and learn, y'all. Give it boost."
+        reason = (
+            "The streamer complains about lag and says other players are already in the way, "
+            "then tells viewers to watch and learn and asks for a boost."
+        )
+        result = post_metadata.build_transcript_fallback(
+            transcript, "@vizualizah", reason
+        )
+        self.assertEqual(result["title"], "Lag and Other Players Are Already in the Way")
+        self.assertFalse(result["title"].lower().endswith(("in", "to", "for", "and")))
+        self.assertTrue(result["needs_review"])
+        self.assertIn("lag", result["description"].lower())
+        self.assertIn("boost", result["description"].lower())
+
+    def test_fallback_title_preserves_common_game_acronyms(self):
+        result = post_metadata.build_transcript_fallback(
+            "NPCs driving into me. We love slipstream. Monaco Grand Prix.",
+            "@vizualizah",
+            "The streamer complains about NPCs driving into him and says he loves slipstream.",
+        )
+        self.assertTrue(result["title"].startswith("NPCs"))
+
+    def test_title_rejects_unsupported_chaos_claim(self):
+        with self.assertRaisesRegex(post_metadata.AIProviderError, "unsupported detail"):
+            post_metadata._validate_transcript_grounding(
+                "Counting to Six Before the Chaos Begins",
+                "The streamer counts to six, says they have so many, and reacts when they shoot.",
+                "One, two, three, four, five, six. They got so many. They shoot!",
+            )
+
+    def test_title_rejects_reversing_an_upward_count(self):
+        with self.assertRaisesRegex(post_metadata.AIProviderError, "reverses the count"):
+            post_metadata._validate_transcript_grounding(
+                "Counting Down Before the Shoot",
+                "After counting to six and noting that they have so many, the streamer reacts when they shoot.",
+                "One, two, three, four, five, six. They got so many. They shoot!",
+            )
+
+    def test_title_rejects_repeated_slipstream_fragment(self):
+        with self.assertRaisesRegex(post_metadata.AIProviderError, "repeats a fragment"):
+            post_metadata._validate_transcript_grounding(
+                "Monaco Slipstream Slip",
+                "The streamer says NPCs are driving into him and says he loves slipstream during the race.",
+                "NPCs driving into me. We love slipstream. Monaco Grand Prix.",
+            )
+
+    def test_description_rejects_story_sentences_with_only_token_sprinkles(self):
+        selected = "Crow should not be your mod. Enough cops in the city."
+        context = "The conversation is about moderation and the police department."
+        with self.assertRaisesRegex(post_metadata.AIProviderError, "description is too generic"):
+            post_metadata._validate_transcript_grounding(
+                "Crow Should Not Be Your Mod",
+                "After observing the lack of activity in the lobby, the streamer offers blunt advice for channel management.",
+                selected + " " + context,
+                selected_transcript=selected,
+            )
 
     def test_description_rejects_invented_secret_or_hidden_motive(self):
         with self.assertRaises(post_metadata.AIProviderError):

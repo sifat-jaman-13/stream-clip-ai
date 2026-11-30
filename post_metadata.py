@@ -36,6 +36,15 @@ def build_copy_prompt(transcript, creator_credit="", correction="", viral_score=
         if correction else ""
     )
     selected_context = ""
+    selected_anchors = _selected_anchor_terms(transcript, limit=10)
+    anchor_note = (
+        "\nEXACT SELECTED-MOMENT EVIDENCE WORDS (reuse naturally): "
+        + ", ".join(selected_anchors)
+        + ". Your title and description must clearly refer to this selected beat; "
+          "include at least two of these exact words in the description. "
+          "Do not replace every concrete term with broad synonyms.\n"
+        if selected_anchors else ""
+    )
     if viral_score is not None or str(highlight_reason or "").strip():
         try:
             score_text = f"{float(viral_score):.1f}/100" if viral_score is not None else "not supplied"
@@ -75,17 +84,18 @@ def build_copy_prompt(transcript, creator_credit="", correction="", viral_score=
         "- Do not use vague templates such as 'The Moment...', 'He Was Not Ready...', "
         "'What Happened Next...', or 'The Most Chaotic Way...'.\n"
         "- Never add unsupported ownership, causes, visual details, outcomes, or off-screen events.\n"
+        "- If the speaker says 'my car', paraphrase neutrally as 'the car' unless ownership is essential; do not change it to 'his car' or 'her car'.\n"
+        "- Do not turn one complaint about NPCs driving into someone into repeated collisions, a crash, damage, or a series of impacts.\n"
         "- Do not infer a chase, being followed, a kiss, a confrontation, a win/loss, or any plot event unless the transcript or highlight reason explicitly establishes it. A playful line is not proof that the corresponding action happened.\n"
         "- Avoid empty clickbait and headlines that merely say something was crazy or unexpected.\n\n"
-        "DESCRIPTION — write an original platform-ready explanation in your own words, 1–3 compact sentences "
-        "(normally 20–50 words). Explain what happens in this selected moment, include its specific context, "
-        "and make clear why the beat is interesting. Do not just repeat the title.\n"
+        "DESCRIPTION — write ONE short, natural sentence (8–20 words preferred; 25 words maximum). "
+        "Explain the selected moment clearly and naturally. Keep it punchy; do not pad it or repeat the title.\n"
         "- Do NOT copy the transcript as the description or turn it into a transcript dump.\n"
-        "- A short spoken quote is optional only when it adds value; if used, copy it VERBATIM and CONTIGUOUSLY "
+        "- Never quote a garbled, fragmentary, or nonsensical ASR phrase. A short spoken quote is optional only when it adds value; if used, copy it VERBATIM and CONTIGUOUSLY "
         "from the transcript, use quotation marks, and include no profanity. Do not force a quote.\n"
         "- Do not include profanity, asterisks, or redaction placeholders such as ****. If a memorable line "
         "contains profanity, paraphrase the moment cleanly in your own words instead.\n"
-        "- Use at least two specific details from the selected beat/context. If the transcript only contains a joke or suggestion, describe it as a remark/comment rather than claiming the action occurred.\n"
+        "- Use one or two specific details from the selected beat/context. If the transcript only contains a joke or suggestion, describe it as a remark/comment rather than claiming the action occurred.\n"
         "- Avoid generic filler, invented visuals, reactions, people, games, places, outcomes, causes, or dialogue.\n"
         "- Do not infer what is visible on screen, what a person is physically doing, or what happened in gameplay "
         "from a spoken remark alone. Describe jokes, suggestions, and instructions as speech unless the transcript "
@@ -97,7 +107,7 @@ def build_copy_prompt(transcript, creator_credit="", correction="", viral_score=
         "FINAL QUALITY CHECK BEFORE RETURNING:\n"
         "- Both fields describe the already-selected scored moment, not another topic elsewhere in the stream.\n"
         "- The title is an original headline, not copied dialogue.\n"
-        "- The description is an original explanation, not the transcript rephrased line by line.\n"
+        "- The description is one concise sentence, not a transcript dump, recap, or padded explanation.\n"
         "- Every factual claim is supported by the selected clip transcript or the supplied surrounding context.\n"
         "- The copy is specific, readable, natural, and usable as a real social post.\n\n"
         "HASHTAGS: return 3–5 specific, transcript-grounded topical hashtags. Prefer the game, creator niche, or exact event. "
@@ -105,7 +115,7 @@ def build_copy_prompt(transcript, creator_credit="", correction="", viral_score=
         "The app adds its standard platform tags separately.\n"
         "Return ONLY JSON with this exact shape: "
         "{\"title\":\"...\",\"description\":\"...\",\"hashtags\":[\"#topic1\",\"#topic2\",\"#topic3\"]}.\n"
-        + creator_note + correction_note +
+        + creator_note + correction_note + anchor_note +
         "SELECTED CLIP TRANSCRIPT START\n" + transcript + "\nSELECTED CLIP TRANSCRIPT END\n"
         + ("SURROUNDING FIVE-MINUTE CONTEXT START\n" + context_transcript + "\nSURROUNDING FIVE-MINUTE CONTEXT END\n" if context_transcript else "")
     )
@@ -353,11 +363,19 @@ def _fallback_title_case(value):
         lower = core.lower()
         converted = lower if index and lower in small else lower[0].upper() + lower[1:]
         result.append(word.replace(core, converted, 1))
-    return " ".join(result)
+    title = " ".join(result)
+    title = title.replace("Npcs", "NPCs").replace("Gta", "GTA")
+    return title
+
+
+def _correct_common_asr_terms(value):
+    text = str(value or "")
+    # Whisper sometimes collapses "Grand Prix" into a single phonetic token.
+    return re.sub(r"\bgrompre\b", "Grand Prix", text, flags=re.I)
 
 
 def _clean_title(value):
-    title = str(value or "").strip()
+    title = _correct_common_asr_terms(value).strip()
     title = re.sub(r"^\s*(?:title\s*:\s*)", "", title, flags=re.I)
     title = " ".join(title.split()).strip(" .,:;")
     if len(title) > 100:
@@ -368,7 +386,7 @@ def _clean_title(value):
 
 
 def _clean_description(value):
-    description = str(value or "").strip().replace("\r\n", "\n").replace("\r", "\n")
+    description = _correct_common_asr_terms(value).strip().replace("\r\n", "\n").replace("\r", "\n")
     description = re.sub(r"^\s*(?:description\s*:\s*)", "", description, flags=re.I)
     description = re.sub(r"\x60{3}(?:[a-zA-Z]+)?|\x60{3}", "", description)
     lines = [re.sub(r"[ \t]+", " ", line).strip() for line in description.splitlines()]
@@ -383,12 +401,21 @@ def _clean_description(value):
     description = re.sub(r"\n{3,}", "\n\n", description).strip()
     if len(description) > 700:
         description = (description[:697].rsplit(" ", 1)[0].rstrip(" ,;:-") or description[:697].rstrip()) + "..."
-    if description and description[-1] not in ".!?":
+    if description and not re.search(r"[.!?][\\\"”]$", description) and description[-1] not in ".!?":
         last_codepoint = ord(description[-1])
         ends_with_emoji = last_codepoint >= 0x1F000 or 0x2600 <= last_codepoint <= 0x27BF
         if not ends_with_emoji:
             description += "."
     return description
+
+
+def _validate_description_length(description):
+    """Keep generated post descriptions short enough for a clean social caption."""
+    word_count = len(re.findall(r"\b[\w'-]+\b", str(description or "")))
+    if word_count < 5 or word_count > 25:
+        raise AIProviderError(
+            f"The description must be one short sentence of 5–25 words; received {word_count}."
+        )
 
 
 def _validate_description_structure(description):
@@ -432,15 +459,61 @@ def _grounding_tokens(value):
     words = re.findall(r"[a-z0-9']+", str(value or "").lower())
     result = set()
     for word in words:
-        if len(word) < 4 or word in stop:
+        if len(word) < 3 or word in stop:
             continue
         if word.endswith("'s") and len(word) > 5:
             word = word[:-2]
         elif word.endswith("ies") and len(word) > 5:
             word = word[:-3] + "y"
+        elif word.endswith("ing") and len(word) > 6 and word not in {
+            "something", "anything", "nothing", "everything",
+        }:
+            word = word[:-3]
+            if len(word) > 3 and word[-1] == word[-2]:
+                word = word[:-1]
+        elif word.endswith("ed") and len(word) > 5:
+            word = word[:-2]
         elif word.endswith("s") and len(word) > 4:
             word = word[:-1]
+        # Normalize a few common streamer/gameplay paraphrases so a correct
+        # description is not rejected just because ASR and prose use inflections.
+        word = {
+            "officer": "cop",
+            "police": "cop",
+            "robbery": "rob",
+            "robber": "rob",
+        }.get(word, word)
         result.add(word)
+    return result
+
+
+def _selected_anchor_terms(transcript, limit=10):
+    """Return distinctive exact words from the selected clip, preserving their spelling."""
+    stop = {
+        "guys", "bro", "right", "almost", "something", "difference", "sudden",
+        "moment", "streamer", "creator", "remark", "comment", "question",
+        "asks", "asked", "mentions", "mention", "talk", "then", "before",
+        "after", "about", "here", "there", "really", "just", "like",
+        "yeah", "okay", "thank", "thanks", "hello", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "got", "what", "whats",
+        "ooh", "look", "they", "theyre", "they're", "already", "way", "man", "hey", "been", "going",
+        "feel", "yall", "stay", "embarrassed", "god", "wow", "ill", "catch", "number",
+        "cool", "oh", "my", "why", "you", "guys", "all", "halfway", "through", "this",
+        "hate", "bro", "we", "love", "into", "car", "cars", "right", "here", "court", "that", "day", "let", "easy", "mustnt", "mustn't", "ficking", "bulls", "anything", "slip", "stream", "ill", "i'll", "dont", "don't", "can't", "that's", "one's", "fucking", "fuck", "shit", "embarrass",
+        "y'all", "should", "buy", "embarrassed",
+    }
+    result = []
+    seen = set()
+    for word in re.findall(r"[A-Za-z0-9]+(?:[-'][A-Za-z0-9]+)*", _correct_common_asr_terms(transcript)):
+        normalized = _grounding_tokens(word)
+        if not normalized:
+            continue
+        key = next(iter(normalized))
+        if key in stop or key in seen or key.isdigit():
+            continue
+        seen.add(key)
+        result.append(word)
+        if len(result) >= max(1, int(limit)):
+            break
     return result
 
 
@@ -475,7 +548,7 @@ def _grounded_title_anchor_phrases(transcript, highlight_reason=""):
                 score = (
                     len(tokens) * 100
                     + sum(min(len(token), 12) for token in tokens)
-                    + (25 if "-" in phrase else 0)
+                    + (150 if "-" in phrase else 0)
                     + (10 if source_text == highlight_reason else 0)
                 )
                 identity = frozenset(tokens)
@@ -486,12 +559,18 @@ def _grounded_title_anchor_phrases(transcript, highlight_reason=""):
     return [phrase for _score, phrase in ranked[:5]]
 
 
-def _validate_transcript_grounding(title, description, transcript, highlight_reason=""):
+def _validate_transcript_grounding(title, description, transcript, highlight_reason="",
+                                   selected_transcript=None):
     """Reject generic headlines and unsupported claims in selected-moment copy."""
     source = re.sub(r"\s+", " ", str(transcript or "")).lower()
+    selected_source = re.sub(
+        r"\s+", " ", str(selected_transcript if selected_transcript is not None else transcript or "")
+    ).lower()
     # Never let the AI-generated highlight explanation validate its own claims.
-    # The selected and surrounding transcripts are the only evidence sources.
+    # Context may clarify setup, but copy must still retain evidence from the
+    # selected clip rather than borrowing a nearby unrelated topic.
     source_tokens = _grounding_tokens(source)
+    selected_tokens = _grounding_tokens(selected_source)
     title_lower = str(title or "").strip().lower()
     if re.match(
         r"^(?:the moment\b|what happened next\b|the most chaotic way\b|"
@@ -502,15 +581,30 @@ def _validate_transcript_grounding(title, description, transcript, highlight_rea
             "The title used a generic clickbait template instead of naming the specific clip moment."
         )
 
+    if re.search(r"\bslipstream\s+slip\b", title_lower):
+        raise AIProviderError("The title repeats a fragment of the word Slipstream; write a clean headline.")
+
+    if (
+        "counting down" in title_lower
+        and re.search(r"\bone[, ]+two[, ]+three\b", source)
+        and "counting down" not in source
+    ):
+        raise AIProviderError("The title reverses the count spoken in the selected clip.")
+
     title_tokens = _grounding_tokens(title)
+    if not title_tokens.intersection(selected_tokens):
+        raise AIProviderError(
+            "The title does not name a concrete detail from the selected clip; use a selected-moment anchor."
+        )
     title_word_count = len(str(title or "").split())
     if title_word_count > 12:
         raise AIProviderError(
             "The title is a transcript dump; write one short headline, not a list of speech fragments."
         )
-    if len(title_tokens.intersection(source_tokens)) < 2:
+    minimum_title_anchors = 1 if len(_selected_anchor_terms(selected_source, limit=10)) < 3 else 2
+    if len(title_tokens.intersection(source_tokens)) < minimum_title_anchors:
         raise AIProviderError(
-            "The title does not contain at least two concrete details supported by this clip's transcript."
+            f"The title does not contain at least {minimum_title_anchors} concrete details supported by this clip's transcript."
         )
 
     unsupported_claims = {
@@ -521,6 +615,8 @@ def _validate_transcript_grounding(title, description, transcript, highlight_rea
         "attached", "fitted", "exploded", "explosion", "burned", "burnt", "smashed",
         "wrecked", "item", "consequence", "devastating",
         "malfunction", "malfunctioning", "malfunctioned", "mechanical",
+        "enemy", "enemies", "opponent", "opponents", "opposition", "looting", "loot", "gear",
+        "embarrassed", "chaos", "chaotic", "mayhem", "intense", "frantic", "dramatic", "shootout",
         "recover", "recovered", "recovery", "stranded", "rescued", "rescue",
     }
     output_words = set(re.findall(r"[a-z0-9-]+", (title_lower + " " + str(description or "").lower())))
@@ -546,6 +642,18 @@ def _validate_transcript_grounding(title, description, transcript, highlight_rea
         "trying to hide", "tries to hide", "trying to protect", "tries to protect",
         "complies", "complying", "keeping her eyes", "eyes off", "off the scene", "large group", "items",
         "secret", "mystery", "tally", "maintain the", "manages to", "attempts to",
+        "scavenging", "stunned to find", "scrambles to collect", "upgrade his loadout",
+        "scattered on the ground", "overwhelming number of enemies", "turns gruesome",
+        "tense cinematic", "chaos of the encounter", "race kicks off", "crowd the track",
+        "frantic scramble", "total disaster", "aggressive ai drivers", "constant collisions",
+        "chaotic traffic", "takes a turn for the worse", "looting for gear",
+        "number's cool", "number is cool", "slipstream slip",
+        "poor moderation", "keep things running smoothly", "tension peaks",
+        "tense moment of realization", "immediate action", "reacts instantly",
+        "embarrassed state", "state of the match", "overcome the embarrassed",
+        "too many enemies", "enemies nearby", "opponents", "police activity",
+        "empty streets", "absence of police", "nearby enemies", "situation escalates",
+        "counting down", "tension breaks", "high-energy sequence", "sequence of anticipation",
     )
     unsupported_inference = [phrase for phrase in inferred_phrases
                              if phrase in description_lower and phrase not in source]
@@ -561,6 +669,15 @@ def _validate_transcript_grounding(title, description, transcript, highlight_rea
     if len(explanation_tokens.intersection(source_tokens)) < 2:
         raise AIProviderError(
             "The description is too generic or does not explain at least two details supported by this clip."
+        )
+
+    # Require multiple exact details from the selected beat across the description.
+    # Surrounding context can clarify setup, but cannot replace the clip's subject.
+    description_anchors = explanation_tokens.intersection(selected_tokens)
+    if len(description_anchors) < 3:
+        raise AIProviderError(
+            "The description does not use enough exact evidence from the selected clip. "
+            "Name at least three concrete details from the selected moment."
         )
 
     generic_phrases = (
@@ -695,11 +812,14 @@ def _generate_valid_copy(transcript, creator_credit, config, log, provider_label
         try:
             if len(title) < 12:
                 raise AIProviderError("AI generated a title that was too short or incomplete.")
-            if len(description) < 30:
-                raise AIProviderError("AI generated a description that was too short.")
+            _validate_description_length(description)
             _validate_description_structure(description)
             _validate_transcript_grounding(
-                title, description, (context_transcript + " " + transcript).strip(), highlight_reason=highlight_reason
+                title,
+                description,
+                (context_transcript + " " + transcript).strip(),
+                highlight_reason=highlight_reason,
+                selected_transcript=transcript,
             )
             evidence_transcript = (context_transcript + " " + transcript).strip()
             _reject_unsupported_ownership_claims(title, description, evidence_transcript)
@@ -1017,16 +1137,22 @@ def _highlight_reason_review_copy(transcript, creator_credit="", highlight_reaso
         "", title_source, flags=re.I
     )
     title_source = re.sub(
-        r"^(?:points out|realizes|notices|explains|mentions|asks|reacts to|is surprised by)\s+(?:that\s+)?",
+        r"^(?:points out|realizes|notices|explains|mentions|asks|reacts to|is surprised by|"
+        r"complains about|complains that|jokes that|says that)\s+(?:that\s+)?",
         "", title_source, flags=re.I
     )
+    title_source = re.sub(r"\b(?:says|tells|asks)\b", "", title_source, flags=re.I)
+    title_source = re.sub(r"\s+", " ", title_source).strip()
     first_clause = re.split(
         r"[,;:—–]|\b(?:then|while|because|which)\b",
         title_source, maxsplit=1, flags=re.I
     )[0].strip().rstrip(" .")
     words = first_clause.split()
     if len(words) > 10:
-        first_clause = " ".join(words[:10])
+        words = words[:10]
+        while words and words[-1].casefold() in _FALLBACK_BAD_ENDINGS:
+            words.pop()
+        first_clause = " ".join(words)
     title = _fallback_title_case(first_clause)
     if len(title.split()) < 3:
         anchors = []
@@ -1043,10 +1169,11 @@ def _highlight_reason_review_copy(transcript, creator_credit="", highlight_reaso
         return None
     if len(title) > 90:
         title = title[:87].rsplit(" ", 1)[0].rstrip(" .,:;!?-") + "..."
-    description = reason
-    if description[-1:] not in ".!?":
-        description += "."
-    description += " The transcript is fragmented, so review the clip before posting."
+    description_words = reason.split()
+    if len(description_words) > 25:
+        # Remove low-value filler before truncating so the core moment survives.
+        description_words = [word for word in description_words if word.casefold() != "already"]
+    description = " ".join(description_words[:25]).rstrip(" ,;:-") + "."
     result = {
         "title": title,
         "description": _clean_description(description),
@@ -1065,7 +1192,7 @@ def build_transcript_fallback(transcript, creator_credit="", highlight_reason=""
     if not text:
         result = {
             "title": "A Stream Moment Needs Review",
-            "description": "The speech transcript is too unclear to create reliable post copy. Review this clip before posting.",
+            "description": "The speech is unclear; review this clip before posting.",
             "hashtags": [],
             "provider": "transcript fallback",
             "needs_review": True,

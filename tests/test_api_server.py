@@ -89,6 +89,29 @@ async def asgi_request(app, method="GET", path="/api/legacy", headers=None, body
 
 
 class APIServerTests(unittest.TestCase):
+    def test_bounded_shutdown_does_not_wait_forever_for_a_blocked_worker(self):
+        started = threading.Event()
+        release = threading.Event()
+
+        def blocked_cleanup():
+            started.set()
+            release.wait(2)
+
+        try:
+            finished = autoclip.run_shutdown_steps_bounded(
+                (("blocked test worker", blocked_cleanup),), timeout=0.05
+            )
+            self.assertFalse(finished)
+            self.assertTrue(started.wait(1))
+            workers = [
+                thread for thread in threading.enumerate()
+                if thread.name == "streamsnip-bounded-shutdown"
+            ]
+            self.assertTrue(workers)
+            self.assertTrue(all(thread.daemon for thread in workers))
+        finally:
+            release.set()
+
     def create_app(self, find_clip_path=lambda _name: None):
         return create_app(
             FakeLegacyHandler,
@@ -153,7 +176,7 @@ class APIServerTests(unittest.TestCase):
         self.assertEqual(started, ["window-abc"])
         self.assertEqual(ended, ["window-abc"])
 
-    def test_quit_response_is_returned_before_shutdown_is_scheduled(self):
+    def test_quit_response_is_returned_without_blocking_on_capture_or_creator_stops(self):
         app = create_app(
             autoclip.AppRoutes,
             token=autoclip.TOKEN,
@@ -166,8 +189,10 @@ class APIServerTests(unittest.TestCase):
             version=autoclip.APP_VERSION,
         )
         autoclip.QUIT.clear()
-        core = SimpleNamespace(stop=MagicMock(return_value={"ok": True}),
-                               stop_all_creators=MagicMock())
+        # Capture or creator workers can hold Core's lock. Quit must acknowledge
+        # the UI request without waiting for their stop operations.
+        core = SimpleNamespace(stop=MagicMock(side_effect=AssertionError("stop must run after response")),
+                               stop_all_creators=MagicMock(side_effect=AssertionError("creator stop must run after response")))
         timer = MagicMock()
         with patch.object(autoclip, "CORE", core), \
              patch.object(autoclip, "cancel_window_close_shutdown"), \
@@ -182,9 +207,9 @@ class APIServerTests(unittest.TestCase):
 
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), {"ok": True, "shutting_down": True})
-        core.stop.assert_called_once_with(True)
-        core.stop_all_creators.assert_called_once_with()
-        timer_factory.assert_called_once_with(0.8, autoclip.QUIT.set)
+        core.stop.assert_not_called()
+        core.stop_all_creators.assert_not_called()
+        timer_factory.assert_called_once_with(2.0, autoclip.QUIT.set)
         timer.start.assert_called_once_with()
         self.assertFalse(autoclip.QUIT.is_set())
         autoclip.QUIT.clear()
@@ -404,7 +429,10 @@ class APIServerTests(unittest.TestCase):
         class FakeServer:
             detached = False
 
-            def _detach(self):
+            transport = None
+
+            def _detach(self, transport):
+                self.transport = transport
                 self.detached = True
 
         class FakeTransport(transport_base):
@@ -428,6 +456,7 @@ class APIServerTests(unittest.TestCase):
         self.assertTrue(fake_socket.closed)
         self.assertTrue(fake_protocol.error is None)
         self.assertTrue(fake_server.detached)
+        self.assertIs(fake_server.transport, transport)
         self.assertTrue(transport._sock is None)
         self.assertTrue(transport._server is None)
         self.assertTrue(transport._called_connection_lost)

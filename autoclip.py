@@ -1051,7 +1051,7 @@ def _release_instance_lock():
 DEFAULTS = {
     "mode": "live", "target": "",
     "rec_dir": "", "out_dir": "",
-    "clips_per_chunk": 2, "chunk_min": 3, "clip_duration": 30, "pre": 2, "post": 28, "min_score": 80,
+    "clips_per_chunk": 2, "chunk_min": 5, "clip_duration": 30, "pre": 2, "post": 28, "min_score": 80,
     "model": "distil-large-v3", "compute_device": "gpu",
     "transcriber_provider": "faster-whisper", "transcriber_command": "", "transcriber_language": "auto",
     "color": "Yellow", "position": "Lower third", "caption_size": 82, "words_per_line": 3, "font": "Impact",
@@ -1094,7 +1094,7 @@ def clean_cfg(raw):
         except (TypeError, ValueError, OverflowError): v = c[k]
         if isinstance(v, float) and not math.isfinite(v): v = c[k]
         c[k] = max(lo, min(hi, v))
-    num("clips_per_chunk", 0, 10, int); num("chunk_min", 3, 15, int)
+    num("clips_per_chunk", 0, 10, int); num("chunk_min", 5, 15, int)
     num("clip_duration", 10, 60, int); c["pre"] = 2; c["post"] = c["clip_duration"] - 2
     num("capture_bitrate_kbps", 8000, 50000, int)
     num("min_score", 0, 100, float); num("caption_size", 60, 150, int); num("words_per_line", 1, 4, int)
@@ -3530,6 +3530,18 @@ class Engine:
                 if start <= word_start <= end
             ),
         ).strip()
+        # The live/VOD batch is at least five minutes. Give metadata generation
+        # the full batch transcript as context, while keeping the selected clip
+        # transcript separate so the headline remains about this exact moment.
+        context_window = max(300.0, float(self.cfg.get("chunk_min", 5) or 5) * 60.0)
+        context_center = (float(start) + float(end)) / 2.0
+        context_start = max(0.0, context_center - context_window / 2.0)
+        context_end = context_center + context_window / 2.0
+        context_words = [
+            str(word).strip() for word_start, _word_end, word in source_words
+            if context_start <= word_start <= context_end
+        ]
+        metadata_context = re.sub(r"\s+", " ", " ".join(context_words)).strip()
         tag = streamer_credit(cfg)
         ai_cfg = getattr(self, "ai_cfg_for_render", None)
         if not isinstance(ai_cfg, dict):
@@ -3547,6 +3559,7 @@ class Engine:
             post_copy = generate_social_copy(
                 metadata_transcript, tag, ai_cfg, log=self.log,
                 viral_score=viral_score, highlight_reason=highlight_reason,
+                context_transcript=metadata_context,
             )
         except Exception as exc:
             self.log(

@@ -1554,7 +1554,7 @@ function CaptureSettings({ workspace }: { workspace: Workspace }) {
   return <Panel title="Capture defaults" description="Used when you start a new live or VOD session.">
     <div className="settings-grid">
       <Field label="Clips per batch"><input type="number" min="0" max="10" value={num(settings.clips_per_chunk, 2)} onChange={(event) => update({ clips_per_chunk: Number(event.target.value) })} /></Field>
-      <Field label="Batch length (minutes)"><input type="number" min="3" max="15" value={num(settings.chunk_min, 3)} onChange={(event) => update({ chunk_min: Number(event.target.value) })} /></Field>
+      <Field label="Batch length (minutes)"><input type="number" min="5" max="15" value={num(settings.chunk_min, 5)} onChange={(event) => update({ chunk_min: Number(event.target.value) })} /></Field>
       <Field label="Seconds before highlight"><input type="number" min="3" max="90" value={num(settings.pre, 20)} onChange={(event) => update({ pre: Number(event.target.value) })} /></Field>
       <Field label="Seconds after highlight"><input type="number" min="3" max="90" value={num(settings.post, 15)} onChange={(event) => update({ post: Number(event.target.value) })} /></Field>
       <Field label="Minimum highlight score"><input type="number" min="0" max="100" step="0.5" value={num(settings.min_score, 70)} onChange={(event) => update({ min_score: Number(event.target.value) })} /></Field>

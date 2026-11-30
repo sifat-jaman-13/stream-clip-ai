@@ -1928,9 +1928,12 @@ class RegressionTests(unittest.TestCase):
         worker.join(timeout=1)
         self.assertFalse(worker.is_alive())
 
-    def test_analysis_window_is_limited_to_three_through_fifteen_minutes(self):
-        self.assertEqual(autoclip.clean_cfg({"chunk_min": 1})["chunk_min"], 3)
-        self.assertEqual(autoclip.clean_cfg({"chunk_min": 3})["chunk_min"], 3)
+    def test_analysis_window_has_five_minute_minimum_and_fifteen_minute_maximum(self):
+        self.assertEqual(autoclip.DEFAULTS["chunk_min"], 5)
+        self.assertEqual(autoclip.clean_cfg({})["chunk_min"], 5)
+        self.assertEqual(autoclip.clean_cfg({"chunk_min": 1})["chunk_min"], 5)
+        self.assertEqual(autoclip.clean_cfg({"chunk_min": 3})["chunk_min"], 5)
+        self.assertEqual(autoclip.clean_cfg({"chunk_min": 7})["chunk_min"], 7)
         self.assertEqual(autoclip.clean_cfg({"chunk_min": 15})["chunk_min"], 15)
         self.assertEqual(autoclip.clean_cfg({"chunk_min": 30})["chunk_min"], 15)
 

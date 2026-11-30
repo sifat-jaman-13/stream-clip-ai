@@ -28,6 +28,38 @@ class PostMetadataTests(unittest.TestCase):
             ]}}]
         }
 
+    def test_copy_prompt_separates_selected_clip_from_five_minute_context(self):
+        prompt = post_metadata.build_copy_prompt(
+            "Crow should not be your mod.",
+            context_transcript="Earlier, chat asked who should moderate the lobby. Later, the streamer explains the Crow joke.",
+        )
+        self.assertIn("SELECTED CLIP TRANSCRIPT START", prompt)
+        self.assertIn("Crow should not be your mod.", prompt)
+        self.assertIn("SURROUNDING FIVE-MINUTE CONTEXT START", prompt)
+        self.assertIn("who should moderate the lobby", prompt)
+        self.assertLess(prompt.index("SELECTED CLIP TRANSCRIPT START"), prompt.index("SURROUNDING FIVE-MINUTE CONTEXT START"))
+
+    def test_short_selected_clip_can_use_full_context_to_ground_copy(self):
+        short_clip = "Don't let Crow be your mod."
+        context = "Chat asks who should moderate the lobby. The streamer talks about Crow, the lack of cops in the lobby, and people robbing things."
+        with patch.object(post_metadata, "_provider_response", return_value=self.valid_response) as provider:
+            post_metadata.generate_social_copy(
+                short_clip, "@creator", {"provider": "ollama"},
+                context_transcript=context,
+            )
+        self.assertIn("SURROUNDING FIVE-MINUTE CONTEXT START", provider.call_args.args[0])
+
+    def test_context_is_used_as_evidence_without_replacing_selected_moment(self):
+        context = "Earlier, chat asks who should moderate the lobby. The streamer then says Crow should not be the moderator."
+        with patch.object(post_metadata, "_provider_response", return_value=self.valid_response) as provider:
+            post_metadata.generate_social_copy(
+                self.transcript, "@creator", {"provider": "ollama"},
+                context_transcript=context,
+            )
+        prompt = provider.call_args.args[0]
+        self.assertIn("SURROUNDING FIVE-MINUTE CONTEXT START", prompt)
+        self.assertIn("who should moderate the lobby", prompt)
+
     def test_custom_openai_compatible_provider_generates_social_copy(self):
         config = {
             "provider": "custom",
@@ -675,6 +707,30 @@ class PostMetadataTests(unittest.TestCase):
                     {"provider": "ollama", "ollama_model": "llama3.2:3b"},
                 )
         request.assert_not_called()
+
+    def test_description_rejects_invented_secret_or_hidden_motive(self):
+        with self.assertRaises(post_metadata.AIProviderError):
+            post_metadata._validate_transcript_grounding(
+                "Behzinga Tells Maya to Look Away During the Count",
+                "Behzinga attempts to keep the count a secret and maintain the mystery of the tally.",
+                "one two three four five six seven Maya look away Thank you",
+            )
+
+    def test_description_rejects_invented_visual_reaction_and_item_count(self):
+        with self.assertRaises(post_metadata.AIProviderError):
+            post_metadata._validate_transcript_grounding(
+                "Maya Told to Look Away During the Count",
+                "The streamer counts a large group of items. Maya complies immediately, keeping her eyes off the scene.",
+                "one two three four five six seven Maya look away",
+            )
+
+    def test_description_rejects_invented_screen_or_motive_for_look_away(self):
+        with self.assertRaises(post_metadata.AIProviderError):
+            post_metadata._validate_transcript_grounding(
+                "Maya Looks Away While the Streamer Counts",
+                "The streamer tells Maya to look away to hide the screen and prevent a reveal.",
+                "one two three four five six seven Maya look away",
+            )
 
     def test_grounding_rejects_malfunctioning_uber_story_not_in_transcript(self):
         transcript = (

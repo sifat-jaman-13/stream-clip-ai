@@ -18,6 +18,7 @@ LOCAL_ROOT = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Loca
 CONFIG_FILE = LOCAL_ROOT / "desktop-shell.json"
 STARTUP_TIMEOUT = 180
 SHUTDOWN_TIMEOUT = 25
+SINGLE_INSTANCE_MUTEX = r"Local\StreamSnipAI.DesktopShell"
 
 
 class DesktopShell:
@@ -29,6 +30,76 @@ class DesktopShell:
         self._output: queue.Queue[str] = queue.Queue()
         self._closed = threading.Event()
         self.window = None
+        self._mutex_handle = None
+        self._shutdown_marker = LOCAL_ROOT / "desktop-shell-shutdown.requested"
+        self._close_request_marker = LOCAL_ROOT / "desktop-shell-close.requested"
+
+    @staticmethod
+    def _log(message: str) -> None:
+        try:
+            LOCAL_ROOT.mkdir(parents=True, exist_ok=True)
+            with (LOCAL_ROOT / "desktop-shell.log").open("a", encoding="utf-8") as stream:
+                stream.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}\n")
+        except OSError:
+            pass
+
+    @staticmethod
+    def _activate_existing_window() -> bool:
+        if os.name != "nt":
+            return False
+        try:
+            import ctypes
+            from ctypes import wintypes
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+            found = []
+            def visit(hwnd, _):
+                if not user32.IsWindowVisible(hwnd):
+                    return True
+                title = ctypes.create_unicode_buffer(256)
+                user32.GetWindowTextW(hwnd, title, len(title))
+                if title.value == APP_NAME:
+                    user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                    user32.SetForegroundWindow(hwnd)
+                    found.append(True)
+                    return False
+                return True
+            callback = callback_type(visit)
+            user32.EnumWindows(callback, 0)
+            return bool(found)
+        except (OSError, AttributeError, TypeError, ValueError):
+            return False
+
+    def _acquire_single_instance(self) -> bool:
+        if os.name != "nt":
+            return True
+        import ctypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        handle = kernel32.CreateMutexW(None, True, SINGLE_INSTANCE_MUTEX)
+        if not handle:
+            raise OSError(ctypes.get_last_error(), "Could not create StreamSnip single-instance mutex")
+        if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+            kernel32.CloseHandle(handle)
+            self._activate_existing_window()
+            return False
+        self._mutex_handle = handle
+        return True
+
+    def _release_single_instance(self) -> None:
+        handle, self._mutex_handle = self._mutex_handle, None
+        if handle and os.name == "nt":
+            try:
+                import ctypes
+                kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+                kernel32.ReleaseMutex.argtypes = [ctypes.c_void_p]
+                kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+                kernel32.ReleaseMutex(handle)
+                kernel32.CloseHandle(handle)
+            except (OSError, AttributeError, TypeError):
+                pass
 
     def close_window(self) -> bool:
         """Close the native UI immediately after the backend accepts Quit."""
@@ -87,12 +158,18 @@ class DesktopShell:
             "STREAMSNIP_DATA_DIR": config["data_root"],
             "PYTHONUTF8": "1",
         })
+        self._log(f"Starting backend from {config['source_root']} with data root {config['data_root']}")
         ffmpeg = config.get("ffmpeg_executable", "")
         if ffmpeg and Path(ffmpeg).is_file():
             ffmpeg = str(Path(ffmpeg).resolve())
             environment["STREAMSNIP_FFMPEG_PATH"] = ffmpeg
             environment["PATH"] = str(Path(ffmpeg).parent) + os.pathsep + environment.get("PATH", "")
 
+        for marker in (self._shutdown_marker, self._close_request_marker):
+            try:
+                marker.unlink(missing_ok=True)
+            except OSError:
+                pass
         self.process = subprocess.Popen(
             [config["python_executable"], "-u", str(Path(config["source_root"]) / "autoclip.py")],
             cwd=config["source_root"],
@@ -112,6 +189,7 @@ class DesktopShell:
             for line in self.process.stdout:
                 self._output.put(line.rstrip())
 
+        self._log(f"Backend process started: pid={self.process.pid}; native-host=1; external-browser=disabled")
         threading.Thread(target=pump_output, name="streamsnip-engine-output", daemon=True).start()
 
     def _wait_for_backend(self) -> str:
@@ -139,6 +217,7 @@ class DesktopShell:
             if match:
                 self.base_url = f"http://127.0.0.1:{match.group(1)}/"
                 self._wait_for_health(deadline)
+                self._log(f"Backend healthy at {self.base_url}")
                 return self.base_url
         raise TimeoutError(
             f"The StreamSnip engine did not report a ready URL within {STARTUP_TIMEOUT} seconds.\n\n"
@@ -161,6 +240,12 @@ class DesktopShell:
     def _request_backend_quit(self) -> None:
         if not self.base_url:
             return
+        self._log("Requesting graceful backend shutdown")
+        try:
+            LOCAL_ROOT.mkdir(parents=True, exist_ok=True)
+            self._shutdown_marker.write_text(str(os.getpid()), encoding="utf-8")
+        except OSError as exc:
+            self._log(f"Could not write shutdown marker: {exc}")
         try:
             # The API intentionally permits token bootstrap only to a same-origin
             # document.  This shutdown request originates in the native shell,
@@ -181,9 +266,9 @@ class DesktopShell:
             )
             with urllib.request.urlopen(request, timeout=5) as response:  # nosec B310
                 response.read()
-        except (OSError, ValueError, urllib.error.URLError):
+        except (OSError, ValueError, urllib.error.URLError) as exc:
             # The React Quit button may already have stopped the backend.
-            pass
+            self._log(f"Backend quit request ended: {exc}")
 
     def _stop_backend(self) -> None:
         process = self.process
@@ -206,7 +291,31 @@ class DesktopShell:
             try:
                 process.wait(timeout=5)
             except subprocess.TimeoutExpired:
+                self._log(f"Backend process did not exit after forced tree stop: pid={process.pid}")
+        self._log("Backend shutdown finished")
+
+    def _on_webview_ready(self) -> None:
+        """Run on pywebview's UI callback after the dashboard document loads."""
+        self._log("WebView2 dashboard loaded")
+
+    def _watch_close_request(self, window) -> None:
+        """Destroy the pywebview window when the engine requests native close."""
+        while not self._closed.wait(0.1):
+            if not self._close_request_marker.is_file():
+                continue
+            try:
+                self._close_request_marker.unlink(missing_ok=True)
+            except OSError:
                 pass
+            self._log("Backend requested native window close; destroying pywebview window")
+            try:
+                # pywebview marshals destroy() to its GUI thread. Calling this
+                # from the watcher works even when the host stops pumping WM_CLOSE.
+                window.destroy()
+            except Exception as exc:
+                self._log(f"Native window destroy request failed: {exc}")
+            self._closed.set()
+            return
 
     def _watch_backend_exit(self, window) -> None:
         """Close the native host when its engine exits, even if WebView2 hangs."""
@@ -214,6 +323,7 @@ class DesktopShell:
         while self.process.poll() is None and not self._closed.wait(0.25):
             pass
         if self.process.poll() is not None and not self._closed.is_set():
+            self._log(f"Backend exited (code={self.process.returncode}); closing native window")
             try:
                 window.destroy()
             except Exception:
@@ -227,6 +337,10 @@ class DesktopShell:
 
     def run(self) -> int:
         try:
+            if not self._acquire_single_instance():
+                self._log("Duplicate launch blocked; existing StreamSnip window activated")
+                return 0
+            self._log("Native shell launch accepted")
             config = self._read_config()
             self._start_backend(config)
             self._wait_for_backend()
@@ -244,7 +358,8 @@ class DesktopShell:
                 js_api=self,
             )
             self.window = window
-            window.events.closed += lambda: self._closed.set()
+            window.events.loaded += lambda: self._log("WebView2 dashboard loaded")
+            window.events.closed += lambda: (self._closed.set(), self._log("Native window closed"))
 
             threading.Thread(
                 target=self._watch_backend_exit,
@@ -252,20 +367,38 @@ class DesktopShell:
                 name="streamsnip-shell-lifecycle",
                 daemon=True,
             ).start()
-            # WebView2 is the native Windows web runtime, not a separate browser process.
+            threading.Thread(
+                target=self._watch_close_request,
+                args=(window,),
+                name="streamsnip-shell-close-request",
+                daemon=True,
+            ).start()
+            # The backend is explicitly marked native-host, so it never launches
+            # a second browser window. WebView2 is the app's one native UI.
+            self._log("Starting one native WebView2 window; no external browser")
             webview.start(
+                func=self._on_webview_ready,
                 gui="edgechromium",
                 debug=False,
                 private_mode=False,
-                storage_path=str(LOCAL_ROOT / "WebView2"),
+                storage_path=str(LOCAL_ROOT / "WebView2" / "NativeShellProfile"),
             )
+            self._log("Native UI loop returned; requesting backend shutdown")
             self._request_backend_quit()
             return 0
         except Exception as exc:
+            self._log(f"Startup/runtime failure: {type(exc).__name__}: {exc}")
             self._message(APP_NAME + " could not start", str(exc))
             return 1
         finally:
             self._stop_backend()
+            self._release_single_instance()
+            for marker in (self._shutdown_marker, self._close_request_marker):
+                try:
+                    marker.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            self._log("Native shell shutdown complete")
 
 
 def main() -> int:

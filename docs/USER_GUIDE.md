@@ -89,6 +89,14 @@ Setup prepares the native desktop app and its isolated local engine. It checks f
 
 A Hugging Face token is optional. It may help with gated or rate-limited model downloads, but it is not an AI highlight-provider key.
 
+## Launching and closing the desktop app
+
+- Launch **StreamSnip AI** from the Start menu or desktop shortcut. The app opens one native window; launching it again focuses the existing window instead of creating a second instance.
+- The native window embeds the local React studio in WebView2. It does not open a separate Edge/Chrome browser for the desktop workflow.
+- Saved creators, clips, connected publishing accounts, and schedules stay in `%LOCALAPPDATA%\StreamSnip AI\Library`. The desktop shell and its local engine use this same Library; a restart does not create a fresh workspace.
+- Close the app with **Quit** or the window close control. The native shell requests backend shutdown, waits for the engine to stop its workers, then exits. Avoid launching `autoclip.py` separately while the desktop app is running.
+- If startup or shutdown fails, check `%LOCALAPPDATA%\StreamSnip AI\desktop-shell.log` and `Library\streamsnip.log` before attempting a repair.
+
 ## First launch: make your first clip
 
 This is the recommended first-time workflow. Each step is performed in the native Windows app.
@@ -105,7 +113,7 @@ Open **Live Studio**.
 
 - Set **Source type** to **Live stream** to capture saved Twitch or YouTube creator profiles.
 - Check every creator you want to capture. Live Studio can run up to **10 independent live captures at the same time**.
-- Use **Configure** beside a creator to load that profile's framing and caption settings. Save the setup before starting it.
+- Use **Configure** beside a creator to load that profile's framing and caption settings. Custom setup is optional: a profile without saved visual changes starts with the built-in framing and caption defaults.
 - Press **Start selected** to start all checked, ready sources. **Stop selected** stops only the checked active sources; other captures keep running.
 - Choose **Video file / VOD** instead when you want to process one local video file.
 - Use **Preview source frame** to verify a source before starting it.
@@ -169,13 +177,13 @@ Open **Framing** to configure the selected creator:
 
 Open **Captions** to set that creator's subtitle mode/style, font, colors, position, creator credit, and creator tag.
 
-**Shared defaults are separate from creator profiles:** the AI provider/model, Faster-Whisper model and language, clipping thresholds, and profanity filter apply across creators and local videos. Creator profiles store visual framing and caption appearance only.
+**Shared defaults are separate from creator profiles:** the AI provider/model, Faster-Whisper model and language, clipping thresholds, and profanity filter apply across creators and local videos. Creator profiles store visual framing and caption appearance only. Until custom Framing and Captions are saved, the profile can still capture using the built-in visual defaults.
 
 Facecam detection is local and GPU-first when a supported GPU provider is available; CPU is used when no compatible GPU is present. Detection can still miss faces or choose an imperfect crop, so review the result and adjust the manual regions when needed.
 
 ### 7. Start and stop capture
 
-After selecting the source and saving your settings:
+After selecting the source, you can start immediately with the built-in visual defaults or save custom creator framing/captions first:
 
 1. Press **Start capture** in Live Studio.
 2. Watch the real engine status and progress in Live Studio or Dashboard.
@@ -238,7 +246,7 @@ StreamSnip AI records a destination as scheduled or published only after Zernio 
 | Workspace | What it is for |
 | --- | --- |
 | Dashboard | Session state, processing rundown, recent clips, creator activity, and engine events |
-| Live Studio | Multi-select up to 10 saved live sources, start/stop selected captures, and configure per-creator framing and captions |
+| Live Studio | Multi-select up to 10 saved live sources, start/stop selected captures, and optionally customize per-creator framing and captions; defaults work without setup |
 | Creators | Add and manage saved live-source profiles, start/stop individual captures, and manage recorded-VOD folders |
 | Clip Library | Portrait-first cards, inline and expanded previews, metadata editing, quick actions, and bulk review |
 | Scheduled | Zernio-confirmed scheduled posts and completed publishing history |

@@ -22,7 +22,9 @@ StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.9** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+**Current release: 4.3.11** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+
+The native desktop shell runs as a single app instance, opens one embedded WebView2 window (not a separate browser), and uses the same local `Library` database for saved creators, clips, accounts, and schedules. Launching it again focuses the existing window. Use **Quit** or the window close control for orderly shutdown.
 
 ## Screenshots
 
@@ -61,7 +63,7 @@ The scoring model reads transcript text; it does **not** inspect the video frame
 
 | Area | What it does |
 | --- | --- |
-| Live Studio | Select multiple saved Twitch/YouTube creators (up to 10 simultaneous captures), preview and configure each creator, then start or stop selected sources together; local VOD/file processing stays available |
+| Live Studio | Select multiple saved Twitch/YouTube creators (up to 10 simultaneous captures), preview and configure each creator, then start or stop selected sources together; uncustomized profiles use built-in visual defaults |
 | Creators | Save Twitch and YouTube profiles, manage individual live captures and recorded-VOD folders, and keep each creator's framing/captions separate |
 | Capture | Record 5–15 minute chunks, with a 5-minute minimum; configure clip length, context, bitrate, score threshold, and per-chunk clip count |
 | AI highlights | Score transcript moments for hook, clarity, entertainment, payoff, and social potential; default threshold 80. Local Hype Words can add phrase-based ranking signals |
@@ -76,7 +78,7 @@ The scoring model reads transcript text; it does **not** inspect the video frame
 
 ### Shared settings vs. creator settings
 
-AI provider/model and Faster-Whisper transcription settings are **application-wide** and shared by every creator. They are not configured separately per channel. Creator profiles store visual settings such as framing, output ratio, caption style, and attribution. Creator profiles do not own media directories.
+AI provider/model and Faster-Whisper transcription settings are **application-wide** and shared by every creator. They are not configured separately per channel. Creator profiles store visual settings such as framing, output ratio, caption style, and attribution. A creator that has not saved custom framing/captions can still start from Live Studio using the built-in visual defaults; saving custom settings overrides those defaults for that creator. Creator profiles do not own media directories.
 
 ### AI providers and defaults
 

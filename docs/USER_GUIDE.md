@@ -8,7 +8,7 @@ StreamSnip AI is a **native Windows creator studio** for turning supported Twitc
 
 The installed desktop app uses FastAPI + React/TypeScript + pywebview. FastAPI is the single local backend, React/Vite is the single application interface, and pywebview hosts that same React build in a Windows window using WebView2. Media work stays in Python with Streamlink, FFmpeg, Faster-Whisper, OpenCV/YuNet, and the AI provider you configure.
 
-**Important:** opening Live Studio does not start recording. You choose a source, configure the session, and press **Start capture** yourself. StreamSnip does not automatically publish clips.
+**Important:** opening Live Studio does not start recording. You choose a source, configure the session, and press **Start capture** yourself. Publishing is manual unless you explicitly enable optional auto-posting; clips marked for metadata review remain blocked until approved.
 
 ## Screenshots
 

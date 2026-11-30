@@ -53,5 +53,16 @@ class NativeHostLaunchTests(unittest.TestCase):
         self.assertEqual(quit_request.get_header("X-token"), "process-token")
 
 
+    def test_native_quit_bridge_closes_window_without_waiting_for_engine_cleanup(self):
+        shell = desktop_shell.DesktopShell()
+        window = MagicMock()
+        shell.window = window
+
+        self.assertTrue(shell.close_window())
+
+        window.destroy.assert_called_once_with()
+        self.assertTrue(shell._closed.is_set())
+
+
 if __name__ == "__main__":
     unittest.main()

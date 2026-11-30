@@ -1468,6 +1468,34 @@ class RegressionTests(unittest.TestCase):
             self.assertTrue(creator["capture_active"])
             self.assertEqual(creator["status"], "Monitor stopped.")
 
+    def test_creator_list_does_not_hold_creator_lock_while_reading_clip_index(self):
+        core = object.__new__(autoclip.Core)
+        core.lock = threading.RLock()
+        core.creators = {"creator_a": {"id": "creator_a", "name": "Creator A", "target": "https://www.twitch.tv/creator_a"}}
+        core.creator_status = {"creator_a": {"phase": "offline", "status": "Monitor stopped."}}
+        core.creator_workers = {}
+        core.engine = None
+        core.running = False
+
+        def clip_index_checks_lock_order():
+            acquired = []
+            def probe_creator_lock():
+                got_lock = core.lock.acquire(timeout=0.5)
+                acquired.append(got_lock)
+                if got_lock:
+                    core.lock.release()
+            thread = threading.Thread(target=probe_creator_lock)
+            thread.start()
+            thread.join(timeout=1)
+            self.assertFalse(thread.is_alive(), "Clip indexing must not wait on the creator lock held by its caller.")
+            self.assertEqual(acquired, [True], "Clip indexing ran while list_creators held the creator lock.")
+            return []
+
+        with patch.object(autoclip, "_clip_index", side_effect=clip_index_checks_lock_order):
+            creators = core.list_creators()
+
+        self.assertEqual([creator["id"] for creator in creators], ["creator_a"])
+
     def test_quit_stops_all_active_creator_engines(self):
         core = object.__new__(autoclip.Core)
         core.lock = autoclip.threading.RLock()

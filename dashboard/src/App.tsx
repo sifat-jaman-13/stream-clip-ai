@@ -16,6 +16,12 @@ import { creatorInitial, quantity } from "./uiText";
 import { creatorTargetKey } from "./creatorTarget";
 import "./App.css";
 
+declare global {
+  interface Window {
+    pywebview?: { api?: { close_window?: () => Promise<boolean> } };
+  }
+}
+
 type PageId = "overview" | "live" | "creators" | "clips" | "published" | "publishing" | "words" | "activity" | "settings" | "help" | "about";
 type ThemeId = "studio-dark" | "studio-light" | "solarized";
 type FontId = "jetbrains-mono" | "manrope" | "inter" | "segoe-ui" | "aptos" | "arial" | "tahoma" | "verdana" | "trebuchet-ms" | "consolas" | "georgia" | "times-new-roman";
@@ -409,6 +415,20 @@ export default function App() {
       await apiPost("/api/quit", {});
     } catch {
       setQuitting(false);
+      return;
+    }
+
+    // The engine performs a bounded graceful shutdown. Close the native window
+    // as soon as it acknowledges Quit instead of leaving the UI stuck on
+    // "Shutting down..." while capture workers are being stopped.
+    try {
+      if (window.pywebview?.api?.close_window) {
+        await window.pywebview.api.close_window();
+      } else {
+        window.close();
+      }
+    } catch {
+      window.close();
     }
   }, [quitting]);
 

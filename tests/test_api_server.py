@@ -209,9 +209,14 @@ class APIServerTests(unittest.TestCase):
         self.assertEqual(json.loads(body), {"ok": True, "shutting_down": True})
         core.stop.assert_not_called()
         core.stop_all_creators.assert_not_called()
-        timer_factory.assert_called_once_with(2.0, autoclip.QUIT.set)
+        timer_factory.assert_called_once()
+        delay, callback = timer_factory.call_args.args
+        self.assertEqual(delay, 0.5)
+        with patch.object(autoclip, "close_native_shell_window", create=True) as close_shell:
+            callback()
+            close_shell.assert_called_once_with()
         timer.start.assert_called_once_with()
-        self.assertFalse(autoclip.QUIT.is_set())
+        self.assertTrue(autoclip.QUIT.is_set())
         autoclip.QUIT.clear()
 
     def test_window_closing_route_releases_the_specific_browser_window(self):

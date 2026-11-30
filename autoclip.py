@@ -989,6 +989,45 @@ def find_native_shell_ancestor_pid():
         kernel32.CloseHandle(snapshot)
 
 
+def close_native_shell_window():
+    """Post WM_CLOSE to the native app window without killing the engine."""
+    if os.name != "nt" or os.environ.get("STREAMSNIP_NATIVE_HOST", "").strip() != "1":
+        return False
+    shell_pid = find_native_shell_ancestor_pid()
+    if shell_pid <= 0:
+        return False
+
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        closed = []
+        enum_proc_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def enum_window(hwnd, _lparam):
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            owner_pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner_pid))
+            if int(owner_pid.value) != shell_pid:
+                return True
+            title = ctypes.create_unicode_buffer(512)
+            user32.GetWindowTextW(hwnd, title, len(title))
+            if title.value != APP_NAME:
+                return True
+            if user32.PostMessageW(hwnd, 0x0010, 0, 0):  # WM_CLOSE
+                closed.append(True)
+                return False
+            return True
+
+        callback = enum_proc_type(enum_window)
+        user32.EnumWindows(callback, 0)
+        return bool(closed)
+    except (OSError, AttributeError, TypeError, ValueError):
+        return False
+
+
 def terminate_native_shell_parent():
     """Close the native desktop host and its engine tree after cleanup."""
     if os.name != "nt" or os.environ.get("STREAMSNIP_NATIVE_HOST", "").strip() != "1":
@@ -4558,6 +4597,10 @@ class Core:
         return {"moved": len(moved_paths), "errors": 0}
 
     def list_creators(self):
+        # _clip_index may acquire CORE.lock while holding its own cache lock.
+        # Take the clip snapshot before CORE.lock to keep a single lock order
+        # and avoid deadlocking dashboard state against the creator list.
+        indexed_clips = _clip_index()
         with self.lock:
             result = []
             active_engine = getattr(self, "engine", None)
@@ -4573,7 +4616,7 @@ class Core:
             for creator_id, profile in self.creators.items():
                 status = dict(self.creator_status.get(creator_id, {}))
                 creator_clips = [
-                    item for item in _clip_index()
+                    item for item in indexed_clips
                     if str(item.get("creator_id") or "") == creator_id
                 ]
                 status["live_clips"] = sum(1 for item in creator_clips if item.get("source") == "live")
@@ -6392,9 +6435,13 @@ def parse_json_object(raw):
     return body
 
 
-def schedule_quit_after_response(delay=2.0):
-    """Signal application shutdown after the API response has been returned to ASGI."""
-    timer = threading.Timer(max(0.25, float(delay)), QUIT.set)
+def schedule_quit_after_response(delay=0.5):
+    """Begin shutdown and close the native UI after the Quit response is sent."""
+    def shutdown_after_response():
+        QUIT.set()
+        close_native_shell_window()
+
+    timer = threading.Timer(max(0.25, float(delay)), shutdown_after_response)
     timer.daemon = True
     timer.name = "streamsnip-quit-after-response"
     timer.start()

@@ -28,6 +28,19 @@ class DesktopShell:
         self.base_url = ""
         self._output: queue.Queue[str] = queue.Queue()
         self._closed = threading.Event()
+        self.window = None
+
+    def close_window(self) -> bool:
+        """Close the native UI immediately after the backend accepts Quit."""
+        window = self.window
+        if window is None:
+            return False
+        try:
+            window.destroy()
+        except Exception:
+            return False
+        self._closed.set()
+        return True
 
     @staticmethod
     def _message(title: str, message: str, *, error: bool = True) -> None:
@@ -228,7 +241,9 @@ class DesktopShell:
                 min_size=(980, 660),
                 background_color="#0F0F0F",
                 text_select=True,
+                js_api=self,
             )
+            self.window = window
             window.events.closed += lambda: self._closed.set()
 
             threading.Thread(

@@ -22,7 +22,7 @@ StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.6** · Windows 10/11 x64 · [Release notes](CHANGELOG.md)
+**Current release: 4.3.7** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
 
 ## Screenshots
 
@@ -47,7 +47,7 @@ The goal is not to promise viral results or publish everything automatically. Th
 
 ## How the workflow works
 
-1. **Choose a source.** Capture a supported Twitch or YouTube live stream, process a recorded VOD, or select a local video file.
+1. **Choose your source.** In Live Studio, select one or more saved Twitch/YouTube creators and start up to **10 independent live captures** together. You can also process a recorded VOD or local video file.
 2. **Record enough context.** Live capture is processed in chunks of 5–15 minutes. The minimum chunk length is **5 minutes** so transcription and highlight selection have useful context.
 3. **Transcribe locally.** Faster-Whisper creates timestamped speech text on your PC.
 4. **Score moments with AI.** The configured provider scores transcript candidates from 0–100 using hook, cold-viewer clarity, entertainment, payoff, and social potential. The default minimum score is **80**.
@@ -61,8 +61,8 @@ The scoring model reads transcript text; it does **not** inspect the video frame
 
 | Area | What it does |
 | --- | --- |
-| Live Studio | Select Twitch/YouTube live sources or local video, preview a source frame, configure capture, and start/stop processing explicitly |
-| Creators | Save Twitch and YouTube profiles, monitor live channels, and watch recorded-VOD folders independently of the current Live Studio source |
+| Live Studio | Select multiple saved Twitch/YouTube creators (up to 10 simultaneous captures), preview and configure each creator, then start or stop selected sources together; local VOD/file processing stays available |
+| Creators | Save Twitch and YouTube profiles, manage individual live captures and recorded-VOD folders, and keep each creator's framing/captions separate |
 | Capture | Record 5–15 minute chunks, with a 5-minute minimum; configure clip length, context, bitrate, score threshold, and per-chunk clip count |
 | AI highlights | Score transcript moments for hook, clarity, entertainment, payoff, and social potential; default threshold 80. Local Hype Words can add phrase-based ranking signals |
 | Framing | Use automatic facecam detection or adjust facecam/gameplay regions manually; configure each creator's layout and output ratio |

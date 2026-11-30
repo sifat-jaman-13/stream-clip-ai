@@ -94,13 +94,12 @@ jobs:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
           body: |
-            ## StreamSnip AI 4.3.6
+            ## StreamSnip AI 4.3.7
 
-            - Refined AI highlight scoring for hook, cold-viewer clarity, entertainment, payoff, and social potential.
-            - Kept the default minimum score at 80; scoring is transcript-based and does not claim to inspect video frames.
-            - Passed the selected score and editorial reason into grounded AI title and description generation.
-            - Improved diagnostics when a valid segment has no moment above the configured score threshold.
-            - Updated the project README, user guide, and GitHub Pages website.
+            - Added multi-select Live Studio capture for up to 10 saved Twitch/YouTube creators at once, with independent workers per source.
+            - Added batch start/stop controls; stopping selected sources leaves the other live captures running.
+            - Kept each creator's saved framing and captions separate while AI/transcription settings remain shared.
+            - Updated the README, user guide, product specification, and website to match the multi-source workflow.
 
             ### Install
             Download StreamSnipAI-Setup.exe and the matching StreamSnipAI-Setup.exe.sha256 asset. Verify the SHA-256 checksum before running the installer. The installer is currently unsigned.

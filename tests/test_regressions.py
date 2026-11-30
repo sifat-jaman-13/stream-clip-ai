@@ -1855,6 +1855,137 @@ class RegressionTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Twitch or YouTube"):
                     core.add_creator({"name": "Invalid", "target": "https://example.com/live"})
 
+    def test_live_studio_can_start_multiple_selected_creators_as_independent_captures(self):
+        core = object.__new__(autoclip.Core)
+        core.lock = threading.RLock()
+        core.creators = {
+            "creator_a": {"id": "creator_a", "name": "Creator A", "target": "https://twitch.tv/creator_a"},
+            "creator_b": {"id": "creator_b", "name": "Creator B", "target": "https://twitch.tv/creator_b"},
+        }
+        core.creator_status = {}
+        core.creator_workers = {}
+        core.creator_engines = {}
+        core.engine = None
+        core.running = False
+        core.get_creator_settings = MagicMock(return_value=autoclip.clean_cfg({
+            "framing_configured": True, "captions_configured": True,
+            "cam_x": 71, "caption_position": "middle",
+        }))
+        core.push = MagicMock()
+
+        class FakeEngine:
+            def __init__(self, cfg, emit):
+                self.cfg = cfg
+                self.emit = emit
+                self.done = threading.Event()
+                self.stop_flag = False
+            def run(self):
+                self.done.wait(3)
+            def stop(self, force=False):
+                self.stop_flag = True
+                self.done.set()
+
+        with patch.object(autoclip, "Engine", FakeEngine):
+            try:
+                result = core.start_creators(["creator_a", "creator_b", "creator_a"])
+                self.assertEqual(result["started"], ["creator_a", "creator_b"])
+                self.assertEqual(result["already_running"], [])
+                self.assertEqual(core.creator_engines["creator_a"].cfg["creator_id"], "creator_a")
+                self.assertEqual(core.creator_engines["creator_b"].cfg["creator_id"], "creator_b")
+                self.assertEqual(sum(worker.is_alive() for worker in core.creator_workers.values()), 2)
+            finally:
+                core.stop_creators(["creator_a", "creator_b"], force=True)
+                for worker in core.creator_workers.values():
+                    worker.join(timeout=1)
+
+    def test_live_studio_batch_capture_validates_every_creator_before_starting_any(self):
+        core = object.__new__(autoclip.Core)
+        core.lock = threading.RLock()
+        core.creators = {
+            "creator_a": {"id": "creator_a", "name": "Ready A", "target": "https://twitch.tv/ready_a"},
+            "creator_b": {"id": "creator_b", "name": "Needs setup B", "target": "https://twitch.tv/needs_setup_b"},
+        }
+        core.creator_status = {}
+        core.creator_workers = {}
+        core.creator_engines = {}
+        core.engine = None
+        core.running = False
+        core.get_creator_settings = MagicMock(side_effect=[
+            autoclip.clean_cfg({"framing_configured": True, "captions_configured": True}),
+            autoclip.clean_cfg({"framing_configured": True, "captions_configured": False}),
+        ])
+        core.push = MagicMock()
+
+        with patch.object(autoclip, "Engine") as engine_factory:
+            with self.assertRaisesRegex(ValueError, "Needs setup B"):
+                core.start_creators(["creator_a", "creator_b"])
+        self.assertEqual(core.creator_workers, {})
+        engine_factory.assert_not_called()
+
+    def test_live_studio_batch_capture_prechecks_capacity_without_partial_start(self):
+        core = object.__new__(autoclip.Core)
+        core.lock = threading.RLock()
+        core.creators = {
+            f"creator_{i}": {"id": f"creator_{i}", "name": f"Creator {i}", "target": f"https://twitch.tv/channel{i}"}
+            for i in range(autoclip.MAX_ACTIVE_CREATOR_MONITORS + 1)
+        }
+        core.creator_status = {}
+        core.creator_engines = {}
+        core.creator_workers = {
+            f"active_{i}": types.SimpleNamespace(is_alive=lambda: True)
+            for i in range(autoclip.MAX_ACTIVE_CREATOR_MONITORS - 1)
+        }
+        core.engine = None
+        core.running = False
+        core.get_creator_settings = MagicMock(return_value=autoclip.clean_cfg({
+            "framing_configured": True, "captions_configured": True,
+        }))
+        core.push = MagicMock()
+
+        with patch.object(autoclip, "Engine") as engine_factory:
+            with self.assertRaisesRegex(ValueError, "live capture slots"):
+                core.start_creators(["creator_0", "creator_1"])
+        engine_factory.assert_not_called()
+        self.assertEqual(len(core.creator_workers), autoclip.MAX_ACTIVE_CREATOR_MONITORS - 1)
+
+    def test_live_studio_batch_can_stop_only_the_selected_creator_captures(self):
+        core = object.__new__(autoclip.Core)
+        core.lock = threading.RLock()
+        core.creators = {
+            "creator_a": {"id": "creator_a", "name": "Creator A", "target": "https://twitch.tv/creator_a"},
+            "creator_b": {"id": "creator_b", "name": "Creator B", "target": "https://twitch.tv/creator_b"},
+        }
+        engines = {}
+        workers = {}
+        for creator_id in ("creator_a", "creator_b"):
+            engine = MagicMock()
+            engine.stop_flag = False
+            engine.stop.side_effect = lambda force=False, e=engine: setattr(e, "stop_flag", True)
+            engines[creator_id] = engine
+            workers[creator_id] = types.SimpleNamespace(is_alive=lambda: True)
+        core.creator_engines = engines
+        core.creator_workers = workers
+        core.creator_status = {creator_id: {"phase": "recording", "clips": 0} for creator_id in engines}
+
+        result = core.stop_creators(["creator_a"], force=False)
+        self.assertEqual(result["stopping"], ["creator_a"])
+        engines["creator_a"].stop.assert_called_once_with(force=False)
+        engines["creator_b"].stop.assert_not_called()
+
+    def test_live_studio_exposes_multi_creator_capture_controls(self):
+        root = Path(__file__).resolve().parents[1]
+        api_source = (root / "autoclip.py").read_text(encoding="utf-8")
+        app_source = (root / "dashboard" / "src" / "App.tsx").read_text(encoding="utf-8")
+        client_source = (root / "dashboard" / "src" / "api.ts").read_text(encoding="utf-8")
+        self.assertIn('path == "/api/creators/start-many"', api_source)
+        self.assertIn('path == "/api/creators/stop-many"', api_source)
+        self.assertIn('"/api/creators/start-many"', app_source)
+        self.assertIn('"/api/creators/stop-many"', app_source)
+        self.assertIn('"/api/creators/start-many"', client_source)
+        self.assertIn('"/api/creators/stop-many"', client_source)
+        self.assertIn("Start selected", app_source)
+        self.assertIn("Select sources to capture", app_source)
+
     def test_creator_monitors_share_media_folders_and_limit_workers(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1900,7 +2031,7 @@ class RegressionTests(unittest.TestCase):
                             autoclip.MAX_ACTIVE_CREATOR_MONITORS,
                         )
                         with self.assertRaisesRegex(
-                            ValueError, f"All {autoclip.MAX_ACTIVE_CREATOR_MONITORS} creator monitor slots"
+                            ValueError, "live capture slots"
                         ):
                             core.start_creator(ids[-1])
                     finally:

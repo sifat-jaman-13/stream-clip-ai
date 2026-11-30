@@ -1,3 +1,20 @@
+## [4.3.7] - 2026-11-30
+
+### Added
+- Live Studio can now select and start up to 10 saved Twitch/YouTube creator captures in one batch.
+- Added Start selected and Stop selected controls. Each source runs in its own capture worker; stopping a selected source leaves the other captures running.
+- Added per-source capture status in Live Studio while preserving each creator's saved framing and caption profile.
+
+### Fixed
+- Route single-source Live Studio captures through the same independent creator capture worker used by the Creators page, instead of the legacy single global live engine.
+- Validate all selected creator profiles and capacity before starting any worker, avoiding partially-started batches.
+- Make batch stopping resilient when one selected capture finishes or stops concurrently.
+
+### Tests
+- Add regression coverage for multiple independent workers, duplicate selections, setup validation, capacity checks, selected-only stopping, and Live Studio controls.
+- Full Python suite: 479 passed, including 21 subtests.
+- Frontend unit tests: 8 passed; lint: 0 warnings/errors; production dashboard build successful.
+
 ## [4.3.6] - 2026-11-30
 
 ### Improved

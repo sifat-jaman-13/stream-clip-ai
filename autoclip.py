@@ -6441,15 +6441,30 @@ def parse_json_object(raw):
 
 
 def schedule_quit_after_response(delay=0.5):
-    """Begin shutdown and close the native UI after the Quit response is sent."""
+    """Begin shutdown, then hard-stop an unresponsive native app process tree."""
     def shutdown_after_response():
         QUIT.set()
         close_native_shell_window()
+
+    def force_exit_if_still_alive():
+        # Normal shutdown gets 20 seconds to stop capture, creator monitors,
+        # the API server, and runtime workers. Never leave a frozen shell behind.
+        if not QUIT.is_set():
+            return
+        print("Quit watchdog: forcing the StreamSnip process tree to exit.", flush=True)
+        terminate_native_shell_parent()
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(0)
 
     timer = threading.Timer(max(0.25, float(delay)), shutdown_after_response)
     timer.daemon = True
     timer.name = "streamsnip-quit-after-response"
     timer.start()
+    watchdog = threading.Timer(20.0, force_exit_if_still_alive)
+    watchdog.daemon = True
+    watchdog.name = "streamsnip-quit-hard-stop-watchdog"
+    watchdog.start()
     return timer
 
 

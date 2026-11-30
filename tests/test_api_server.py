@@ -209,13 +209,16 @@ class APIServerTests(unittest.TestCase):
         self.assertEqual(json.loads(body), {"ok": True, "shutting_down": True})
         core.stop.assert_not_called()
         core.stop_all_creators.assert_not_called()
-        timer_factory.assert_called_once()
-        delay, callback = timer_factory.call_args.args
+        self.assertEqual(timer_factory.call_count, 2)
+        delay, callback = timer_factory.call_args_list[0].args
+        watchdog_delay, watchdog_callback = timer_factory.call_args_list[1].args
         self.assertEqual(delay, 0.5)
+        self.assertEqual(watchdog_delay, 20.0)
+        self.assertTrue(callable(watchdog_callback))
         with patch.object(autoclip, "close_native_shell_window", create=True) as close_shell:
             callback()
             close_shell.assert_called_once_with()
-        timer.start.assert_called_once_with()
+        self.assertEqual(timer.start.call_count, 2)
         self.assertTrue(autoclip.QUIT.is_set())
         autoclip.QUIT.clear()
 

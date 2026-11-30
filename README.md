@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/streamsnipai-banner.svg" width="100%" alt="StreamSnip AI ? a Windows studio for capturing streams and creating reviewed short-form clips">
+  <img src="assets/streamsnipai-banner.svg" width="100%" alt="StreamSnip AI - a Windows studio for capturing streams and creating reviewed short-form clips">
   <p><strong>Capture the moment. Find the story. Make the clip yours.</strong></p>
   <p>
     <a href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"><img src="https://img.shields.io/github/v/release/sifat-jaman-13/stream-clip-ai?display_name=tag&style=flat-square&label=latest%20release" alt="Latest release"></a>
@@ -22,7 +22,7 @@ StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.6** ? Windows 10/11 x64 ? [Release notes](CHANGELOG.md)
+**Current release: 4.3.6** · Windows 10/11 x64 · [Release notes](CHANGELOG.md)
 
 ## Screenshots
 
@@ -48,9 +48,9 @@ The goal is not to promise viral results or publish everything automatically. Th
 ## How the workflow works
 
 1. **Choose a source.** Capture a supported Twitch or YouTube live stream, process a recorded VOD, or select a local video file.
-2. **Record enough context.** Live capture is processed in chunks of 5?15 minutes. The minimum chunk length is **5 minutes** so transcription and highlight selection have useful context.
+2. **Record enough context.** Live capture is processed in chunks of 5–15 minutes. The minimum chunk length is **5 minutes** so transcription and highlight selection have useful context.
 3. **Transcribe locally.** Faster-Whisper creates timestamped speech text on your PC.
-4. **Score moments with AI.** The configured provider scores transcript candidates from 0?100 using hook, cold-viewer clarity, entertainment, payoff, and social potential. The default minimum score is **80**.
+4. **Score moments with AI.** The configured provider scores transcript candidates from 0–100 using hook, cold-viewer clarity, entertainment, payoff, and social potential. The default minimum score is **80**.
 5. **Create the clip.** The selected moment is rendered with the creator's framing and caption settings using FFmpeg.
 6. **Generate and validate post copy.** The AI writer creates a clip-specific title and description. Unusable or failed metadata is marked for manual review; it is not silently replaced with generic finished copy.
 7. **Review and publish.** Inspect the MP4 and its metadata in Clip Library. Publish or schedule through Zernio only when the clip is ready.
@@ -62,15 +62,16 @@ The scoring model reads transcript text; it does **not** inspect the video frame
 | Area | What it does |
 | --- | --- |
 | Live Studio | Select Twitch/YouTube live sources or local video, preview a source frame, configure capture, and start/stop processing explicitly |
-| Creators | Save Twitch and YouTube creator profiles and monitor channels independently of the current Live Studio source |
-| Capture | Record 5?15 minute chunks, with a 5-minute minimum; configure clip length, context, bitrate, score threshold, and per-chunk clip count |
-| AI highlights | Score candidate transcript moments for hook, clarity, entertainment, payoff, and social potential; default threshold 80 |
+| Creators | Save Twitch and YouTube profiles, monitor live channels, and watch recorded-VOD folders independently of the current Live Studio source |
+| Capture | Record 5–15 minute chunks, with a 5-minute minimum; configure clip length, context, bitrate, score threshold, and per-chunk clip count |
+| AI highlights | Score transcript moments for hook, clarity, entertainment, payoff, and social potential; default threshold 80. Local Hype Words can add phrase-based ranking signals |
 | Framing | Use automatic facecam detection or adjust facecam/gameplay regions manually; configure each creator's layout and output ratio |
 | Captions | Configure subtitle mode, animation, font, colour, placement, creator credit, and tag per creator |
 | Clip Library | Preview, inspect, edit metadata, download, open the shared output folder, and bulk-manage rendered clips |
 | Scheduled | Track Zernio-confirmed scheduled posts and completed publishing history |
 | Publisher | Connect up to five Zernio API-key slots, discover accounts, and choose publishing destinations |
 | Settings | Configure the application-wide AI provider, transcription model, appearance, and shared media folders |
+| Hype words | Edit local scoring phrases; these phrases affect ranking only and are not inserted into captions or post copy |
 | Activity and Help | Review engine events and use the in-app setup/troubleshooting guide |
 
 ### Shared settings vs. creator settings
@@ -79,9 +80,10 @@ AI provider/model and Faster-Whisper transcription settings are **application-wi
 
 ### AI providers and defaults
 
-- **Google Gemini** is the default hosted AI provider. The default configured Gemini model ID is `gemini-3.1-flash-lite`; the app discovers and falls back across available text-capable Gemini models when the selected model is unavailable. Availability depends on the API key and Google's current API catalogue.
-- **Ollama** is the local alternative. It requires a running Ollama service and a model already installed on your PC.
-- **OpenAI-compatible, OpenAI, and Anthropic** providers can be configured with their endpoint/model and credentials.
+- **Google Gemini** is the first-run default. Choose a Gemini model in Settings and use **Test provider**; the engine retries and can fall back across models available to your API key when a model is temporarily unavailable. Model availability depends on Google and your API key.
+- **Ollama** runs through your local Ollama service and requires an installed model.
+- **Hugging Face** and a **custom OpenAI-compatible API** are additional configurable providers.
+- **Built-in Hook Words** is the offline option: local phrase matching helps rank moments without a hosted AI key. It is not equivalent to generative AI copywriting.
 
 Hosted AI receives transcript text for the task you request. Provider keys, model access, quotas, privacy policies, and billing are controlled by the provider. Local transcription and rendering do not require a hosted AI API key.
 
@@ -97,7 +99,7 @@ The scoring rubric considers:
 
 Shouting, profanity, repeated words, and generic hype do not earn a high score by themselves. Quiet, clever, or story-driven moments can still be strong candidates. The default threshold is **80**, and you can adjust it in Live Studio.
 
-The selected score and editorial reason are supplied to the AI title/description writer. Generated copy is checked for relevance and transcript grounding. If the provider fails or the copy does not pass validation, the clip is marked for manual review and held back from publishing until approved. A review marker is a safety state, not a claim that the metadata is ready.
+The selected score and editorial reason are supplied to the metadata writer when a generative provider is selected. Built-in Hook Words mode uses its strongest matched phrase as the title and a conservative transcript-based description. Generated copy is checked for relevance and transcript grounding. If the provider fails or the copy does not pass validation, the clip is marked for manual review and held back from publishing until approved. A review marker is a safety state, not a claim that the metadata is ready.
 
 ## Install on Windows
 
@@ -133,8 +135,8 @@ Write-Host "SHA-256 verified: $actual"
 ## First-run checklist
 
 1. Open **Dashboard** and wait for the local engine to show as connected and ready.
-2. Open **Settings ? AI provider**. Gemini is the default provider. Enter your own API key, confirm the model, use **Test provider**, and save. Or configure Ollama or another supported provider.
-3. Open **Settings ? Transcriber model** and choose a Faster-Whisper model, language, and CPU/GPU options. The model is shared by all creators.
+2. Open **Settings > AI provider**. Gemini is the default provider. Enter your own API key, confirm the model, use **Test provider**, and save. Or configure Ollama or another supported provider.
+3. Open **Settings > Transcriber model** and choose a Faster-Whisper model, language, and CPU/GPU options. The model is shared by all creators.
 4. Open **Live Studio** and choose **Live stream** or **Video file / VOD**. Paste a supported URL or browse to a local file.
 5. Use **Preview source frame** to confirm the source. This is a still-frame check; it does not start recording.
 6. Configure Capture, Framing, and Captions. For a live source, select the saved creator profile before changing creator-specific visual settings.
@@ -186,7 +188,7 @@ The installed app stores its data under:
 | `zernio.json` / `publishing.json` | Publishing configuration |
 | `setup.log` / `streamsnip.log` | Installer and engine diagnostics |
 
-All rendered clips use the shared `Library\out` folder; all live source recordings use the shared `Library\src` folder. Creator profiles are settings records, not media folders. A VOD selected from another location is processed in place and is not moved automatically.
+All rendered clips use the shared `Library\out` folder; all live source recordings use the shared `Library\src` folder. Creator profiles are settings records, not media folders. The app provides folder controls for both shared locations; Settings also exposes the source-recordings folder and the option to delete temporary live chunks after processing. A VOD selected from another location is processed in place and is not moved automatically.
 
 Temporary live source chunks may be removed after processing when the cleanup option is enabled. Back up anything you need to retain. Use the app's shared-folder controls rather than relying on a creator-specific media path.
 

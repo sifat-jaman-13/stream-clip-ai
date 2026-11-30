@@ -1,3 +1,12 @@
+## [4.3.9] - 2026-11-30
+
+### Fixed
+- Make legacy shared-media migration process video files before sidecars, ensuring SQLite clip metadata paths are updated regardless of Windows/Linux filesystem traversal order.
+
+### Tests
+- Verify legacy creator clips, metadata sidecars, and source recordings migrate into shared Library/out and Library/src without losing their database paths.
+- Full Python suite: 480 passed, including 21 subtests.
+
 ## [4.3.8] - 2026-11-30
 
 ### Fixed

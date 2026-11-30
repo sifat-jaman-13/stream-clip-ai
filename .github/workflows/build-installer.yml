@@ -94,12 +94,13 @@ jobs:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
           body: |
-            ## StreamSnip AI 4.3.8
+            ## StreamSnip AI 4.3.9
 
             - Added multi-select Live Studio capture for up to 10 saved Twitch/YouTube creators at once, with independent workers per source.
             - Added batch start/stop controls; stopping selected sources leaves the other live captures running.
             - Kept each creator's saved framing and captions separate while AI/transcription settings remain shared.
             - Fixed creator focus so another source can be configured while existing Live Studio captures continue.
+            - Make legacy shared-media migration deterministic across Windows and Linux by moving video files before sidecars.
             - Updated the README, user guide, product specification, and website to match the multi-source workflow.
 
             ### Install

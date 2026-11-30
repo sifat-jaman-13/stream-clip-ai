@@ -1129,9 +1129,15 @@ function ClipLibraryPage({ workspace, published, navigate, query, setQuery, sele
     const manyNames = selectedNames.slice();
     await releaseClipPlayers();
     if (deleteAll) await post("delete-all", "/api/delete_all", { clip_tab: published ? "scheduled" : "clips" });
-    else if (manyNames.length === 1) await post("delete-one", "/api/delete", { name: manyNames[0] });
-    else if (manyNames.length > 1) await post("delete-many", "/api/delete_many", { names: manyNames });
-    else if (singleName) await post("delete-one", "/api/delete", { name: singleName });
+    else if (manyNames.length === 1) await post("delete-one", "/api/delete", {
+      name: manyNames[0], remove_delivery_history: published,
+    });
+    else if (manyNames.length > 1) await post("delete-many", "/api/delete_many", {
+      names: manyNames, remove_delivery_history: published,
+    });
+    else if (singleName) await post("delete-one", "/api/delete", {
+      name: singleName, remove_delivery_history: published,
+    });
     setConfirm(null);
     setSelectedNames([]);
   };
@@ -1381,7 +1387,13 @@ function ClipLibraryPage({ workspace, published, navigate, query, setQuery, sele
       <Button size="small" onClick={() => setConfirmAutoSchedule(false)}>Cancel</Button>
     </div> : null}
     {confirm ? <div className="inline-confirm" role="alert">
-      <span>{confirm === "all" ? "Permanently delete all " + quantity(total, published ? "post" : "clip") + " in this tab?" : "Permanently delete the selected clip(s) and their caption files?"}</span>
+      <span>{confirm === "all"
+        ? published
+          ? "Remove all " + quantity(total, "item") + " from StreamSnip? Local videos, thumbnails, metadata and app history will be deleted. Posts already on social accounts will remain there."
+          : "Permanently delete all " + quantity(total, "clip") + " in this tab?"
+        : published
+          ? "Remove the selected item(s) from StreamSnip, including local videos, thumbnails, metadata and app history? Existing social posts will remain live."
+          : "Permanently delete the selected clip(s) and their caption files?"}</span>
       <Button kind="danger" size="small" onClick={() => void deleteNow()}>Confirm delete</Button>
       <Button size="small" onClick={() => setConfirm(null)}>Cancel</Button>
     </div> : null}

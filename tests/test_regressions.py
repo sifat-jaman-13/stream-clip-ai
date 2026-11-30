@@ -18,8 +18,8 @@ class RegressionTests(unittest.TestCase):
     def test_delete_clip_batch_continues_after_a_locked_file(self):
         calls = []
 
-        def delete_media(name, preserve_delivery_history=False):
-            calls.append((name, preserve_delivery_history))
+        def delete_media(name, preserve_delivery_history=False, remove_delivery_history=False):
+            calls.append((name, preserve_delivery_history, remove_delivery_history))
             if name == "locked.mp4":
                 raise RuntimeError("file is in use")
 
@@ -35,9 +35,9 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(result["failed"], [{"name": "locked.mp4", "error": "file is in use"}])
         self.assertEqual(result["history_preserved_names"], ["last.mp4"])
         self.assertEqual(calls, [
-            ("first.mp4", False),
-            ("locked.mp4", False),
-            ("last.mp4", True),
+            ("first.mp4", False, False),
+            ("locked.mp4", False, False),
+            ("last.mp4", True, False),
         ])
 
     def test_file_lock_activity_action_never_offers_to_stop_streamsnip_itself(self):
@@ -443,6 +443,70 @@ class RegressionTests(unittest.TestCase):
                 latest = autoclip.list_clips(clip_tab="all")
                 self.assertEqual([row["name"] for row in latest], [clip.name])
                 self.assertFalse(latest[0]["local_exists"])
+
+    def test_scheduled_delete_removes_stale_archive_thumbnail_and_delivery_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "out"
+            output.mkdir()
+            clip = output / "scheduled_without_media.mp4"
+            clip.write_bytes(b"rendered mp4")
+            frame = output / f"{clip.stem}_frame.jpg"
+            frame.write_bytes(b"frame thumbnail")
+            when = "2026-11-30T10:45:00Z"
+            cache = root / "cache" / "clip-thumbnails"
+
+            with patch.multiple(
+                autoclip, _data_root=root, DATABASE_FILE=root / "streamsnip.db",
+                OUT=output, POSTED_FILE=root / "posted.json",
+                SCHEDULED_FILE=root / "scheduled.json", CORE=None,
+            ):
+                autoclip.invalidate_clip_cache()
+                autoclip.save_clip_metadata(
+                    clip, "Scheduled archive title", "This item should disappear locally."
+                )
+                autoclip.record_zernio_scheduled(
+                    clip.name,
+                    records=[{
+                        "connection_id": "slot-1",
+                        "account_id": "yt-1",
+                        "platform": "youtube",
+                        "post_id": "scheduled-post-1",
+                        "scheduled_for": when,
+                        "status": "pending",
+                    }],
+                )
+                _clip_path, cached_thumbnail, _key = autoclip._clip_thumbnail_target(clip)
+                cache.mkdir(parents=True)
+                cached_thumbnail.write_bytes(b"cached thumbnail")
+                clip.unlink()  # Reproduce a stale Scheduled card whose MP4 is already gone.
+
+                result = autoclip.delete_clip_local_media(
+                    clip.name, remove_delivery_history=True
+                )
+
+                self.assertTrue(result["ok"])
+                self.assertTrue(result["history_removed"])
+                self.assertFalse(frame.exists())
+                self.assertFalse(cached_thumbnail.exists())
+                self.assertFalse(autoclip.load_scheduled_registry())
+                self.assertFalse(autoclip.load_posted_registry())
+                self.assertEqual(autoclip.list_clips(clip_tab="scheduled"), [])
+                with autoclip._database_connection() as db:
+                    self.assertEqual(
+                        db.execute(
+                            "SELECT COUNT(*) FROM clip_metadata WHERE clip_name=?",
+                            (clip.name,),
+                        ).fetchone()[0],
+                        0,
+                    )
+                    self.assertEqual(
+                        db.execute(
+                            "SELECT COUNT(*) FROM clip_deliveries WHERE clip_name=? AND state IN ('posted','scheduled')",
+                            (clip.name,),
+                        ).fetchone()[0],
+                        0,
+                    )
 
     def test_publishable_clip_requires_a_completed_mp4_and_nonempty_metadata_sidecar(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -1442,55 +1442,114 @@ def clip_needs_review(clip_path):
     return bool(path.name) and clip_review_marker_path(path).is_file()
 
 
-def _unlink_clip_pair(clip_path):
-    """Remove a clip MP4 and its TXT/review sidecars, surfacing Windows file-lock guidance."""
-    for target in (clip_path, clip_path.with_suffix(".txt"), clip_review_marker_path(clip_path)):
+def _clear_clip_thumbnail_cache():
+    """Remove cached JPEGs when a stale history row no longer has its source MP4."""
+    folder = _data_root / "cache" / "clip-thumbnails"
+    if not folder.is_dir():
+        return
+    for target in folder.iterdir():
+        if not target.is_file() or target.suffix.lower() != ".jpg":
+            continue
         try:
             target.unlink(missing_ok=True)
         except OSError as exc:
             if os.name == "nt" and getattr(exc, "winerror", None) in (32, 33):
                 details = describe_file_lock(target, exc)
-                CORE.push_file_lock(details)
+                if CORE is not None:
+                    CORE.push_file_lock(details)
                 raise RuntimeError(details["message"]) from exc
             raise
 
 
-def delete_clip_local_media(name, preserve_delivery_history=False):
-    """Delete only the local MP4/sidecar, optionally retaining the SQL delivery archive."""
+def _unlink_clip_pair(clip_path):
+    """Remove a clip, its text/review/frame files and its generated cached thumbnail."""
+    clip_path = pathlib.Path(clip_path)
+    cached_thumbnail = cached_clip_thumbnail_path(clip_path)
+    targets = [
+        clip_path,
+        clip_path.with_suffix(".txt"),
+        clip_review_marker_path(clip_path),
+        clip_path.with_name(f"{clip_path.stem}_frame.jpg"),
+    ]
+    if cached_thumbnail:
+        targets.append(cached_thumbnail)
+    for target in targets:
+        try:
+            target.unlink(missing_ok=True)
+        except OSError as exc:
+            if os.name == "nt" and getattr(exc, "winerror", None) in (32, 33):
+                details = describe_file_lock(target, exc)
+                if CORE is not None:
+                    CORE.push_file_lock(details)
+                raise RuntimeError(details["message"]) from exc
+            raise
+
+
+def delete_clip_local_media(
+    name, preserve_delivery_history=False, remove_delivery_history=False
+):
+    """Delete a library item, including orphaned Scheduled history and thumbnail assets."""
     name = str(name or "")
     if not CLIP_RE.fullmatch(name):
         raise ValueError("Invalid clip name.")
     clip_path = find_clip_path(name)
+    local_exists = clip_path is not None
     if not clip_path:
-        raise FileNotFoundError("Clip not found.")
+        if not remove_delivery_history:
+            raise FileNotFoundError("Local video not found.")
+        posted = load_posted_registry()
+        scheduled = load_scheduled_registry()
+        with _database_connection() as db:
+            metadata_row = db.execute(
+                "SELECT 1 FROM clip_metadata WHERE clip_name=? LIMIT 1", (name,)
+            ).fetchone()
+        if name not in posted and name not in scheduled and metadata_row is None:
+            raise FileNotFoundError("Local library item not found.")
+        # A media-less history card can still own TXT/frame/cache artifacts.
+        clip_path = OUT / name
+
     _unlink_clip_pair(clip_path)
-    if not preserve_delivery_history:
+    if not local_exists:
+        # The hash-keyed thumbnail cannot be mapped back to a deleted MP4's
+        # former stat data. Clear only the disposable thumbnail cache.
+        _clear_clip_thumbnail_cache()
+    history_removed = bool(remove_delivery_history or not preserve_delivery_history)
+    if history_removed:
         forget_posted_clips([name])
     invalidate_clip_cache()
     return {
         "ok": True,
         "name": name,
-        "history_preserved": bool(preserve_delivery_history),
+        "history_preserved": not history_removed,
+        "history_removed": history_removed,
+        "local_media_removed": local_exists,
     }
 
 
-def delete_clip_batch(names, preserve_history_names=()):
-    """Delete as many selected clips as possible and report per-file failures."""
+def delete_clip_batch(
+    names, preserve_history_names=(), remove_history_names=()
+):
+    """Delete selected local items and report per-file failures independently."""
     preserve = {str(name) for name in preserve_history_names}
+    remove_history = {str(name) for name in remove_history_names}
     deleted = []
     failed = []
     history_preserved = []
     for raw_name in names:
         name = str(raw_name)
         try:
-            delete_clip_local_media(name, preserve_delivery_history=name in preserve)
+            delete_clip_local_media(
+                name,
+                preserve_delivery_history=name in preserve and name not in remove_history,
+                remove_delivery_history=name in remove_history,
+            )
         except FileNotFoundError:
             continue
         except Exception as exc:
             failed.append({"name": name, "error": str(exc)})
             continue
         deleted.append(name)
-        if name in preserve:
+        if name in preserve and name not in remove_history:
             history_preserved.append(name)
     return {
         "ok": not failed,
@@ -1498,6 +1557,7 @@ def delete_clip_batch(names, preserve_history_names=()):
         "deleted_names": deleted,
         "failed": failed,
         "history_preserved_names": history_preserved,
+        "history_removed_names": sorted(remove_history.intersection(deleted)),
     }
 
 
@@ -7018,20 +7078,27 @@ class AppRoutes:
                     if tab not in {"clips", "posted", "scheduled"}: tab = "clips"
                     posted = load_posted_registry()
                     scheduled = load_scheduled_registry()
-                    names = [item["name"] for item in _clip_index()
-                             if (
-                                 (item["name"] in posted) if tab == "posted"
-                                 else (item["name"] in posted or item["name"] in scheduled) if tab == "scheduled"
-                                 else (item["name"] not in posted and item["name"] not in scheduled)
-                             )]
-                    preserve_history = tab in {"posted", "scheduled"}
+                    if tab == "posted":
+                        names = sorted(posted)
+                    elif tab == "scheduled":
+                        # Include media-less archive cards so Delete all really empties the tab.
+                        names = sorted(set(posted) | set(scheduled))
+                    else:
+                        names = [
+                            item["name"] for item in _clip_index()
+                            if item["name"] not in posted and item["name"] not in scheduled
+                        ]
+                    remove_history_names = set(names) if tab in {"posted", "scheduled"} else set()
                     preserve_names = (
-                        set(names) if preserve_history
-                        else set(names).intersection(set(posted) | set(scheduled))
+                        set(names).intersection(set(posted) | set(scheduled))
+                        if not remove_history_names else set()
                     )
-                    result = delete_clip_batch(names, preserve_names)
+                    result = delete_clip_batch(
+                        names, preserve_names, remove_history_names
+                    )
                     result.pop("history_preserved_names", None)
-                    result["history_preserved"] = preserve_history
+                    result["history_preserved"] = []
+                    result["history_removed"] = result.pop("history_removed_names", [])
                     return self._send(200, result)
                 if path == "/api/delete_many":
                     names = body.get("names", [])
@@ -7039,22 +7106,35 @@ class AppRoutes:
                     posted = load_posted_registry()
                     scheduled = load_scheduled_registry()
                     requested_preserve = bool(body.get("preserve_delivery_history", False))
+                    requested_remove = bool(body.get("remove_delivery_history", False))
                     valid = [
                         str(name) for name in names
-                        if CLIP_RE.fullmatch(str(name)) and find_clip_path(str(name))
+                        if CLIP_RE.fullmatch(str(name)) and (
+                            find_clip_path(str(name))
+                            or requested_remove and (
+                                str(name) in posted or str(name) in scheduled
+                            )
+                        )
                     ]
-                    if not valid: return self._send(400, {"error": "No valid local clips selected."})
+                    if not valid: return self._send(400, {"error": "No valid library items selected."})
+                    remove_history_names = set(valid) if requested_remove else set()
                     preserve_names = {
                         name for name in valid
-                        if requested_preserve or name in posted or name in scheduled
+                        if not requested_remove and (
+                            requested_preserve or name in posted or name in scheduled
+                        )
                     }
-                    result = delete_clip_batch(valid, preserve_names)
+                    result = delete_clip_batch(valid, preserve_names, remove_history_names)
                     result["history_preserved"] = result.pop("history_preserved_names")
+                    result["history_removed"] = result.pop("history_removed_names", [])
                     return self._send(200, result)
                 if path in ("/api/delete", "/api/reveal"):
                     name = str(body.get("name", ""))
                     clip_path = find_clip_path(name)
-                    if not clip_path:
+                    requested_remove = bool(body.get("remove_delivery_history", False))
+                    if not clip_path and (
+                        path == "/api/reveal" or not requested_remove
+                    ):
                         return self._send(404, {"error": "Local video not found."})
                     if path == "/api/reveal":
                         reveal(clip_path)
@@ -7064,9 +7144,11 @@ class AppRoutes:
                     preserve = (
                         bool(body.get("preserve_delivery_history", False))
                         or name in posted or name in scheduled
-                    )
+                    ) and not requested_remove
                     result = delete_clip_local_media(
-                        name, preserve_delivery_history=preserve
+                        name,
+                        preserve_delivery_history=preserve,
+                        remove_delivery_history=requested_remove,
                     )
                     return self._send(200, result)
                 if path == "/api/retry-clip-metadata":

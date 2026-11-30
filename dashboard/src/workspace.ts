@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { apiGet, apiPost, loadDashboard } from "./api";
+import { apiGet, apiPost, checkEngineHealth, loadDashboard } from "./api";
 import type { Clip, Creator, DashboardState, LogEntry } from "./types";
 
 export type SettingValue = string | number | boolean | undefined;
@@ -149,8 +149,11 @@ export function useWorkspace() {
   const aiRef = useRef<AISettings>(emptyAI);
   const settingsTimer = useRef<number | null>(null);
   const creatorSettingsRequest = useRef(0);
+  const refreshInFlight = useRef(false);
 
   const refresh = useCallback(async () => {
+    if (refreshInFlight.current) return;
+    refreshInFlight.current = true;
     try {
       const result = await loadDashboard(clipTabState, lastId.current, clipOffset);
       setState(result.state);
@@ -159,11 +162,11 @@ export function useWorkspace() {
       if (result.state.logs.length) {
         setLogs((current) => [...current, ...result.state.logs].slice(-500));
       }
-      setConnected(true);
       setError("");
     } catch (reason) {
-      setConnected(false);
-      setError(reason instanceof Error ? reason.message : "Could not connect to the local engine.");
+      setError(reason instanceof Error ? reason.message : "Could not load dashboard data.");
+    } finally {
+      refreshInFlight.current = false;
     }
   }, [clipTabState, clipOffset]);
 
@@ -204,8 +207,23 @@ export function useWorkspace() {
   }, [loadConfig]);
 
   useEffect(() => {
+    let active = true;
+    const checkHealth = async () => {
+      try {
+        const healthy = await checkEngineHealth();
+        if (active) setConnected(healthy);
+      } catch {
+        if (active) setConnected(false);
+      }
+    };
+    void checkHealth();
+    const healthTimer = window.setInterval(() => void checkHealth(), 3000);
+    return () => { active = false; window.clearInterval(healthTimer); };
+  }, []);
+
+  useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 1800);
+    const timer = window.setInterval(() => void refresh(), 4000);
     return () => window.clearInterval(timer);
   }, [refresh]);
 

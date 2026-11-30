@@ -308,16 +308,58 @@ class DesktopShell:
             self._log("Backend close request received; waiting for backend shutdown")
             return
 
-    def _watch_backend_exit(self, window) -> None:
-        """Exit the native host as soon as its backend has fully stopped.
+    @staticmethod
+    def _native_window_is_hung() -> bool:
+        """Detect a WebView2 shell window whose UI thread stopped pumping messages."""
+        if os.name != "nt":
+            return False
+        try:
+            import ctypes
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            user32.FindWindowW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p]
+            user32.FindWindowW.restype = ctypes.c_void_p
+            user32.IsHungAppWindow.argtypes = [ctypes.c_void_p]
+            user32.IsHungAppWindow.restype = ctypes.c_bool
+            hwnd = user32.FindWindowW(None, APP_NAME)
+            return bool(hwnd and user32.IsHungAppWindow(hwnd))
+        except (OSError, AttributeError, TypeError, ValueError):
+            return False
 
-        Do not call window.destroy() here: pywebview may synchronously marshal
-        that call to a blocked WebView2 UI thread. Process exit is the reliable
-        final teardown boundary; Windows then reaps this shell's WebView2 child
-        processes. The backend has already completed its bounded cleanup.
+    def _watch_backend_exit(self, window) -> None:
+        """Stop the engine if Windows reports the native UI has become unresponsive.
+
+        WM_CLOSE can deadlock inside WebView2.  Never marshal destroy() back to
+        that UI thread: detect the hung window from this watcher, request the
+        backend's bounded cleanup, then let process exit tear down the shell.
         """
         assert self.process is not None
+        hung_since = None
         while self.process.poll() is None:
+            if self._native_window_is_hung():
+                if hung_since is None:
+                    hung_since = time.monotonic()
+                elif time.monotonic() - hung_since >= 2.0:
+                    self._log("Native window is unresponsive; requesting engine shutdown")
+                    self._request_backend_quit()
+                    try:
+                        self.process.wait(timeout=15)
+                    except subprocess.TimeoutExpired:
+                        self._log("Engine did not stop after hung-window shutdown; terminating its process tree")
+                        try:
+                            subprocess.run(
+                                ["taskkill", "/PID", str(self.process.pid), "/T", "/F"],
+                                check=False, capture_output=True, timeout=8,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                            )
+                        except (OSError, subprocess.TimeoutExpired):
+                            self.process.kill()
+                        try:
+                            self.process.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            self._log("Engine process did not exit after the final process-tree stop")
+                    break
+            else:
+                hung_since = None
             time.sleep(0.25)
         if self.process.poll() is not None:
             self._log(f"Backend exited (code={self.process.returncode}); terminating native shell")

@@ -1,3 +1,11 @@
+## [4.3.8] - 2026-11-30
+
+### Fixed
+- Keep the Live Studio creator selected by the user focused ahead of the first already-active creator, so another creator can be configured and added while existing captures continue.
+
+### Tests
+- Add a regression check for creator focus priority when one or more captures are already active.
+
 ## [4.3.7] - 2026-11-30
 
 ### Added

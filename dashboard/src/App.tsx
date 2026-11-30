@@ -710,7 +710,7 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
   const [drag, setDrag] = useState<{ region: "facecam" | "game"; mode: "move" | "resize"; startX: number; startY: number; box: typeof facecamBox } | null>(null);
   const [pinnedCreatorId, setSelectedCreatorId] = useState("");
   const activeCaptureCreatorId = workspace.creators.find((creator) => isCreatorCaptureActive(creator, workspace))?.id || "";
-  const selectedCreatorId = activeCaptureCreatorId || pinnedCreatorId || preferredCreator?.id || workspace.creators.find((creator) => creator.id === String(settings.creator_id || "") || creatorTargetKey(creator.target) === creatorTargetKey(String(settings.target || "")))?.id || "";
+  const selectedCreatorId = pinnedCreatorId || activeCaptureCreatorId || preferredCreator?.id || workspace.creators.find((creator) => creator.id === String(settings.creator_id || "") || creatorTargetKey(creator.target) === creatorTargetKey(String(settings.target || "")))?.id || "";
   const [creatorSettingsLoadedId, setCreatorSettingsLoadedId] = useState("");
   const selectedCreator = workspace.creators.find((creator) => creator.id === selectedCreatorId)
     || workspace.creators.find((creator) => creator.id === String(settings.creator_id || ""))

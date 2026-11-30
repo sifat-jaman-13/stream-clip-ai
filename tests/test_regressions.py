@@ -1972,6 +1972,20 @@ class RegressionTests(unittest.TestCase):
         engines["creator_a"].stop.assert_called_once_with(force=False)
         engines["creator_b"].stop.assert_not_called()
 
+    def test_live_studio_keeps_focused_creator_ahead_of_first_active_capture(self):
+        root = Path(__file__).resolve().parents[1]
+        app_source = (root / "dashboard" / "src" / "App.tsx").read_text(encoding="utf-8")
+        line = next(
+            (item for item in app_source.splitlines() if "const selectedCreatorId =" in item),
+            "",
+        )
+        self.assertTrue(line, "Live Studio must derive a focused creator id.")
+        self.assertLess(
+            line.index("pinnedCreatorId"),
+            line.index("activeCaptureCreatorId"),
+            "A user's explicit creator selection must remain focused while another creator is already capturing.",
+        )
+
     def test_live_studio_exposes_multi_creator_capture_controls(self):
         root = Path(__file__).resolve().parents[1]
         api_source = (root / "autoclip.py").read_text(encoding="utf-8")

@@ -21,6 +21,19 @@ class NativeHostLaunchTests(unittest.TestCase):
             autoclip.os.environ.pop("STREAMSNIP_NATIVE_HOST", None)
             self.assertFalse(autoclip.should_open_browser_window("0.0.0.0"))
 
+
+    def test_native_shell_exits_if_backend_stops_and_webview_loop_would_linger(self):
+        shell = desktop_shell.DesktopShell()
+        process = MagicMock()
+        process.poll.return_value = 0
+        shell.process = process
+        window = MagicMock()
+        with patch.object(desktop_shell.os, "_exit") as hard_exit:
+            shell._watch_backend_exit(window)
+        window.destroy.assert_called_once_with()
+        self.assertTrue(shell._closed.is_set())
+        hard_exit.assert_called_once_with(0)
+
     def test_native_shell_shutdown_bootstraps_a_same_origin_session(self):
         shell = desktop_shell.DesktopShell()
         shell.base_url = "http://127.0.0.1:8765/"

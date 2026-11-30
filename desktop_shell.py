@@ -195,6 +195,23 @@ class DesktopShell:
             except subprocess.TimeoutExpired:
                 pass
 
+    def _watch_backend_exit(self, window) -> None:
+        """Close the native host when its engine exits, even if WebView2 hangs."""
+        assert self.process is not None
+        while self.process.poll() is None and not self._closed.wait(0.25):
+            pass
+        if self.process.poll() is not None and not self._closed.is_set():
+            try:
+                window.destroy()
+            except Exception:
+                pass
+            finally:
+                self._closed.set()
+                # On some Windows WebView2 builds destroy() closes the window but
+                # leaves pywebview.start()'s GUI loop alive. The engine is already
+                # gone, so terminate this shell rather than leave an orphan process.
+                os._exit(0)
+
     def run(self) -> int:
         try:
             config = self._read_config()
@@ -214,18 +231,9 @@ class DesktopShell:
             )
             window.events.closed += lambda: self._closed.set()
 
-            def close_window_when_backend_exits() -> None:
-                assert self.process is not None
-                while self.process.poll() is None and not self._closed.wait(0.25):
-                    pass
-                if self.process.poll() is not None and not self._closed.is_set():
-                    try:
-                        window.destroy()
-                    except Exception:
-                        pass
-
             threading.Thread(
-                target=close_window_when_backend_exits,
+                target=self._watch_backend_exit,
+                args=(window,),
                 name="streamsnip-shell-lifecycle",
                 daemon=True,
             ).start()

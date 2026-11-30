@@ -944,6 +944,71 @@ def terminate_process_tree(process, force=True, timeout=2.0):
     finally:
         _forget_child_process(process)
 
+def find_native_shell_ancestor_pid():
+    """Find the StreamSnip native shell above this engine process on Windows."""
+    if os.name != "nt":
+        return 0
+    import ctypes
+    from ctypes import wintypes
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD), ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long),
+            ("dwFlags", wintypes.DWORD), ("szExeFile", wintypes.WCHAR * 260),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    snapshot = kernel32.CreateToolhelp32Snapshot(0x00000002, 0)
+    invalid = ctypes.c_void_p(-1).value
+    if snapshot == invalid:
+        return 0
+    try:
+        entry = PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(entry)
+        parents = {}
+        names = {}
+        if kernel32.Process32FirstW(snapshot, ctypes.byref(entry)):
+            while True:
+                pid = int(entry.th32ProcessID)
+                parents[pid] = int(entry.th32ParentProcessID)
+                names[pid] = str(entry.szExeFile).casefold()
+                if not kernel32.Process32NextW(snapshot, ctypes.byref(entry)):
+                    break
+        current = os.getpid()
+        seen = set()
+        while current and current not in seen:
+            seen.add(current)
+            current = parents.get(current, 0)
+            if names.get(current) == "streamsnipai.exe":
+                return current
+        return 0
+    finally:
+        kernel32.CloseHandle(snapshot)
+
+
+def terminate_native_shell_parent():
+    """Close the native desktop host and its engine tree after cleanup."""
+    if os.name != "nt" or os.environ.get("STREAMSNIP_NATIVE_HOST", "").strip() != "1":
+        return False
+    shell_pid = find_native_shell_ancestor_pid()
+    if shell_pid <= 0:
+        return False
+    try:
+        result = subprocess.run(
+            ["taskkill.exe", "/PID", str(shell_pid), "/T", "/F"],
+            check=False,
+            capture_output=True,
+            timeout=5,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def shutdown_child_processes():
     """Close the app-owned browser normally, then remove remaining child processes."""
     _PROCESS_SHUTDOWN.set()
@@ -7082,6 +7147,9 @@ def main():
         server_thread.join(timeout=2)
     # Do not wait indefinitely for thumbnail workers during application exit.
     shutdown_runtime_resources(wait=False)
+    # Stop the native shell and any remaining engine/WebView descendants only
+    # after capture, creator, and runtime cleanup has completed.
+    terminate_native_shell_parent()
     lingering = [
         thread for thread in threading.enumerate()
         if thread is not threading.current_thread()

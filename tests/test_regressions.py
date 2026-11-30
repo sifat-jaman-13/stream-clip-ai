@@ -2575,6 +2575,15 @@ class RegressionTests(unittest.TestCase):
         process.terminate.assert_called_once_with()
         process.kill.assert_called_once_with()
 
+    @unittest.skipUnless(autoclip.os.name == "nt", "Windows native shell shutdown")
+    def test_native_backend_shutdown_terminates_parent_shell_after_cleanup(self):
+        completed = MagicMock(returncode=0)
+        with patch.dict(autoclip.os.environ, {"STREAMSNIP_NATIVE_HOST": "1"}), \
+             patch.object(autoclip, "find_native_shell_ancestor_pid", return_value=4321), \
+             patch.object(autoclip.subprocess, "run", return_value=completed) as run:
+            self.assertTrue(autoclip.terminate_native_shell_parent())
+        self.assertEqual(run.call_args.args[0], ["taskkill.exe", "/PID", "4321", "/T", "/F"])
+
     def test_core_shutdown_stops_engine_children_before_waiting(self):
         core = object.__new__(autoclip.Core)
         core.lock = __import__("threading").RLock()

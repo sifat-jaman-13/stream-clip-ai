@@ -94,12 +94,14 @@ jobs:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
           body: |
-            ## StreamSnip AI 4.3.13
+            ## StreamSnip AI 4.3.14
 
             - Fixed native WebView2 bridge initialization by exposing only the native close action, preventing the UI from stalling while pywebview inspects the shell object graph.
             - Quit (without a blocking confirmation dialog) and the Windows X request backend shutdown asynchronously; the native shell exits after the server/engine stops, with a bounded process-tree stop for hung cleanup.
             - Fixed early clip audio by preserving video timestamps, removing per-stream timestamp resets and forced 30 fps re-timestamping, and applying a measured audio sample delay.
-            - Added FFmpeg end-to-end A/V sync and native-host shutdown regression tests.
+            - Fixed clip selection across search changes, ensured debounced settings are flushed on navigation and before transcriber saves, and removed stale account posting toggles after disconnect.
+            - Fixed legacy creator folder routes, sanitized ASS custom font names, corrected metadata validation text, and replaced fixed fallback descriptions with transcript-grounded copy.
+            - Added regressions for lease recovery, settings persistence, selection scoping, connection cleanup, and metadata/folder/font edge cases.
             - Preserved the existing Library, single-instance launch, and one native window; no second browser or fresh data profile is created.
 
             ### Install

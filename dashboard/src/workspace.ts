@@ -126,6 +126,13 @@ const flattenPublishingAccounts = (status: PublishingStatus): PublishingAccount[
     })),
   );
 
+function persistSettingsSnapshot(settings: AppSettings) {
+  const creatorId = String(settings.creator_id || "");
+  return creatorId && settings.mode !== "file"
+    ? apiPost("/api/creators/settings/save", { id: creatorId, settings })
+    : apiPost("/api/settings", settings);
+}
+
 export function useWorkspace() {
   const [state, setState] = useState<DashboardState>(emptyState);
   const [creators, setCreators] = useState<Creator[]>([]);
@@ -228,7 +235,14 @@ export function useWorkspace() {
   }, [refresh]);
 
   useEffect(() => () => {
-    if (settingsTimer.current !== null) window.clearTimeout(settingsTimer.current);
+    if (settingsTimer.current === null) return;
+    window.clearTimeout(settingsTimer.current);
+    settingsTimer.current = null;
+    // Navigation can happen before the 650ms autosave fires. Persist the latest
+    // settings snapshot instead of silently discarding the user's last edit.
+    const pending = settingsRef.current;
+    if (!pending) return;
+    void persistSettingsSnapshot(pending).catch(() => undefined);
   }, []);
 
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
@@ -238,10 +252,8 @@ export function useWorkspace() {
     if (settingsTimer.current !== null) window.clearTimeout(settingsTimer.current);
     setSaving(true);
     settingsTimer.current = window.setTimeout(() => {
-      const creatorId = String(next.creator_id || "");
-      void (creatorId && next.mode !== "file"
-        ? apiPost("/api/creators/settings/save", { id: creatorId, settings: next })
-        : apiPost("/api/settings", next))
+      settingsTimer.current = null;
+      void persistSettingsSnapshot(next)
         .then(() => {
           setSavedAt(Date.now());
           setSaveError("");
@@ -264,9 +276,7 @@ export function useWorkspace() {
     setSettings(value);
     setSaving(true);
     try {
-      const creatorId = String(value.creator_id || "");
-      if (creatorId && value.mode !== "file") await apiPost("/api/creators/settings/save", { id: creatorId, settings: value });
-      else await apiPost("/api/settings", value);
+      await persistSettingsSnapshot(value);
       setSavedAt(Date.now());
       setSaveError("");
     } catch (reason) {
@@ -290,6 +300,8 @@ export function useWorkspace() {
       settingsTimer.current = null;
     }
     try {
+      const pending = settingsRef.current;
+      if (pending) await persistSettingsSnapshot(pending);
       const result = await apiPost<{ settings: AppSettings }>("/api/settings/transcriber", patch);
       const next = { ...(settingsRef.current || {}), ...result.settings };
       settingsRef.current = next;

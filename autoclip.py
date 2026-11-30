@@ -38,7 +38,7 @@ from post_metadata import (
     DEFAULT_GEMINI_COPY_MODEL, build_transcript_fallback, generate_social_copy,
 )
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.3.13"
+APP_VERSION = "4.3.14"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -3051,6 +3051,9 @@ def make_ass(words, start, end, path, cfg):
               else _ass_color(preset.get("stroke", "#000000"), "#000000"))
     size = int(cfg.get("subtitle_font_size", cfg["caption_size"])) if custom else int(cfg["caption_size"])
     font = cfg.get("font", "Impact") if custom else preset["font"]
+    # ASS Style fields are comma-separated. A custom font containing commas or
+    # line breaks would corrupt the style row; keep it a single safe field.
+    font = re.sub(r"[,\r\n]", "", str(font or "")).strip() or "Arial"
     if custom:
         pos = cfg.get("subtitle_position", "Bottom")
         align = cfg.get("subtitle_alignment", "Center")
@@ -4944,6 +4947,19 @@ class Core:
             self._save_creator_profiles()
         self.push(f"Added creator monitor: {name}.")
         return {"creator": self.list_creators()[-1]}
+
+    def open_creator_folder(self, creator_id=None, folder="live_clips"):
+        """Compatibility route: creators share the Library media folders."""
+        folder_key = str(folder or "live_clips").strip().casefold().replace("-", "_")
+        if folder_key in {"src", "source", "sources", "source_recordings", "recordings"}:
+            return self.open_sources_folder()
+        return self.open_shared_clips_folder()
+
+    def open_creators_folder(self):
+        """Open the shared Library root; creator profiles have no media subfolders."""
+        OUT.parent.mkdir(parents=True, exist_ok=True)
+        open_folder(OUT.parent)
+        return {"ok": True}
 
     def open_shared_clips_folder(self):
         """Open the single shared rendered-clips folder."""

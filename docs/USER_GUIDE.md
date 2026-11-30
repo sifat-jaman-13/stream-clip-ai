@@ -314,7 +314,7 @@ The local FastAPI engine binds to loopback and uses a per-process session token 
 
 ### Clip audio is ahead of the streamer
 
-- Update to StreamSnip AI 4.3.13 or newer.
+- Update to StreamSnip AI 4.3.14 or newer.
 - The renderer now keeps the source video timestamps, avoids forcing a new 30 fps timeline, and applies a measured sample delay when the captured segment's audio packets lead video.
 - Do not add a guessed global delay or manually re-encode the clip; render a fresh clip from the source segment after updating.
 

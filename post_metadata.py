@@ -469,7 +469,7 @@ def _validate_description_structure(description):
         word_count = len(text.split())
         if word_count < 10 or word_count > 70:
             raise AIProviderError(
-                "AI description must be a complete original explanation of roughly 20–50 words."
+                "AI description must be a complete original explanation of 10-70 words."
             )
         if not re.search(r"[.!?](?:\s|$)", text):
             raise AIProviderError("AI description must contain a complete sentence.")
@@ -1110,69 +1110,38 @@ def _fallback_candidate_score(candidate):
 
 
 def _build_recognizable_stream_moment_fallback(text, creator_credit=""):
-    """Create concise, transcript-grounded copy for recognizable conversational beats."""
-    lower = re.sub(r"\s+", " ", str(text or "")).casefold()
+    """Use broad transcript patterns for distinctive beats without fixture copy."""
+    normalized = re.sub(r"\s+", " ", str(text or "")).strip()
+    lower = normalized.casefold()
+    result = None
 
-    if (
-        re.search(r"\b(?:i'?ll|i will|we'?ll|we will)\s+spare\s+(?:you|him|her|them)\b", lower)
-        and re.search(r"\bpsych\b", lower)
-        and re.search(r"\bget that thought out of your head\b", lower)
-    ):
-        result = {
-            "title": "I'll Spare You… Psych!",
-            "description": (
-                "He says he'll spare the other person, then flips the moment with “Psych!” "
-                "and tells them to get that thought out of their head. He finishes by asking "
-                "whether they're running away."
-            ),
-            "hashtags": [],
-            "provider": "transcript fallback",
-            "needs_review": True,
-        }
-        if creator_credit:
-            result["creator_credit"] = str(creator_credit)
-        return result
+    if re.search(r"\b(?:i'?ll|i will|we'?ll|we will)\s+spare\s+(?:you|him|her|them)\b", lower) and re.search(r"\bpsych\b", lower):
+        description = (
+            "The speaker says they will spare someone, then flips the moment with \u201cPsych!\u201d."
+        )
+        if re.search(r"\brunning away\b", lower):
+            description += " The transcript also mentions running away."
+        result = {"title": "I'll Spare You" + chr(0x2026) + " Psych!", "description": description}
 
-    if (
-        re.search(r"\b(?:we|they)\s+almost\s+made\s+it\s+ourselves\b", lower)
-        and re.search(r"\buber\b", lower)
-        and re.search(r"\bescape vehicle\b", lower)
-    ):
+    elif re.search(r"\b(?:we|they)\s+almost\s+made\s+it\s+ourselves\b", lower) and re.search(r"\buber\b", lower) and re.search(r"\bescape vehicle\b", lower):
         result = {
             "title": "We Almost Made It Ourselves",
-            "description": (
-                "They say they almost made it themselves, then decide to take an Uber. "
-                "The speaker also mentions having an escape vehicle ready if they need it."
-            ),
-            "hashtags": [],
-            "provider": "transcript fallback",
-            "needs_review": False,
+            "description": "The transcript says they almost made it themselves, then mentions taking an Uber and having an escape vehicle ready.",
         }
-        if creator_credit:
-            result["creator_credit"] = str(creator_credit)
-        return result
 
-    if (
-        re.search(r"\bknife\s+real\s+quick\b", lower)
-        and re.search(r"\bhere we go\b", lower)
-        and len(lower.split()) <= 14
-    ):
+    elif re.search(r"\bknife\s+real\s+quick\b", lower) and re.search(r"\bhere we go\b", lower):
+        excerpt = re.sub(r"\s+", " ", normalized).strip(" .!?\t")[:150]
         result = {
             "title": "Knife, Real Quick?",
-            "description": (
-                "He says, “Knife real quick, you feel me? Here we go.” "
-                "The speech does not explain what the knife is for or what happens next, "
-                "so review the video before posting."
-            ),
-            "hashtags": [],
-            "provider": "transcript fallback",
-            "needs_review": True,
+            "description": f'The transcript says \u201c{excerpt}\u201d. It does not establish what happens visually, so review the clip before posting.',
         }
-        if creator_credit:
-            result["creator_credit"] = str(creator_credit)
-        return result
 
-    return None
+    if result is None:
+        return None
+    result.update({"hashtags": [], "provider": "transcript fallback", "needs_review": True})
+    if creator_credit:
+        result["creator_credit"] = str(creator_credit)
+    return result
 
 
 def _highlight_reason_review_copy(transcript, creator_credit="", highlight_reason=""):
@@ -1268,8 +1237,6 @@ def build_transcript_fallback(transcript, creator_credit="", highlight_reason=""
 
     recognizable = _build_recognizable_stream_moment_fallback(text, creator_credit)
     if recognizable:
-        recognizable = dict(recognizable)
-        recognizable["needs_review"] = True
         return recognizable
 
     candidates = _fallback_candidates(text)

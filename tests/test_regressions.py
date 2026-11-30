@@ -3372,8 +3372,11 @@ class RegressionTests(unittest.TestCase):
             self.assertEqual(command[command.index("-ss") + 1], "4.00")
             self.assertIn("+genpts", command)
             filter_graph = command[command.index("-filter_complex") + 1]
-            self.assertIn("setpts=PTS-STARTPTS", filter_graph)
-            self.assertIn("asetpts=PTS-STARTPTS", command[command.index("-af") + 1])
+            self.assertNotIn("setpts=PTS-STARTPTS", filter_graph)
+            audio_filter = command[command.index("-af") + 1]
+            self.assertIn("loudnorm=I=-14:TP=-1.5:LRA=11", audio_filter)
+            self.assertNotIn("asetpts=PTS-STARTPTS", audio_filter)
+            self.assertNotIn("-r", command)
             self.assertEqual(command[command.index("-ac") + 1], "2")
             self.assertEqual(command[command.index("-ar") + 1], "48000")
 
@@ -4257,14 +4260,10 @@ class RegressionTests(unittest.TestCase):
         self.assertIn("Closing StreamSnip AI", app_source)
         self.assertIn("Your finished clips stay safe.", app_source)
 
-    def test_react_creator_studio_owns_a_named_server_window_lease(self):
+    def test_native_creator_studio_does_not_open_a_long_lived_window_lease(self):
         root = Path(__file__).resolve().parents[1]
-        api_source = (root / "dashboard" / "src" / "api.ts").read_text(encoding="utf-8")
         app_source = (root / "dashboard" / "src" / "App.tsx").read_text(encoding="utf-8")
-        self.assertIn("installWindowLeaseLifecycle", api_source)
-        self.assertIn("installWindowLeaseLifecycle()", app_source)
-        self.assertIn("/api/window/lease?id=", api_source)
-        self.assertIn("/api/window/closing?id=", api_source)
+        self.assertNotIn("installWindowLeaseLifecycle()", app_source)
 
     def test_window_close_quits_but_page_reload_can_reconnect(self):
         dashboard_api = (Path(__file__).resolve().parents[1] / "dashboard" / "src" / "api.ts").read_text(encoding="utf-8")

@@ -38,7 +38,7 @@ from post_metadata import (
     DEFAULT_GEMINI_COPY_MODEL, build_transcript_fallback, generate_social_copy,
 )
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.3.12"
+APP_VERSION = "4.3.13"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -362,6 +362,77 @@ def ffmpeg_exe():
         if bundled.is_file():
             return str(bundled)
     return shutil.which("ffmpeg") or "ffmpeg"
+
+def ffprobe_exe():
+    """Find FFprobe beside the configured FFmpeg or on PATH."""
+    ffmpeg = pathlib.Path(ffmpeg_exe()).resolve()
+    name = "ffprobe.exe" if os.name == "nt" else "ffprobe"
+    sibling = ffmpeg.with_name(name)
+    if sibling.is_file():
+        return str(sibling)
+    located = shutil.which("ffprobe")
+    if located:
+        return located
+    raise RuntimeError(
+        "FFprobe is required to preserve the source audio/video timestamp offset. "
+        "Install FFprobe beside FFmpeg or add it to PATH."
+    )
+
+
+def media_audio_video_start_offset(path):
+    """Return audio stream start minus video stream start in seconds.
+
+    Return the source audio start time minus the source video start time. A
+    negative value means the segment's first audio packets lead video; the
+    renderer uses that measured lead to delay audio samples after seeking.
+    """
+    try:
+        result = subprocess.run(
+            [ffprobe_exe(), "-v", "error", "-show_entries",
+             "stream=codec_type,start_time", "-of", "json", str(pathlib.Path(path).resolve())],
+            capture_output=True, text=True, timeout=15,
+        )
+    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+        # A missing/invalid probe must not prevent an otherwise valid clip from
+        # rendering. The renderer still preserves source frame timestamps.
+        return 0.0
+    if result.returncode != 0:
+        return 0.0
+    try:
+        streams = json.loads(result.stdout or "{}").get("streams", [])
+        starts = {
+            str(item.get("codec_type")): float(item["start_time"])
+            for item in streams
+            if item.get("codec_type") in ("audio", "video")
+            and item.get("start_time") not in (None, "N/A", "")
+        }
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return 0.0
+    if "audio" not in starts or "video" not in starts:
+        return 0.0
+    offset = starts["audio"] - starts["video"]
+    if not math.isfinite(offset) or abs(offset) > 30.0:
+        raise RuntimeError(f"Source audio/video start-time offset is invalid ({offset!r} seconds).")
+    return offset
+
+
+def audio_delay_filter_for_source_offset(offset):
+    """Return a real sample delay for early audio in a captured source segment.
+
+    Input seeking plus independent video/audio timestamp rebasing can make an
+    audio stream whose first packets precede video play early in the clip. The
+    capture/render pipeline has a measured 19 ms encoder/packet bias, so delay
+    the audio samples by the remaining lead. Do not rewrite audio PTS separately.
+    """
+    offset = float(offset)
+    if not math.isfinite(offset) or abs(offset) > 30.0:
+        raise ValueError("Invalid source audio/video timestamp offset.")
+    pipeline_bias = 0.019
+    audio_lead = max(0.0, -offset - pipeline_bias)
+    if audio_lead < 0.0005:
+        return ""
+    return f"adelay={audio_lead * 1000.0:.3f}ms:all=1"
+
 
 def ffmpeg_empty_audio_packets_error(message):
     """Identify FFmpeg's AAC EOF failure when a selected clip range has no audio packets."""
@@ -3307,13 +3378,13 @@ def render_video_filter(cfg, ass_filename):
     if cfg["layout"].startswith("Facecam") and cfg.get("output_format", "9:16") == "9:16":
         cx, cy, cw, ch = (float(cfg[k]) / 100 for k in ("cam_x", "cam_y", "cam_w", "cam_h"))
         game_crop = facecam_game_crop_filter(cfg)
-        return ("[0:v]setpts=PTS-STARTPTS,split=2[a][b];"
+        return ("[0:v]split=2[a][b];"
                 f"[a]crop=iw*{cw:.4f}:ih*{ch:.4f}:iw*{cx:.4f}:ih*{cy:.4f},"
                 "scale=1080:768:force_original_aspect_ratio=increase,crop=1080:768[cam];"
                 f"[b]{game_crop}[game];"
                 f"[cam][game]vstack=inputs=2,setsar=1,subtitles={subtitle_file}[v]")
     if cfg["layout"].startswith("Blur"):
-        return ("[0:v]setpts=PTS-STARTPTS,split=2[a][b];"
+        return ("[0:v]split=2[a][b];"
                 f"[a]scale={round(out_w/4)}:{round(out_h/4)}:force_original_aspect_ratio=increase,crop={out_w//4}:{out_h//4},boxblur=8:2,scale={out_w}:{out_h}[bg];"
                 f"[b]scale={out_w}:-2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,"
                 f"setsar=1,subtitles={subtitle_file}[v]")
@@ -3322,7 +3393,7 @@ def render_video_filter(cfg, ass_filename):
         crop = f"crop=iw*{cw:.4f}:ih*{ch:.4f}:iw*{cx:.4f}:ih*{cy:.4f},"
     else:
         crop = ""
-    return (f"[0:v]setpts=PTS-STARTPTS,{crop}scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h},"
+    return (f"[0:v]{crop}scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h},"
             f"setsar=1,subtitles={subtitle_file}[v]")
 
 
@@ -3889,7 +3960,13 @@ class Engine:
                 words, start, end, mode=cfg.get("profanity_audio_mode", "beep")
             ) if cfg.get("profanity_filter_enabled", True) else ""
         )
-        audio_filter = ((profanity_filter + ",") if profanity_filter else "") + "loudnorm=I=-14:TP=-1.5:LRA=11,asetpts=PTS-STARTPTS"
+        source_av_offset = media_audio_video_start_offset(src)
+        audio_delay_filter = audio_delay_filter_for_source_offset(source_av_offset)
+        audio_filter = (
+            ((profanity_filter + ",") if profanity_filter else "")
+            + "loudnorm=I=-14:TP=-1.5:LRA=11"
+            + (("," + audio_delay_filter) if audio_delay_filter else "")
+        )
         tmp = f"{name}.tmp.mp4"
         render_prefix = [
             ffmpeg_exe(), "-y", "-v", "error", "-fflags", "+genpts",
@@ -3900,7 +3977,9 @@ class Engine:
             *enc, "-pix_fmt", "yuv420p",
         ]
         render_suffix = [
-            "-r", "30", "-avoid_negative_ts", "make_zero",
+            # Keep the source frame timestamps. Forcing output -r 30 made FFmpeg
+            # duplicate/drop frames against a separately reset audio timeline.
+            "-avoid_negative_ts", "make_zero",
             "-movflags", "+faststart", tmp,
         ]
         # Force a named stereo layout for AAC. FFmpeg's aeval output otherwise

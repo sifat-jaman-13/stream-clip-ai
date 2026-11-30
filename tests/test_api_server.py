@@ -125,6 +125,24 @@ class APIServerTests(unittest.TestCase):
             version="test",
         )
 
+    def test_native_webview_session_accepts_explicit_app_request_marker(self):
+        app = self.create_app()
+        status, _headers, body = asyncio.run(asgi_request(
+            app, path="/api/session", headers={"X-Requested-With": "StreamSnipAI"}
+        ))
+        self.assertEqual(status, 200)
+        self.assertEqual(status, 200)
+
+    def test_session_rejects_cross_site_even_with_app_request_marker(self):
+        app = self.create_app()
+        status, _headers, _body = asyncio.run(asgi_request(
+            app, path="/api/session", headers={
+                "Sec-Fetch-Site": "cross-site",
+                "X-Requested-With": "StreamSnipAI",
+            }
+        ))
+        self.assertEqual(status, 403)
+
     def test_real_streamsnip_handler_is_compatible_with_fastapi_adapter(self):
         app = create_app(
             autoclip.AppRoutes,

@@ -17,8 +17,25 @@ APP_NAME = "StreamSnip AI"
 LOCAL_ROOT = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / APP_NAME
 CONFIG_FILE = LOCAL_ROOT / "desktop-shell.json"
 STARTUP_TIMEOUT = 180
-SHUTDOWN_TIMEOUT = 25
+SHUTDOWN_TIMEOUT = 12
 SINGLE_INSTANCE_MUTEX = r"Local\StreamSnipAI.DesktopShell"
+
+
+class NativeBridge:
+    """Expose only deliberate, safe methods to the WebView2 document.
+
+    Passing DesktopShell itself makes pywebview recursively inspect the shell's
+    process, window and event objects while building the JS bridge.
+    """
+
+    def __init__(self, shell: "DesktopShell") -> None:
+        self._shell = shell
+
+    def close_window(self) -> bool:
+        # Do not destroy a WebView2 window from its own bridge callback. Ask the
+        # backend to stop; the shell's process watcher owns final teardown.
+        self._shell._request_backend_quit_async()
+        return True
 
 
 class DesktopShell:
@@ -29,6 +46,9 @@ class DesktopShell:
         self.base_url = ""
         self._output: queue.Queue[str] = queue.Queue()
         self._closed = threading.Event()
+        self._quit_request_started = threading.Event()
+        self._quit_request_sent = threading.Event()
+        self._quit_request_lock = threading.Lock()
         self.window = None
         self._mutex_handle = None
         self._shutdown_marker = LOCAL_ROOT / "desktop-shell-shutdown.requested"
@@ -235,38 +255,58 @@ class DesktopShell:
             time.sleep(0.2)
         raise RuntimeError("The local FastAPI service did not become healthy. " + last_error)
 
+    def _request_backend_quit_async(self) -> None:
+        """Start graceful engine shutdown without blocking WebView2's UI thread."""
+        if self._quit_request_started.is_set():
+            return
+        self._quit_request_started.set()
+        threading.Thread(
+            target=self._request_backend_quit,
+            name="streamsnip-backend-quit",
+            daemon=True,
+        ).start()
+
+    def _on_window_closing(self, *_args) -> bool:
+        """Stop the backend immediately when the user closes the native window."""
+        self._request_backend_quit_async()
+        return True
+
     def _request_backend_quit(self) -> None:
         if not self.base_url:
             return
-        self._log("Requesting graceful backend shutdown")
-        try:
-            LOCAL_ROOT.mkdir(parents=True, exist_ok=True)
-            self._shutdown_marker.write_text(str(os.getpid()), encoding="utf-8")
-        except OSError as exc:
-            self._log(f"Could not write shutdown marker: {exc}")
-        try:
-            # The API intentionally permits token bootstrap only to a same-origin
-            # document.  This shutdown request originates in the native shell,
-            # so identify it as that local app context too.
-            session_request = urllib.request.Request(
-                self.base_url + "api/session",
-                headers={"Sec-Fetch-Site": "same-origin"},
-            )
-            with urllib.request.urlopen(session_request, timeout=3) as response:  # nosec B310
-                token = json.loads(response.read().decode("utf-8")).get("token", "")
-            if not token:
+        with self._quit_request_lock:
+            if self._quit_request_sent.is_set():
                 return
-            request = urllib.request.Request(
-                self.base_url + "api/quit",
-                data=b"{}",
-                headers={"Content-Type": "application/json", "X-Token": str(token)},
-                method="POST",
-            )
-            with urllib.request.urlopen(request, timeout=5) as response:  # nosec B310
-                response.read()
-        except (OSError, ValueError, urllib.error.URLError) as exc:
-            # The React Quit button may already have stopped the backend.
-            self._log(f"Backend quit request ended: {exc}")
+            self._log("Requesting graceful backend shutdown")
+            try:
+                LOCAL_ROOT.mkdir(parents=True, exist_ok=True)
+                self._shutdown_marker.write_text(str(os.getpid()), encoding="utf-8")
+            except OSError as exc:
+                self._log(f"Could not write shutdown marker: {exc}")
+            try:
+                # Native shell must bootstrap the same-origin API token before
+                # issuing the authenticated local Quit request.
+                session_request = urllib.request.Request(
+                    self.base_url + "api/session",
+                    headers={"Sec-Fetch-Site": "same-origin"},
+                )
+                with urllib.request.urlopen(session_request, timeout=2) as response:  # nosec B310
+                    token = json.loads(response.read().decode("utf-8")).get("token", "")
+                if not token:
+                    return
+                request = urllib.request.Request(
+                    self.base_url + "api/quit",
+                    data=b"{}",
+                    headers={"Content-Type": "application/json", "X-Token": str(token)},
+                    method="POST",
+                )
+                with urllib.request.urlopen(request, timeout=3) as response:  # nosec B310
+                    response.read()
+                self._quit_request_sent.set()
+            except (OSError, ValueError, urllib.error.URLError) as exc:
+                # React Quit may already have stopped the backend; if not, the
+                # bounded stop path can safely retry once.
+                self._log(f"Backend quit request ended: {exc}")
 
     def _stop_backend(self) -> None:
         process = self.process
@@ -281,13 +321,13 @@ class DesktopShell:
                     ["taskkill", "/PID", str(process.pid), "/T", "/F"],
                     check=False,
                     capture_output=True,
-                    timeout=8,
+                    timeout=5,
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
             except (OSError, subprocess.TimeoutExpired):
                 process.kill()
             try:
-                process.wait(timeout=5)
+                process.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 self._log(f"Backend process did not exit after forced tree stop: pid={process.pid}")
         self._log("Backend shutdown finished")
@@ -310,18 +350,37 @@ class DesktopShell:
 
     @staticmethod
     def _native_window_is_hung() -> bool:
-        """Detect a WebView2 shell window whose UI thread stopped pumping messages."""
+        """Detect this process's visible WebView2 window without relying on its title lookup."""
         if os.name != "nt":
             return False
         try:
             import ctypes
+            from ctypes import wintypes
+
             user32 = ctypes.WinDLL("user32", use_last_error=True)
-            user32.FindWindowW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p]
-            user32.FindWindowW.restype = ctypes.c_void_p
-            user32.IsHungAppWindow.argtypes = [ctypes.c_void_p]
-            user32.IsHungAppWindow.restype = ctypes.c_bool
-            hwnd = user32.FindWindowW(None, APP_NAME)
-            return bool(hwnd and user32.IsHungAppWindow(hwnd))
+            callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+            user32.EnumWindows.argtypes = [callback_type, wintypes.LPARAM]
+            user32.EnumWindows.restype = wintypes.BOOL
+            user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+            user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+            user32.IsWindowVisible.argtypes = [wintypes.HWND]
+            user32.IsHungAppWindow.argtypes = [wintypes.HWND]
+            hung = []
+
+            def visit(hwnd, _):
+                if not user32.IsWindowVisible(hwnd):
+                    return True
+                owner = wintypes.DWORD()
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+                if owner.value != os.getpid():
+                    return True
+                hung.append(bool(user32.IsHungAppWindow(hwnd)))
+                if hung[-1]:
+                    return False
+                return True
+
+            user32.EnumWindows(callback_type(visit), 0)
+            return any(hung)
         except (OSError, AttributeError, TypeError, ValueError):
             return False
 
@@ -340,21 +399,21 @@ class DesktopShell:
                     hung_since = time.monotonic()
                 elif time.monotonic() - hung_since >= 2.0:
                     self._log("Native window is unresponsive; requesting engine shutdown")
-                    self._request_backend_quit()
+                    self._request_backend_quit_async()
                     try:
-                        self.process.wait(timeout=15)
+                        self.process.wait(timeout=SHUTDOWN_TIMEOUT)
                     except subprocess.TimeoutExpired:
                         self._log("Engine did not stop after hung-window shutdown; terminating its process tree")
                         try:
                             subprocess.run(
                                 ["taskkill", "/PID", str(self.process.pid), "/T", "/F"],
-                                check=False, capture_output=True, timeout=8,
+                                check=False, capture_output=True, timeout=5,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                             )
                         except (OSError, subprocess.TimeoutExpired):
                             self.process.kill()
                         try:
-                            self.process.wait(timeout=5)
+                            self.process.wait(timeout=3)
                         except subprocess.TimeoutExpired:
                             self._log("Engine process did not exit after the final process-tree stop")
                     break
@@ -364,6 +423,11 @@ class DesktopShell:
         if self.process.poll() is not None:
             self._log(f"Backend exited (code={self.process.returncode}); terminating native shell")
             self._closed.set()
+            for marker in (self._shutdown_marker, self._close_request_marker):
+                try:
+                    marker.unlink(missing_ok=True)
+                except OSError:
+                    pass
             os._exit(0)
 
     def run(self) -> int:
@@ -386,10 +450,12 @@ class DesktopShell:
                 min_size=(980, 660),
                 background_color="#0F0F0F",
                 text_select=True,
-                js_api=self,
+                js_api=NativeBridge(self),
             )
             self.window = window
             window.events.loaded += lambda: self._log("WebView2 dashboard loaded")
+            window.events.closing += self._on_window_closing
+            window.events.shown += lambda: self._log("Native WebView2 window shown")
             window.events.closed += lambda: (self._closed.set(), self._log("Native window closed"))
 
             threading.Thread(
@@ -408,11 +474,10 @@ class DesktopShell:
             # a second browser window. WebView2 is the app's one native UI.
             self._log("Starting one native WebView2 window; no external browser")
             webview.start(
-                func=self._on_webview_ready,
                 gui="edgechromium",
                 debug=False,
                 private_mode=False,
-                storage_path=str(LOCAL_ROOT / "WebView2" / "NativeShellProfile"),
+                storage_path=str(LOCAL_ROOT / "WebView2" / "NativeShellProfile-v2"),
             )
             self._log("Native UI loop returned; requesting backend shutdown")
             self._request_backend_quit()

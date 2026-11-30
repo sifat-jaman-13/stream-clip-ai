@@ -22,9 +22,9 @@ StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.12** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+**Current release: 4.3.13** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
 
-The native desktop shell runs as a single app instance, opens one embedded WebView2 window (not a separate browser), and uses the same local `Library` database for saved creators, clips, accounts, and schedules. Launching it again focuses the existing window. **Quit** acknowledges immediately, lets the backend finish its bounded cleanup, then exits the shell without blocking the WebView2 UI thread.
+The native desktop shell runs as a single app instance, opens one embedded WebView2 window (not a separate browser), and uses the same local `Library` database for saved creators, clips, accounts, and schedules. Launching it again focuses the existing window. The WebView bridge exposes only its close action; **Quit** (without a blocking confirmation dialog) and the Windows **X** request backend shutdown asynchronously. The shell exits when the backend stops and force-terminates its process tree after a bounded grace period if cleanup hangs.
 
 ## Screenshots
 
@@ -213,6 +213,7 @@ The local FastAPI engine binds to loopback and uses a per-process session token 
 | Problem | What to check |
 | --- | --- |
 | Engine is offline | Wait for startup; use runtime repair or rerun the latest installer and choose Repair. Check `%LOCALAPPDATA%\StreamSnip AI\setup.log` and `streamsnip.log`. |
+| Audio is ahead of the streamer | Install 4.3.13 or newer. Rendering now preserves video timestamps, avoids forced 30 fps re-timestamping, and delays early audio samples using the source segment timing. |
 | Source preview is blank | Confirm the Twitch/YouTube source is supported and accessible, or check that the local file opens in a media player. Preview is only a still frame. |
 | No clips are produced | Allow a complete five-minute minimum chunk; check speech/transcription, provider test, score threshold (80 by default), and Activity. A segment can legitimately produce no clips if no candidate meets the threshold. |
 | AI provider fails | Check the API key, model access, endpoint, quota, and provider status. For Ollama, confirm the service is running and the selected model is installed. |

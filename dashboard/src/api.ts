@@ -11,7 +11,7 @@ let tokenPromise: Promise<string> | null = null;
 async function getToken(): Promise<string> {
   if (window.__STREAMSNIP_TOKEN__) return window.__STREAMSNIP_TOKEN__;
   if (!tokenPromise) {
-    tokenPromise = fetch("/api/session", { cache: "no-store" })
+    tokenPromise = fetch("/api/session", { cache: "no-store", headers: { "X-Requested-With": "StreamSnipAI" } })
       .then(async (response) => {
         if (!response.ok) throw new Error("Could not establish a local app session.");
         const payload = (await response.json()) as { token: string };
@@ -37,7 +37,7 @@ export async function checkEngineHealth(): Promise<boolean> {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 2500);
   try {
-    const response = await fetch("/api/health", { cache: "no-store", signal: controller.signal });
+    const response = await fetch("/api/health", { cache: "no-store", headers: { "X-Requested-With": "StreamSnipAI" }, signal: controller.signal });
     if (!response.ok) return false;
     const payload = (await response.json()) as { status?: string };
     return payload.status === "ok";

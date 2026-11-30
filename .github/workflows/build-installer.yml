@@ -94,21 +94,13 @@ jobs:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
           body: |
-            ## StreamSnip AI 4.3.12
+            ## StreamSnip AI 4.3.13
 
-            - Added multi-select Live Studio capture for up to 10 saved Twitch/YouTube creators at once, with independent workers per source.
-            - Added batch start/stop controls; stopping selected sources leaves the other live captures running.
-            - Fixed Live Studio batch start for creators without custom framing/captions: each uncustomized profile now uses built-in visual defaults, matching the Creators page.
-            - Removed the extra setup gate from Live Studio focused capture; custom framing and captions remain optional per-creator overrides.
-            - Kept each creator's saved framing and captions separate while AI/transcription settings remain shared.
-            - Fixed creator focus so another source can be configured while existing Live Studio captures continue.
-            - Make legacy shared-media migration deterministic across Windows and Linux by moving video files before sidecars.
-            - Updated the README, user guide, product specification, and website to match the multi-source workflow.
-            - Enforced one native app instance, disabled separate browser launches for the packaged desktop, and improved WebView2 startup compatibility.
-            - Fixed a WebView2 shutdown deadlock: the JavaScript bridge no longer destroys its own window while the bridge callback is active. The native shell exits only after the backend has completed cleanup.
-            - Preserved single-instance launch and the existing LOCALAPPDATA Library/profile; no second browser window or fresh data profile is created.
-            - Added regression tests for non-blocking native shutdown and backend-owned shell exit.
-            - Updated the README, user guide, changelog, and website for the launch/close behavior.
+            - Fixed native WebView2 bridge initialization by exposing only the native close action, preventing the UI from stalling while pywebview inspects the shell object graph.
+            - Quit (without a blocking confirmation dialog) and the Windows X request backend shutdown asynchronously; the native shell exits after the server/engine stops, with a bounded process-tree stop for hung cleanup.
+            - Fixed early clip audio by preserving video timestamps, removing per-stream timestamp resets and forced 30 fps re-timestamping, and applying a measured audio sample delay.
+            - Added FFmpeg end-to-end A/V sync and native-host shutdown regression tests.
+            - Preserved the existing Library, single-instance launch, and one native window; no second browser or fresh data profile is created.
 
             ### Install
             Download StreamSnipAI-Setup.exe and the matching StreamSnipAI-Setup.exe.sha256 asset. Verify the SHA-256 checksum before running the installer. The installer is currently unsigned.

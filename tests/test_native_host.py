@@ -73,6 +73,49 @@ class NativeHostLaunchTests(unittest.TestCase):
         self.assertEqual(quit_request.get_header("X-token"), "process-token")
 
 
+    def test_javascript_api_uses_a_minimal_bridge_not_the_shell_object_graph(self):
+        shell = desktop_shell.DesktopShell()
+        bridge = desktop_shell.NativeBridge(shell)
+        public_methods = [
+            name for name in dir(bridge)
+            if not name.startswith("_") and callable(getattr(bridge, name))
+        ]
+        self.assertEqual(public_methods, ["close_window"])
+
+    def test_windows_close_event_starts_shutdown_and_allows_close(self):
+        shell = desktop_shell.DesktopShell()
+        with patch.object(shell, "_request_backend_quit_async") as request_quit:
+            self.assertTrue(shell._on_window_closing())
+        request_quit.assert_called_once_with()
+
+    def test_native_bridge_requests_backend_shutdown_asynchronously(self):
+        shell = desktop_shell.DesktopShell()
+        called = threading.Event()
+        with patch.object(shell, "_request_backend_quit", side_effect=called.set):
+            bridge = desktop_shell.NativeBridge(shell)
+            self.assertTrue(bridge.close_window())
+            self.assertTrue(called.wait(2))
+        self.assertTrue(shell._quit_request_started.is_set())
+
+    def test_backend_quit_request_is_idempotent(self):
+        shell = desktop_shell.DesktopShell()
+        shell.base_url = "http://127.0.0.1:5353/"
+        session = MagicMock()
+        session.__enter__.return_value = session
+        session.read.return_value = b'{"token":"local-token"}'
+        quit_response = MagicMock()
+        quit_response.__enter__.return_value = quit_response
+        quit_response.read.return_value = b"ok"
+        with tempfile.TemporaryDirectory() as root, \
+             patch.object(desktop_shell, "LOCAL_ROOT", Path(root)), \
+             patch.object(shell, "_log"), \
+             patch("desktop_shell.urllib.request.urlopen", side_effect=[session, quit_response]) as urlopen:
+            shell._shutdown_marker = Path(root) / "shutdown.requested"
+            shell._request_backend_quit()
+            shell._request_backend_quit()
+        self.assertEqual(urlopen.call_count, 2)
+        self.assertTrue(shell._quit_request_sent.is_set())
+
     def test_native_quit_bridge_closes_window_without_waiting_for_engine_cleanup(self):
         shell = desktop_shell.DesktopShell()
         window = MagicMock()
@@ -92,7 +135,7 @@ class NativeHostLaunchTests(unittest.TestCase):
                     self.assertEqual(shell.run(), 0)
         start_backend.assert_not_called()
 
-    def test_backend_close_request_destroys_pywebview_window_from_watcher(self):
+    def test_backend_close_request_is_consumed_without_destroying_window(self):
         shell = desktop_shell.DesktopShell()
         with tempfile.TemporaryDirectory() as root:
             shell._close_request_marker = Path(root) / "desktop-shell-close.requested"

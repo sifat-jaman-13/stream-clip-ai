@@ -22,7 +22,7 @@ StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.7** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+**Current release: 4.3.8** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
 
 ## Screenshots
 

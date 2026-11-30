@@ -226,6 +226,63 @@ class AuditSourceRegressionTests(unittest.TestCase):
         self.assertIn('"X-Token": sessionToken', get_body)
         self.assertIn("refreshSessionToken(token)", get_body)
 
+    def test_workspace_refresh_serializes_polling_and_advances_log_cursor(self):
+        workspace = (self.ROOT / "dashboard" / "src" / "workspace.ts").read_text(encoding="utf-8")
+        refresh = workspace.split("const refresh = useCallback(async () =>", 1)[1].split("const loadConfig", 1)[0]
+        self.assertIn("if (refreshInFlight.current) return", refresh)
+        self.assertIn("refreshInFlight.current = true", refresh)
+        self.assertIn("if (result.state.last_id > lastId.current)", refresh)
+        self.assertIn("refreshInFlight.current = false", refresh)
+
+    def test_window_lease_bootstrap_failure_releases_active_guard(self):
+        api = (self.ROOT / "dashboard" / "src" / "api.ts").read_text(encoding="utf-8")
+        lease = api.split("const startLeaseStream = () =>", 1)[1].split("const onPageShow", 1)[0]
+        self.assertIn("if (controller === streamController)", lease)
+        self.assertIn("active = false", lease)
+        self.assertIn("controller = null", lease)
+
+    def test_workspace_flushes_debounced_settings_on_unmount(self):
+        workspace = (self.ROOT / "dashboard" / "src" / "workspace.ts").read_text(encoding="utf-8")
+        cleanup = workspace.split("useEffect(() => () => {", 1)[1].split("const updateSettings", 1)[0]
+        self.assertIn("settingsTimer.current", cleanup)
+        self.assertIn("settingsRef.current", cleanup)
+        self.assertIn("persistSettingsSnapshot(pending)", cleanup)
+        self.assertIn("settingsTimer.current = null", workspace)
+        transcriber = workspace.split("const saveTranscriberSettings", 1)[1].split("const loadCreatorSettings", 1)[0]
+        self.assertIn("persistSettingsSnapshot(pending)", transcriber)
+
+    def test_clip_selection_is_query_scoped_and_uses_membership_not_counts(self):
+        app = (self.ROOT / "dashboard" / "src" / "App.tsx").read_text(encoding="utf-8")
+        page = app.split("function ClipLibraryPage", 1)[1].split("function ", 1)[0]
+        self.assertIn("selectionState", page)
+        self.assertIn("selectedForQuery", page)
+        self.assertIn("filtered.every((clip) => selectedForQuery.includes(clip.name))", page)
+        self.assertNotIn("selectedNames.length === filtered.length", page)
+        self.assertIn("openBulkPublishing(selectedForQuery)", page)
+
+    def test_disconnect_clears_local_posting_drafts_for_connection(self):
+        source = (self.ROOT / "dashboard" / "src" / "features" / "publishing" / "MultiZernioConnections.tsx").read_text(encoding="utf-8")
+        block = source.split("const removeConnection = async", 1)[1].split("const visibleDrafts", 1)[0]
+        self.assertIn("setPostingDrafts", block)
+        self.assertIn('!key.startsWith(item.id + ":")', block)
+
+    def test_custom_ass_font_is_sanitized_for_comma_delimited_style_row(self):
+        source = (self.ROOT / "autoclip.py").read_text(encoding="utf-8")
+        self.assertIn('font = re.sub(r"[,\\r\\n]", "", str(font or "")).strip() or "Arial"', source)
+
+    def test_legacy_creator_folder_routes_have_shared_folder_compatibility_methods(self):
+        source = (self.ROOT / "autoclip.py").read_text(encoding="utf-8")
+        core = source.split("class Core:", 1)[1].split("class AppRoutes", 1)[0]
+        self.assertIn("def open_creator_folder(", core)
+        self.assertIn("def open_creators_folder(", core)
+
+    def test_description_validation_message_matches_word_limit(self):
+        source = (self.ROOT / "post_metadata.py").read_text(encoding="utf-8")
+        self.assertIn("AI description must be a complete original explanation of 10-70 words.", source)
+        self.assertIn("def _build_recognizable_stream_moment_fallback", source)
+        self.assertNotIn("He says he'll spare the other person", source)
+        self.assertIn("The transcript says they almost made it themselves", source)
+
 
 if __name__ == "__main__":
     unittest.main()

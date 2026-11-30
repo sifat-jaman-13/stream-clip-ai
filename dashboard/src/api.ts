@@ -130,7 +130,12 @@ export function installWindowLeaseLifecycle(): () => void {
           }
         }
       } catch {
-        // The normal session bootstrap will retry on the next page show.
+        // A failed token bootstrap must release the active guard. Otherwise a
+        // later pageshow is ignored and this window never renews its lease.
+        if (controller === streamController) {
+          active = false;
+          controller = null;
+        }
       }
     })();
   };

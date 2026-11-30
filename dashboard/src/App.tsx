@@ -1160,7 +1160,9 @@ function ClipLibraryPage({ workspace, published, navigate, query, setQuery, sele
   setSelectedClip: (clip: Clip | null) => void; openBulkPublishing: (names: string[]) => void;
   busy: string; post: <T,>(key: string, path: string, body?: RecordLike) => Promise<T | null>;
 }) {
-  const [selectedNames, setSelectedNames] = useState<string[]>([]);
+  const [selectionState, setSelectionState] = useState<{ query: string; names: string[] }>({ query, names: [] });
+  const selectedForQuery = selectionState.query === query ? selectionState.names : [];
+  const setSelectedNames = (names: string[]) => setSelectionState({ query, names });
   const [previewClip, setPreviewClip] = useState<Clip | null>(null);
   const [metadataDraft, setMetadataDraft] = useState<{ name: string; title: string; description: string } | null>(null);
   const [confirm, setConfirm] = useState<"selected" | "all" | null>(null);
@@ -1201,8 +1203,19 @@ function ClipLibraryPage({ workspace, published, navigate, query, setQuery, sele
   const currentPage = Math.floor(workspace.clipOffset / pageSize) + 1;
   const maxPages = Math.max(1, Math.ceil(total / pageSize));
   const postingBlocked = !!busy || workspace.state.posting.active;
-  const toggleAll = () => setSelectedNames(selectedNames.length === filtered.length ? [] : filtered.map((clip) => clip.name));
-  const toggleOne = (name: string) => setSelectedNames((items) => items.includes(name) ? items.filter((item) => item !== name) : items.concat(name));
+  const toggleAll = () => {
+    const visibleNames = filtered.map((clip) => clip.name);
+    if (!visibleNames.length) return;
+    const allVisibleSelected = visibleNames.every((name) => selectedForQuery.includes(name));
+    setSelectedNames(allVisibleSelected
+      ? selectedForQuery.filter((name) => !visibleNames.includes(name))
+      : Array.from(new Set([...selectedForQuery, ...visibleNames])));
+  };
+  const toggleOne = (name: string) => {
+    setSelectedNames(selectedForQuery.includes(name)
+      ? selectedForQuery.filter((item) => item !== name)
+      : selectedForQuery.concat(name));
+  };
   const releaseClipPlayers = async () => {
     // A clip's inspector/preview streams through this process. Stop every
     // library player before asking Windows to unlink its MP4.
@@ -1221,7 +1234,7 @@ function ClipLibraryPage({ workspace, published, navigate, query, setQuery, sele
   const deleteNow = async () => {
     const deleteAll = confirm === "all";
     const singleName = selectedClip?.name || "";
-    const manyNames = selectedNames.slice();
+    const manyNames = selectedForQuery.slice();
     await releaseClipPlayers();
     if (deleteAll) await post("delete-all", "/api/delete_all", { clip_tab: published ? "scheduled" : "clips" });
     else if (manyNames.length === 1) await post("delete-one", "/api/delete", {
@@ -1244,7 +1257,7 @@ function ClipLibraryPage({ workspace, published, navigate, query, setQuery, sele
       description: postDescription,
       ...(scheduleOnly ? { auto_schedule: true } : {}),
     });
-    if (result) setSelectedNames((items) => items.filter((name) => name !== clip.name));
+    if (result) setSelectedNames(selectedForQuery.filter((name) => name !== clip.name));
   };
   const autoSchedule = async () => {
     setConfirmAutoSchedule(false);
@@ -1319,13 +1332,13 @@ function ClipLibraryPage({ workspace, published, navigate, query, setQuery, sele
         </button>
       </div>
       <label className="library-search">
-        <Search size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filter this page by title or creator" />
+        <Search size={15} /><input value={query} onChange={(event) => { const value = event.target.value; setQuery(value); setSelectionState({ query: value, names: [] }); }} placeholder="Filter this page by title or creator" />
         {query ? <button type="button" className="search-clear-btn" aria-label="Clear clip search" onClick={() => setQuery("")}><X size={13} /></button> : null}
       </label>
     </div>
-    {selectedNames.length ? <div className="selection-bar">
-      <strong>{count(selectedNames.length)} selected</strong>
-      <Button size="small" onClick={() => openBulkPublishing(selectedNames)} disabled={published}><Send size={14} />Publish selected</Button>
+    {selectedForQuery.length ? <div className="selection-bar">
+      <strong>{count(selectedForQuery.length)} selected</strong>
+      <Button size="small" onClick={() => openBulkPublishing(selectedForQuery)} disabled={published}><Send size={14} />Publish selected</Button>
       <Button size="small" kind="danger" onClick={() => setConfirm("selected")}><Trash2 size={14} />Delete</Button>
       <Button size="small" kind="quiet" onClick={() => setSelectedNames([])}>Clear</Button>
     </div> : null}
@@ -1335,7 +1348,7 @@ function ClipLibraryPage({ workspace, published, navigate, query, setQuery, sele
           <label>
             <input
               type="checkbox"
-              checked={filtered.length > 0 && selectedNames.length === filtered.length}
+              checked={filtered.length > 0 && filtered.every((clip) => selectedForQuery.includes(clip.name))}
               disabled={!filtered.length}
               onChange={toggleAll}
             />
@@ -1347,7 +1360,7 @@ function ClipLibraryPage({ workspace, published, navigate, query, setQuery, sele
         {filtered.length ? <div className="clip-grid">
           {filtered.map((clip, index) => {
             const selected = selectedClip?.name === clip.name;
-            const checked = selectedNames.includes(clip.name);
+            const checked = selectedForQuery.includes(clip.name);
             const status = clip.posted ? "Posted" : clip.scheduled ? "Scheduled" : clip.needs_review ? "Manual review" : "";
             const blocked = postingBlocked || clip.posted || clip.scheduled || !!clip.needs_review;
             return <article className={"clip-card" + (selected ? " is-active" : "") + (checked ? " is-checked" : "")} key={clip.name}>

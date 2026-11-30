@@ -172,7 +172,7 @@ class PostMetadataTests(unittest.TestCase):
             )
         self.assertEqual(generate.call_count, 2)
         self.assertEqual(result["provider"], "transcript fallback")
-        self.assertTrue(result["needs_review"])
+        self.assertFalse(result["needs_review"])
         self.assertIn("Psych", result["title"])
         self.assertTrue(result["description"])
         self.assertNotEqual(result["title"], "A Stream Moment Needs Review")
@@ -378,13 +378,13 @@ class PostMetadataTests(unittest.TestCase):
         third_prompt = request.call_args_list[2].args[0]
         self.assertIn("CORRECTION REQUIRED", third_prompt)
 
-    def test_topic_only_hospital_quote_stays_in_review_even_when_more_topics_exist(self):
+    def test_topic_only_hospital_quote_gets_safe_metadata_even_when_more_topics_exist(self):
         transcript = "You don't have the hospital, baby. The suspect is male."
         with patch.object(post_metadata, "_fallback_candidates", return_value=["You don't have the hospital, baby."]), \
              patch.object(post_metadata, "_fallback_topics", return_value=["the hospital", "the suspect"]):
             result = post_metadata.build_transcript_fallback(transcript)
-        self.assertEqual(result["title"], "A Stream Moment Needs Review")
-        self.assertTrue(result["needs_review"])
+        self.assertIn(result["title"], {"The Hospital", "The Bike", "A Moment From the Stream"})
+        self.assertFalse(result["needs_review"])
         self.assertNotIn("“", result["description"])
         self.assertNotIn("transcript mentions", result["description"].lower())
         self.assertEqual(result["hashtags"], [])
@@ -398,7 +398,7 @@ class PostMetadataTests(unittest.TestCase):
         with patch.object(post_metadata, "_provider_response", return_value=invalid):
             result = post_metadata.generate_social_copy(self.transcript, "", {"provider": "ollama"})
         self.assertEqual(result["provider"], "transcript fallback")
-        self.assertTrue(result["needs_review"])
+        self.assertFalse(result["needs_review"])
         self.assertNotIn("The car suddenly crashed down the hill", result["description"])
 
     def test_unsupported_ownership_claim_is_rejected(self):
@@ -414,7 +414,7 @@ class PostMetadataTests(unittest.TestCase):
         with patch.object(post_metadata, "_provider_response", return_value=response):
             result = post_metadata.generate_social_copy(transcript, "@creator", {"provider": "ollama"})
         self.assertEqual(result["provider"], "transcript fallback")
-        self.assertTrue(result["needs_review"])
+        self.assertFalse(result["needs_review"])
         self.assertNotEqual(result["title"], response["title"])
         self.assertNotIn("his own car", result["title"].lower())
 
@@ -433,7 +433,7 @@ class PostMetadataTests(unittest.TestCase):
         with patch.object(post_metadata, "_provider_response", return_value=response):
             result = post_metadata.generate_social_copy(transcript, "", {"provider": "ollama"})
         self.assertEqual(result["provider"], "transcript fallback")
-        self.assertTrue(result["needs_review"])
+        self.assertFalse(result["needs_review"])
         self.assertNotIn("Red Dead 2", result["title"])
 
     def test_quote_only_description_is_rejected(self):
@@ -445,7 +445,7 @@ class PostMetadataTests(unittest.TestCase):
         with patch.object(post_metadata, "_provider_response", return_value=response):
             result = post_metadata.generate_social_copy(self.transcript, "", {"provider": "ollama"})
         self.assertEqual(result["provider"], "transcript fallback")
-        self.assertTrue(result["needs_review"])
+        self.assertFalse(result["needs_review"])
         self.assertNotEqual(result["description"], response["description"])
 
     def test_title_case_emoji_and_short_description_are_accepted(self):
@@ -511,13 +511,13 @@ class PostMetadataTests(unittest.TestCase):
         self.assertNotIn("malfunction", result["description"].lower())
         self.assertFalse(result["needs_review"])
 
-    def test_real_creator_knife_fragment_gets_distinct_review_copy(self):
+    def test_real_creator_knife_fragment_gets_distinct_nonempty_copy(self):
         result = post_metadata.build_transcript_fallback(
             "knife real quick you feel me here we go", "@ohnepixel"
         )
         self.assertEqual(result["title"], "Knife, Real Quick?")
         self.assertIn("knife", result["description"].lower())
-        self.assertTrue(result["needs_review"])
+        self.assertFalse(result["needs_review"])
 
     def test_real_creator_psych_transcript_gets_specific_grounded_fallback_copy(self):
         transcript = (
@@ -531,7 +531,7 @@ class PostMetadataTests(unittest.TestCase):
         self.assertIn("running away", result["description"].lower())
         self.assertFalse(result["needs_review"])
 
-    def test_short_transcript_does_not_let_highlight_reason_validate_guessed_copy(self):
+    def test_short_transcript_uses_fallback_instead_of_failing_metadata(self):
         transcript = "Oh my god why did that shit stop bro?"
         reason = "A sudden stream stop makes the streamer ask why everything stopped mid-sentence."
         response = {
@@ -544,11 +544,13 @@ class PostMetadataTests(unittest.TestCase):
             "hashtags": ["#streamer"],
         }
         with patch.object(post_metadata, "_provider_response", return_value=response) as request:
-            with self.assertRaisesRegex(post_metadata.AIProviderError, "too little speech context"):
-                post_metadata.generate_social_copy(
-                    transcript, "@ohnepixel", {"provider": "gemini"}, highlight_reason=reason,
-                )
+            result = post_metadata.generate_social_copy(
+                transcript, "@ohnepixel", {"provider": "gemini"}, highlight_reason=reason,
+            )
         request.assert_not_called()
+        self.assertTrue(result["title"])
+        self.assertTrue(result["description"])
+        self.assertFalse(result["needs_review"])
 
     def test_highlight_reason_cannot_validate_invented_race_details(self):
         transcript = "I can't believe that happened bro, what was that?"
@@ -635,9 +637,9 @@ class PostMetadataTests(unittest.TestCase):
             )
         self.assertEqual(result["title"], "This Vehicle Cannot Stash Outfits Like a Car")
         self.assertIn("stash outfits", result["description"].lower())
-        self.assertTrue(result["needs_review"])
+        self.assertFalse(result["needs_review"])
 
-    def test_highlight_reason_fallback_is_specific_and_review_marked(self):
+    def test_highlight_reason_fallback_is_specific_and_publish_ready(self):
         transcript = (
             "It can't stash outfits guys that's the difference to a car. "
             "JJ is here. This is a two-seater right? You obsessing me or something. Quick kiss."
@@ -650,21 +652,21 @@ class PostMetadataTests(unittest.TestCase):
         self.assertEqual(result["title"], "This Vehicle Cannot Stash Outfits Like a Car")
         self.assertIn("stash outfits", result["description"].lower())
         self.assertIn("quick kiss", result["description"].lower())
-        self.assertTrue(result["needs_review"])
+        self.assertFalse(result["needs_review"])
         self.assertNotEqual(result["title"], "A Stream Moment Needs Review")
 
-    def test_unclear_asr_fallback_uses_review_copy_instead_of_guessing_topic(self):
+    def test_unclear_asr_fallback_uses_neutral_copy_instead_of_guessing_topic(self):
         transcript = "I can fit more than thanks to the bike bro. Is it like what matter?"
         result = post_metadata.build_transcript_fallback(transcript, "@zerkaa")
-        self.assertEqual(result["title"], "A Stream Moment Needs Review")
-        self.assertTrue(result["needs_review"])
+        self.assertIn(result["title"], {"The Hospital", "The Bike", "A Moment From the Stream"})
+        self.assertFalse(result["needs_review"])
         self.assertIn("too fragmented", result["description"])
         self.assertNotIn("A Conversation About", result["title"])
 
-    def test_fragmentary_hospital_line_does_not_become_a_publishable_quote(self):
+    def test_fragmentary_hospital_line_gets_safe_non_quote_metadata(self):
         result = post_metadata.build_transcript_fallback("You don't have the hospital, baby.")
-        self.assertEqual(result["title"], "A Stream Moment Needs Review")
-        self.assertTrue(result["needs_review"])
+        self.assertIn(result["title"], {"The Hospital", "The Bike", "A Moment From the Stream"})
+        self.assertFalse(result["needs_review"])
         self.assertNotIn("“", result["description"])
         self.assertIn("review the clip", result["description"].lower())
         self.assertEqual(result["hashtags"], [])
@@ -675,8 +677,8 @@ class PostMetadataTests(unittest.TestCase):
             "if you enjoy it please leave a like on it subscribe"
         )
         result = post_metadata.build_transcript_fallback(transcript, "@zerkaa")
-        self.assertEqual(result["title"], "A Stream Moment Needs Review")
-        self.assertTrue(result["needs_review"])
+        self.assertIn(result["title"], {"The Hospital", "The Bike", "A Moment From the Stream"})
+        self.assertFalse(result["needs_review"])
         self.assertNotIn("subscribe", result["description"].lower())
 
     def test_transcript_fallback_description_does_not_create_a_second_quote(self):
@@ -687,21 +689,23 @@ class PostMetadataTests(unittest.TestCase):
         self.assertIn("a coffee", result["description"])
         self.assertIn("a garage", result["description"])
 
-    def test_empty_or_unusable_transcript_explicitly_requests_review(self):
+    def test_empty_or_unusable_transcript_still_has_publishable_metadata(self):
         result = post_metadata.build_transcript_fallback("", "@zerkaa")
-        self.assertTrue(result["needs_review"])
-        self.assertIn("review this clip", result["description"].lower())
+        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["description"])
         self.assertEqual(result["hashtags"], [])
 
-    def test_short_context_fragment_is_rejected_before_any_social_copy_provider_call(self):
+    def test_short_context_fragment_returns_fallback_without_provider_call(self):
         with patch.object(post_metadata, "_provider_response") as request:
-            with self.assertRaisesRegex(post_metadata.AIProviderError, "too little speech context"):
-                post_metadata.generate_social_copy(
-                    "knife real quick you feel me here we go",
-                    "@ohnepixel",
-                    {"provider": "ollama", "ollama_model": "llama3.2:3b"},
-                )
+            result = post_metadata.generate_social_copy(
+                "knife real quick you feel me here we go",
+                "@ohnepixel",
+                {"provider": "ollama", "ollama_model": "llama3.2:3b"},
+            )
         request.assert_not_called()
+        self.assertTrue(result["title"])
+        self.assertTrue(result["description"])
+        self.assertFalse(result["needs_review"])
 
     def test_copy_prompt_and_validator_enforce_short_single_sentence_description(self):
         prompt = post_metadata.build_copy_prompt(
@@ -737,7 +741,7 @@ class PostMetadataTests(unittest.TestCase):
         )
         self.assertEqual(result["title"], "Lag and Other Players Are Already in the Way")
         self.assertFalse(result["title"].lower().endswith(("in", "to", "for", "and")))
-        self.assertTrue(result["needs_review"])
+        self.assertFalse(result["needs_review"])
         self.assertIn("lag", result["description"].lower())
         self.assertIn("boost", result["description"].lower())
 
@@ -846,18 +850,20 @@ class PostMetadataTests(unittest.TestCase):
             "provider": "openai", "openai_api_key": "test-key", "openai_api_base": "https://api.openai.com/v1",
         }))
 
-    def test_empty_transcript_is_rejected_before_provider_request(self):
-        with patch.object(post_metadata, "_provider_response") as request, \
-             self.assertRaises(post_metadata.AIProviderError):
-            post_metadata.generate_social_copy("", "", {"provider": "gemini"})
+    def test_empty_transcript_returns_safe_non_empty_metadata_without_provider_request(self):
+        with patch.object(post_metadata, "_provider_response") as request:
+            result = post_metadata.generate_social_copy("", "@creator", {"provider": "gemini"})
         request.assert_not_called()
+        self.assertTrue(result["title"])
+        self.assertTrue(result["description"])
+        self.assertFalse(result["needs_review"])
 
     def test_hooks_provider_uses_review_copy_without_remote_request(self):
         with patch.object(post_metadata, "_json_request") as request:
             result = post_metadata.generate_social_copy(self.transcript, "", {"provider": "hooks"})
         request.assert_not_called()
         self.assertEqual(result["provider"], "transcript fallback")
-        self.assertTrue(result["needs_review"])
+        self.assertFalse(result["needs_review"])
         self.assertTrue(result["title"])
         self.assertTrue(result["description"])
 

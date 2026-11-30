@@ -74,13 +74,12 @@ class HighlightContextFlowTests(unittest.TestCase):
         self.assertIn("funny payoff", prompt.lower())
         self.assertNotIn("copied VERBATIM and CONTIGUOUSLY", prompt)
 
-    def test_metadata_failure_is_explicit_and_never_uses_transcript_template_as_ai_copy(self):
+    def test_provider_failure_returns_safe_non_empty_default_metadata(self):
         result = post_metadata.build_metadata_failure_copy("@creator")
-        self.assertTrue(result["needs_review"])
-        self.assertEqual(result["provider"], "generation failed")
-        self.assertIn("AI provider could not generate", result["description"])
-        self.assertNotIn("too fragmented", result["description"].lower())
-        self.assertNotIn("transcript", result["description"].lower())
+        self.assertFalse(result["needs_review"])
+        self.assertEqual(result["provider"], "built-in fallback")
+        self.assertTrue(result["title"])
+        self.assertTrue(result["description"])
 
     def test_find_peaks_retains_reason_for_the_selected_scored_moment(self):
         engine = autoclip.Engine(
@@ -143,9 +142,43 @@ class HighlightContextFlowTests(unittest.TestCase):
             clip = output / "review_fallback_clip.mp4"
             self.assertTrue(clip.is_file())
             self.assertTrue(clip.with_suffix(".txt").is_file())
-            self.assertTrue(autoclip.clip_needs_review(clip))
+            self.assertFalse(autoclip.clip_needs_review(clip))
             self.assertTrue(autoclip.is_fully_rendered_clip(clip))
-            self.assertFalse(autoclip.is_post_ready_clip(clip))
+            self.assertTrue(autoclip.is_post_ready_clip(clip))
+            self.assertEqual(events, ["ffmpeg"])
+
+    def test_renderer_without_any_transcript_still_renders_with_default_metadata(self):
+        engine = autoclip.Engine(
+            autoclip.clean_cfg({"compute_device": "cpu", "profanity_filter_enabled": False}),
+            lambda *_: None,
+        )
+        engine.ai_cfg_for_render = {"provider": "gemini"}
+        events = []
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            engine.out_dir = output
+
+            def fake_run(command, cwd, **_kwargs):
+                events.append("ffmpeg")
+                (Path(cwd) / command[-1]).write_bytes(b"test video")
+                return types.SimpleNamespace(returncode=0, stderr="")
+
+            with patch.object(autoclip, "OUT", output), \
+                 patch.object(autoclip, "make_ass"), \
+                 patch.object(autoclip, "run", side_effect=fake_run), \
+                 patch.object(autoclip, "ffmpeg_cuda_decode_args", return_value=[]), \
+                 patch.object(autoclip, "has_nvenc", return_value=False), \
+                 patch.object(autoclip, "ffmpeg_exe", return_value="ffmpeg"), \
+                 patch.object(autoclip, "generate_social_copy") as generate:
+                engine.render("source_recording.mp4", 0, 8, [], "no_transcript_clip")
+            generate.assert_not_called()
+            clip = output / "no_transcript_clip.mp4"
+            self.assertTrue(clip.is_file())
+            self.assertTrue(autoclip.is_post_ready_clip(clip))
+            metadata = (output / "no_transcript_clip.txt").read_text(encoding="utf-8")
+            title, description = metadata.split("\n\n", 1)
+            self.assertTrue(title.strip())
+            self.assertTrue(description.strip())
             self.assertEqual(events, ["ffmpeg"])
 
     def test_renderer_generates_ai_title_and_description_before_ffmpeg(self):

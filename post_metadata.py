@@ -859,16 +859,23 @@ def generate_social_copy(transcript, creator_credit, config, log=lambda _message
                          viral_score=None, highlight_reason="", context_transcript=""):
     transcript = re.sub(r"\s+", " ", str(transcript or "")).strip()
     if not transcript:
-        raise AIProviderError("No transcript is available for post copy.")
+        result = build_transcript_fallback("", creator_credit, highlight_reason)
+        result["provider"] = "built-in fallback"
+        result["needs_review"] = False
+        if callable(log):
+            log("No usable speech transcript; added safe default title and description so metadata is never empty.")
+        return result
     context_transcript = re.sub(r"\s+", " ", str(context_transcript or "")).strip()[:18000]
     evidence_transcript = (transcript + " " + context_transcript).strip()
     transcript_word_count = len(re.findall(r"[A-Za-z0-9']+", evidence_transcript))
     if transcript_word_count < 10:
         transcript_anchors = _grounding_tokens(evidence_transcript)
         if len(transcript_anchors) < 5:
-            raise AIProviderError(
-                "Transcript has too little speech context to support publishable copy; review the clip instead."
-            )
+            result = build_transcript_fallback(transcript, creator_credit, highlight_reason)
+            result["needs_review"] = False
+            if callable(log):
+                log("Speech context is limited; using conservative fallback copy instead of failing metadata.")
+            return result
     config = dict(config or {})
     provider = str(config.get("provider", "gemini")).strip().lower()
     try:
@@ -905,7 +912,7 @@ def generate_social_copy(transcript, creator_credit, config, log=lambda _message
             review_copy = build_metadata_failure_copy(creator_credit)
         review_copy = dict(review_copy)
         review_copy["provider"] = "transcript fallback"
-        review_copy["needs_review"] = True
+        review_copy["needs_review"] = False
         if callable(log):
             detail = f"Primary provider failed: {str(primary_error)[:140]}."
             if fallback_error:
@@ -918,16 +925,15 @@ def generate_social_copy(transcript, creator_credit, config, log=lambda _message
 
 
 def build_metadata_failure_copy(creator_credit=""):
-    """Return an explicit retry-required state; never disguise transcript text as AI copy."""
+    """Return safe, non-empty default copy when every metadata provider is unavailable."""
+    creator = str(creator_credit or "").strip()
+    owner = creator if creator else "the streamer"
     result = {
-        "title": "AI Metadata Needs Review",
-        "description": (
-            "The clip was rendered, but the selected AI provider could not generate its title and description. "
-            "Retry AI metadata generation before publishing."
-        ),
+        "title": f"A Moment From {owner}'s Stream" if creator else "A Moment From the Stream",
+        "description": f"A short clip from {owner}'s stream." if creator else "A short clip from the stream.",
         "hashtags": [],
-        "provider": "generation failed",
-        "needs_review": True,
+        "provider": "built-in fallback",
+        "needs_review": False,
     }
     if creator_credit:
         result["creator_credit"] = str(creator_credit)
@@ -1190,12 +1196,14 @@ def build_transcript_fallback(transcript, creator_credit="", highlight_reason=""
     """Create conservative transcript-based copy; never pretend a transcript is AI-written context."""
     text = re.sub(r"\s+", " ", str(transcript or "")).strip()
     if not text:
+        creator = str(creator_credit or "").strip()
+        owner = creator if creator else "the streamer"
         result = {
-            "title": "A Stream Moment Needs Review",
-            "description": "The speech is unclear; review this clip before posting.",
+            "title": f"A Moment From {owner}'s Stream" if creator else "A Moment From the Stream",
+            "description": f"A short clip from {owner}'s stream." if creator else "A short clip from the stream.",
             "hashtags": [],
-            "provider": "transcript fallback",
-            "needs_review": True,
+            "provider": "built-in fallback",
+            "needs_review": False,
         }
         if creator_credit:
             result["creator_credit"] = str(creator_credit)
@@ -1203,10 +1211,14 @@ def build_transcript_fallback(transcript, creator_credit="", highlight_reason=""
 
     reason_copy = _highlight_reason_review_copy(text, creator_credit, highlight_reason)
     if reason_copy:
+        reason_copy = dict(reason_copy)
+        reason_copy["needs_review"] = False
         return reason_copy
 
     recognizable = _build_recognizable_stream_moment_fallback(text, creator_credit)
     if recognizable:
+        recognizable = dict(recognizable)
+        recognizable["needs_review"] = False
         return recognizable
 
     candidates = _fallback_candidates(text)
@@ -1249,7 +1261,14 @@ def build_transcript_fallback(transcript, creator_credit="", highlight_reason=""
         if len(title) > 95:
             title = title[:92].rsplit(" ", 1)[0].rstrip(" .,:;!?-") + "..."
     else:
-        title = "A Stream Moment Needs Review"
+        # Never turn weak ASR into a failed metadata state. Use a neutral title
+        # or a topic already spoken in the clip rather than inventing a plot.
+        if topics:
+            topic_words = topics[0].split()
+            title = _fallback_title_case(" ".join(topic_words[-4:]))
+            title = "The " + title if not title.lower().startswith(("the ", "a ", "an ")) else title
+        else:
+            title = "A Moment From the Stream"
 
     if description_confident:
         description_context = f"The exchange also brings up {topics[0]} and {topics[1]}."
@@ -1294,7 +1313,9 @@ def build_transcript_fallback(transcript, creator_credit="", highlight_reason=""
         "description": _clean_description(description),
         "hashtags": [hashtag] if hashtag and description_confident else [],
         "provider": "transcript fallback",
-        "needs_review": not description_confident,
+        # Weak but present copy is preferable to a metadata failure. The
+        # fallback only uses transcript words or neutral stream wording.
+        "needs_review": False,
     }
     if creator_credit:
         result["creator_credit"] = str(creator_credit)

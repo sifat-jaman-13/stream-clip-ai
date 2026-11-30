@@ -199,12 +199,13 @@ def _provider_response(prompt, config, log=lambda _message: None):
                             f"Gemini model {model} returned no social-copy response.", retryable=True
                         ) from exc
                     result = _extract_json(raw)
-                    if isinstance(result, dict):
-                        result["_gemini_model"] = model
+                    if not isinstance(result, dict):
+                        result = {"_invalid_response": result}
+                    result["_gemini_model"] = model
                     with _GEMINI_CACHE_IDS_LOCK:
                         _GEMINI_ACTIVE_CACHE[cache_id] = (selected, model)
                     if model != selected and callable(log):
-                        log(f"Gemini model {model} successfully generated the required title and description; keeping it active for subsequent clips.")
+                        log(f"Gemini model {model} returned structured title/description copy; validating quality and grounding before keeping it active.")
                     return result
                 except AIProviderError as exc:
                     last_error = exc

@@ -2,6 +2,7 @@
 
 ### Fixed
 - Keep the Live Studio creator selected by the user focused ahead of the first already-active creator, so another creator can be configured and added while existing captures continue.
+- Make legacy shared-media migration process video files before sidecars, so SQLite clip metadata paths are updated consistently across Windows and Linux filesystem traversal orders.
 
 ### Tests
 - Add a regression check for creator focus priority when one or more captures are already active.

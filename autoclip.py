@@ -4622,6 +4622,14 @@ class Core:
             except (OSError, ValueError):
                 continue
 
+        # Filesystem traversal order differs across operating systems. Process each
+        # media file before its sidecars so the grouped move records the canonical
+        # video path for the SQLite clip_metadata/clip_deliveries rows. Otherwise a
+        # .txt sidecar encountered first can move the MP4 but skip the DB path update.
+        moves.sort(key=lambda item: (
+            pathlib.Path(item[0]).suffix.casefold() not in video_exts,
+            str(pathlib.Path(item[0]).resolve()).casefold(),
+        ))
         moved_paths = []
         errors = []
         seen_sources = set()

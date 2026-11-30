@@ -93,6 +93,17 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
+          body: |
+            ## StreamSnip AI 4.3.6
+
+            - Refined AI highlight scoring for hook, cold-viewer clarity, entertainment, payoff, and social potential.
+            - Kept the default minimum score at 80; scoring is transcript-based and does not claim to inspect video frames.
+            - Passed the selected score and editorial reason into grounded AI title and description generation.
+            - Improved diagnostics when a valid segment has no moment above the configured score threshold.
+            - Updated the project README, user guide, and GitHub Pages website.
+
+            ### Install
+            Download StreamSnipAI-Setup.exe and the matching StreamSnipAI-Setup.exe.sha256 asset. Verify the SHA-256 checksum before running the installer. The installer is currently unsigned.
           files: |
             dist/installer/StreamSnipAI-Setup.exe
             dist/installer/StreamSnipAI-Setup.exe.sha256

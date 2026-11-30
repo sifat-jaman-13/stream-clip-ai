@@ -23,14 +23,14 @@ StreamSnip AI is a **native Windows creator studio** for turning supported Twitc
 
 The installed desktop app uses FastAPI + React/TypeScript + pywebview. FastAPI is the only local backend, React/Vite is the only application interface, and pywebview opens that same React build in a Windows desktop window using WebView2. Capture, transcription, rendering, and publishing orchestration remain in Python.
 
-**Capture and publishing are always explicit actions.** Opening Live Studio does not start recording, and StreamSnip does not publish clips automatically.
+**Capture always requires an explicit start.** Publishing is either manual or optional auto-posting when enabled. Clips with metadata awaiting review are held back, and a clip enters Scheduled only after Zernio confirms the scheduled destination.
 
 ## See the app
 
 Screenshots below show the React Creator Studio interface.
 
 <p align="center">
-  <img src="docs/assets/product/dashboard.png" width="100%" alt="StreamSnip AI 4.1.0 Studio overview in Studio Dark with session metrics, capture status, creator activity, and recent clips">
+  <img src="docs/assets/product/dashboard.png" width="100%" alt="StreamSnip AI Studio dashboard with session metrics, capture status, creator activity, and recent clips">
 </p>
 
 <details>
@@ -40,11 +40,11 @@ Screenshots below show the React Creator Studio interface.
     <tr>
       <td width="50%">
         <p align="center"><strong>Live Studio</strong></p>
-        <img src="docs/assets/product/live-studio.png" width="100%" alt="StreamSnip AI 4.1.0 Live Studio with saved creator selection, session setup tabs, capture defaults, and session status">
+        <img src="docs/assets/product/live-studio.png" width="100%" alt="StreamSnip AI Live Studio with saved creator selection, capture settings, and session status">
       </td>
       <td width="50%">
         <p align="center"><strong>Creator monitoring</strong></p>
-        <img src="docs/assets/product/creator-monitoring.png" width="100%" alt="StreamSnip AI 4.1.0 Creators workspace showing creator monitoring status, VOD inbox, clip counts, and actions">
+        <img src="docs/assets/product/creator-monitoring.png" width="100%" alt="StreamSnip AI Creators workspace showing monitoring status, VOD inbox, clip counts, and actions">
       </td>
     </tr>
     <tr>
@@ -54,7 +54,7 @@ Screenshots below show the React Creator Studio interface.
       </td>
       <td width="50%">
         <p align="center"><strong>Publisher</strong></p>
-        <img src="docs/assets/product/publishing.png" width="100%" alt="StreamSnip AI 4.1.0 Publisher with Zernio connections, selected clip panel, and publishing controls">
+        <img src="docs/assets/product/publishing.png" width="100%" alt="StreamSnip AI Publisher with Zernio connections, selected clip panel, and publishing controls">
       </td>
     </tr>
   </table>
@@ -90,7 +90,7 @@ The installer is currently unsigned, so Windows SmartScreen may show a publisher
 1. **Check Dashboard.** Wait for the local engine to show that it is connected and ready.
 2. **Choose a source.** In Live Studio, select Live stream for Twitch/YouTube or Video file / VOD for a local video. Paste the URL or use Browse video.
 3. **Preview.** Press Preview source frame to verify the selected source. This is only a still-frame check.
-4. **Configure.** Set Capture, AI provider, Transcription, and Captions in Live Studio before recording.
+4. **Configure.** Set Capture, Framing, and Captions in Live Studio. In Settings, configure the shared AI provider and Transcriber model before recording.
 5. **Start.** Press Start capture. Follow the actual status and progress in Live Studio or Dashboard.
 6. **Stop.** Press Stop capture when you are finished. Allow active work to stop gracefully.
 7. **Review.** Open Clip Library and browse the portrait-first clip cards. Hover a card for a muted preview, open its large player to inspect the video and post copy, and edit the title or description before posting.
@@ -98,18 +98,18 @@ The installer is currently unsigned, so Windows SmartScreen may show a publisher
 
 See the [complete user guide](docs/USER_GUIDE.md) for detailed setup, each setting, creator monitoring, publishing, storage, and troubleshooting.
 
-## What to configure in Live Studio
+## What to configure before capture
 
-Live Studio keeps the full pre-capture setup in one place.
+Creator-specific capture, framing, and caption controls live in Live Studio. AI and transcription providers are application-wide settings shared by every creator; they are not configured separately per creator.
 
 | Tab | Main options |
 | --- | --- |
-| Capture | Chunk length, seconds before/after a highlight, minimum score, bitrate, and max clips per chunk |
-| AI provider | Gemini, Ollama, OpenAI/ChatGPT API, Anthropic/Claude API, or custom OpenAI-compatible endpoint |
-| Transcription | Shared Faster-Whisper model, language, provider, and CPU/GPU settings |
-| Framing | Per-creator video layout and output ratio, GPU-first automatic facecam detection, and manual pink facecam/cyan gameplay regions |
+| Capture | Live source, 5-15 minute processing chunks (5 minutes minimum), clip duration, before/after context, minimum score, bitrate, and per-chunk clip limit |
+| Framing | Per-creator video layout and output ratio, automatic facecam detection, and manual facecam/gameplay regions |
 | Captions | Per-creator subtitle mode/style, font, colors, position, creator credit, and tag |
-| Shared defaults | AI provider, caption/transcription provider, clipping thresholds, and profanity filter apply to every creator |
+| Application-wide AI | Gemini, Ollama, OpenAI-compatible, or Anthropic provider and model; shared by every creator |
+| Application-wide transcription | Faster-Whisper model, language, and CPU/GPU settings; shared by every creator |
+| Shared defaults | Clipping thresholds and profanity filtering apply across creators |
 
 ### AI providers
 
@@ -117,13 +117,19 @@ Live Studio keeps the full pre-capture setup in one place.
 - **Ollama** runs on the local service you configure and does not require a hosted AI API key.
 - **Custom OpenAI-compatible API** can point to a compatible hosted or local endpoint.
 
-The selected model analyzes transcript windows, selects candidate moments, and generates title, description, and topical tags. Use Test provider, then Save AI settings. Hosted providers receive transcript text for the task you choose; check their privacy and billing terms.
+The selected AI model analyzes transcript windows, scores candidate moments from 0-100, and supplies the selected score and editorial reason to title/description generation. The default minimum score is 80. The scoring rubric weighs hook, cold-viewer clarity, entertainment, payoff, and social potential; it is transcript-based and cannot verify visual gameplay or facial reactions. Generated titles and descriptions are checked for relevance and grounding. If usable AI metadata cannot be produced, the clip is held for review instead of being treated as ready to publish. Use Test provider, then Save AI settings. Hosted providers receive transcript text for the task you choose; check their privacy and billing terms.
 
 ### Transcription and output
 
 Faster-Whisper, FFmpeg rendering, OpenCV/YuNet, and local Hook Words processing run on your PC. Facecam framing uses local multi-frame facecam detection with a supported GPU provider first and CPU only when no compatible GPU is available; review automatic results and adjust the manual framing regions when needed.
 
 Each creator keeps independent facecam/game regions, video layout, output ratio, and caption appearance. Supported ratios are 9:16 portrait, 16:9 landscape, 1:1 square, and 4:5. AI provider, caption/transcription provider, clipping thresholds, and profanity filtering remain shared defaults.
+
+## AI highlight scoring and post metadata
+
+The configured AI provider ranks transcript-based candidate moments on a 0-100 scale. The rubric considers the opening hook, clarity for a viewer without stream context, entertainment, payoff, and likely social interaction. The default selection threshold is **80**; lower-scoring candidates are not rendered as clips. Loudness, profanity, and generic hype are not treated as virality by themselves. Because the scoring request uses transcript text, it cannot independently judge visual gameplay, facial expressions, or on-screen events.
+
+The selected score and editorial reason are passed into the configured AI copywriter to create a clip-specific title and description. Copy is validated and retried when it is too generic or insufficiently grounded. If generation still cannot produce acceptable metadata, the clip is marked for manual review rather than silently receiving placeholder copy or being auto-published.
 
 ## Appearance and typography
 
@@ -134,20 +140,20 @@ JetBrains Mono remains the default UI font. The other bundled fonts are Manrope 
 | Workspace | Purpose |
 | --- | --- |
 | Dashboard | Session status, processing rundown, recent clips, creator activity, and engine events |
-| Live Studio | Source selection and all pre-capture settings |
+| Live Studio | Source selection, capture settings, creator framing, and caption controls |
 | Creators | Independent live-channel monitors and creator profiles; VOD files are processed from Live Studio |
 | Clip Library | Browse portrait-first cards, preview clips inline or in the large player, edit metadata, copy post copy, download, reveal files, and bulk manage clips |
 | Scheduled | Zernio-confirmed scheduled posts and completed publishing history |
 | Hype words | Local phrases used by the Hook Words scoring option |
 | Publisher | Five Zernio API-key slots, account discovery, and destination controls |
-| Settings | Application-wide appearance and the shared Library/out and Library/src folders |
+| Settings | Application-wide AI provider, Transcriber model, appearance, and shared Library/out and Library/src folders |
 | Activity | Engine and workflow event history |
 | Help & how-to | In-app quick start and troubleshooting |
 | About | App version, architecture, source, and release links |
 
 ## Publishing and supported destinations
 
-Publishing is optional and uses your configured Zernio integration. Publisher provides five independent API-key slots. Each slot discovers its Facebook, Instagram, and YouTube destinations, and you can enable the accounts you want to use. Use the per-clip **Post** action for immediate publishing or **Auto schedule** to queue all ready clips using your saved spacing interval (5 minutes when the interval is zero).
+Publishing uses your configured Zernio integration. Publisher provides five independent API-key slots. Each slot discovers its Facebook, Instagram, and YouTube destinations, and you can enable the accounts you want to use. Use the per-clip **Post** action for immediate publishing, **Auto schedule** to queue ready clips, or enable optional auto-posting for newly completed eligible clips. Review-marked clips are not eligible until their metadata is approved. Scheduled status is recorded only after Zernio confirms the destination; failed or pending requests remain in Clip Library.
 
 The current integration supports **Facebook, Instagram, and YouTube**. **TikTok is not a supported destination in this integration.** Account availability, upload limits, quotas, and posting errors are controlled by Zernio and the connected platforms. A clip moves to **Scheduled** only after Zernio confirms a future-dated destination. The Scheduled view also retains completed posts with a **Posted** status; pending or failed requests do not move a clip out of Clip Library.
 
@@ -174,7 +180,7 @@ The local API binds to loopback and uses a per-process session token for state-c
 
 - **Engine offline:** wait for startup; use runtime repair or rerun the latest installer and choose Repair. Check `%LOCALAPPDATA%\StreamSnip AI\setup.log` and `streamsnip.log`.
 - **No source preview:** confirm the URL is supported and online, or verify the local file exists and opens in a media player.
-- **No clips:** confirm the AI provider test succeeds, check the model/quota, lower an overly restrictive minimum score, and allow transcription/rendering to finish.
+- **No clips:** confirm the AI provider test succeeds, check the model/quota, review the minimum score (80 by default), and allow the full minimum five-minute capture chunk to finish. A score below the configured threshold correctly produces no clip.
 - **Slow transcription:** try a smaller Faster-Whisper model, ensure it is downloaded, and check available RAM/VRAM and disk space.
 - **Publishing failure:** refresh connected accounts, check account enablement and provider quota, and inspect Activity for the destination result.
 

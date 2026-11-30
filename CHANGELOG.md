@@ -1,3 +1,18 @@
+## [4.3.6] - 2026-11-30
+
+### Improved
+- Calibrate AI highlight scoring around hook, cold-viewer clarity, entertainment, payoff, and social potential; do not reward shouting, profanity, or generic hype by themselves.
+- Keep the default minimum score at 80 and make transcript-only scoring limitations explicit.
+- Pass the selected score and editorial reason into the configured AI title/description generator.
+
+### Fixed
+- Report when a valid transcript produced no clip because no moment met the configured score/selection requirements, instead of incorrectly labelling the segment short or silent.
+
+### Verified
+- Run the Loserfruit live-stream capture and Gemini scoring pipeline against real five-minute segments.
+- Verify Gemini title/description generation using a real stream transcript; retry after a transient timeout and validate the resulting copy.
+- Run the focused regression suite: 309 passed, 1 deselected, and 17 subtests passed.
+
 ## [4.3.4] - 2026-11-30
 
 ### Fixed

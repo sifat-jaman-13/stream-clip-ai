@@ -23,8 +23,6 @@ hiddenimports += [
     "webview.platforms.winforms",
     "clr_loader",
     "pythonnet",
-    "uvicorn",
-    "fastapi",
 ]
 
 a = Analysis(

@@ -15,7 +15,7 @@ The installed desktop app uses FastAPI + React/TypeScript + pywebview. FastAPI i
 Screenshots below show the React Creator Studio interface.
 
 <p align="center">
-  <img src="assets/product/dashboard.png" width="100%" alt="StreamSnip AI 4.1.0 Studio overview in Studio Dark with session metrics, capture status, creator activity, and recent clips">
+  <img src="assets/product/dashboard.png" width="100%" alt="StreamSnip AI Studio dashboard with session metrics, capture status, creator activity, and recent clips">
 </p>
 
 <details>
@@ -25,11 +25,11 @@ Screenshots below show the React Creator Studio interface.
     <tr>
       <td width="50%">
         <p align="center"><strong>Live Studio</strong></p>
-        <img src="assets/product/live-studio.png" width="100%" alt="StreamSnip AI 4.1.0 Live Studio with saved creator selection, session setup tabs, capture defaults, and session status">
+        <img src="assets/product/live-studio.png" width="100%" alt="StreamSnip AI Live Studio with saved creator selection, capture settings, and session status">
       </td>
       <td width="50%">
         <p align="center"><strong>Creator monitoring</strong></p>
-        <img src="assets/product/creator-monitoring.png" width="100%" alt="StreamSnip AI 4.1.0 Creators workspace showing creator monitoring status, VOD inbox, clip counts, and actions">
+        <img src="assets/product/creator-monitoring.png" width="100%" alt="StreamSnip AI Creators workspace showing monitoring status, VOD inbox, clip counts, and actions">
       </td>
     </tr>
     <tr>
@@ -39,7 +39,7 @@ Screenshots below show the React Creator Studio interface.
       </td>
       <td width="50%">
         <p align="center"><strong>Publisher</strong></p>
-        <img src="assets/product/publishing.png" width="100%" alt="StreamSnip AI 4.1.0 Publisher with Zernio connections, selected clip panel, and publishing controls">
+        <img src="assets/product/publishing.png" width="100%" alt="StreamSnip AI Publisher with Zernio connections, selected clip panel, and publishing controls">
       </td>
     </tr>
   </table>
@@ -123,11 +123,11 @@ In Live Studio, open the **Capture** tab. These settings apply to the next captu
 | Capture bitrate | Recording bitrate in Kbps; higher values use more disk space |
 | Maximum clips per chunk | Limit on clips generated from each chunk |
 
-The current UI accepts chunk lengths of 3-60 minutes, pre/post highlight windows of 3-90 seconds, highlight scores of 0-100, capture bitrates of 8,000-50,000 Kbps, and 1-50 clips per chunk. These are bounds, not recommended values for every source. Start with the defaults and adjust after reviewing results.
+The current UI accepts chunk lengths of 5-15 minutes (5 minutes minimum), pre/post highlight windows of 3-90 seconds, highlight scores of 0-100, capture bitrates of 8,000-50,000 Kbps, and 0-10 clips per chunk. The default chunk length is 5 minutes and the default minimum highlight score is 80.
 
 ### 4. Configure the AI provider
 
-Open **AI provider** in Live Studio. One selected provider analyzes transcript windows, chooses candidate highlights, and generates the clip title, description, and topical tags.
+Open **Settings > AI provider**. One application-wide provider/model is shared by every creator and analyzes transcript windows, scores candidate highlights, and generates clip titles and descriptions.
 
 | Provider | Setup |
 | --- | --- |
@@ -141,9 +141,11 @@ For hosted providers, create an API key with the provider and make sure your acc
 
 Use **Test provider** to check the current configuration, then **Save AI settings**. Credentials are entered into password fields; leave the key field empty when keeping an already saved key. Ollama runs locally and does not require a hosted AI key, but the Ollama service and selected model must be installed and running.
 
+The model returns a 0-100 score using hook, cold-viewer clarity, entertainment, payoff, and social potential. The default minimum is 80. Scoring uses transcript text rather than video frames, so it cannot verify gameplay visuals or facial reactions. The selected score and editorial reason are passed into title/description generation; copy that cannot pass validation is held for manual review.
+
 ### 5. Configure Transcription
 
-Open **Transcription** in Live Studio.
+Open **Settings > Transcriber model**. Transcription settings are shared by every creator and local video.
 
 - Choose a Faster-Whisper model. Larger models can improve recognition but usually require more RAM, VRAM, and processing time.
 - Set the transcription language, or leave it as `auto` to detect the spoken language.
@@ -165,7 +167,7 @@ Open **Framing** to configure the selected creator:
 
 Open **Captions** to set that creator's subtitle mode/style, font, colors, position, creator credit, and creator tag.
 
-**Shared defaults are separate from creator profiles:** the AI provider, caption/transcription provider, clipping thresholds (chunk length, before/after seconds, minimum score, bitrate, and clips per chunk), and profanity filter apply across creators and local videos. Changing those shared defaults does not overwrite another creator's framing or caption appearance.
+**Shared defaults are separate from creator profiles:** the AI provider/model, Faster-Whisper model and language, clipping thresholds, and profanity filter apply across creators and local videos. Creator profiles store visual framing and caption appearance only.
 
 Facecam detection is local and GPU-first when a supported GPU provider is available; CPU is used when no compatible GPU is present. Detection can still miss faces or choose an imperfect crop, so review the result and adjust the manual regions when needed.
 
@@ -234,13 +236,13 @@ StreamSnip AI records a destination as scheduled or published only after Zernio 
 | Workspace | What it is for |
 | --- | --- |
 | Dashboard | Session state, processing rundown, recent clips, creator activity, and engine events |
-| Live Studio | Source, capture, AI provider, transcription, and caption setup |
+| Live Studio | Source selection, capture, creator framing, and caption setup |
 | Creators | Live channel monitors and creator profiles; process VOD files from Live Studio |
 | Clip Library | Portrait-first cards, inline and expanded previews, metadata editing, quick actions, and bulk review |
 | Scheduled | Zernio-confirmed scheduled posts and completed publishing history |
 | Hype words | Manage local highlight phrases used by the Hook Words scoring option |
 | Publisher | Five Zernio API-key slots, account discovery, and destination controls |
-| Settings | Application-wide appearance and storage options |
+| Settings | Application-wide AI provider, transcriber model, appearance, and storage options |
 | Activity | Engine and workflow event history |
 | Help & how-to | In-app quick start and troubleshooting |
 | About | App version, architecture, source, and release links |
@@ -253,7 +255,7 @@ Use the topbar appearance selector or **Settings > Appearance** to choose a them
 
 In the native app, **Application font** offers JetBrains Mono by default, plus the bundled Manrope and Inter families. The picker also offers Windows/system families including Segoe UI, Aptos, Arial, Tahoma, Verdana, Trebuchet MS, Consolas, Georgia, and Times New Roman. The selected family applies across the entire desktop interface and can be changed at any time. **Application text size** offers Small (13 DIP body), Medium (14 DIP body, default), and Large (16 DIP body). Headings and supporting text scale proportionally. Both settings are saved locally and affect the desktop UI only; rendered video captions keep their separate typography.
 
-Settings are saved locally. AI credentials are managed separately in Live Studio's AI provider tab and require the explicit **Save AI settings** action.
+Settings are saved locally. AI credentials are managed in **Settings > AI provider** and require the explicit **Save AI settings** action.
 
 ## Files, storage, and privacy
 

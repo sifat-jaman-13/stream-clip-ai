@@ -7,10 +7,10 @@
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
   <meta name="theme-color" content="#0f0f0f" id="theme-color-meta">
-  <meta name="description" content="StreamSnip AI is a native Windows creator studio for Twitch and YouTube capture, local transcription, AI-assisted highlights, clip review and controlled publishing.">
+  <meta name="description" content="StreamSnip AI 4.3.6 is a Windows clipping studio for Twitch and YouTube. Capture streams, score transcript moments with AI, create grounded titles and descriptions, and review clips before publishing.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="StreamSnip AI — Turn live streams into finished clips">
-  <meta property="og:description" content="Capture live streams and VODs, find strong moments, render captioned shorts and review every clip before publishing.">
+  <meta property="og:title" content="StreamSnip AI 4.3.6 - AI stream clipping studio">
+  <meta property="og:description" content="Capture Twitch and YouTube streams, score moments with your AI provider, render captioned shorts, and review grounded post metadata before publishing.">
   <meta property="og:url" content="https://sifat-jaman-13.github.io/stream-clip-ai/">
   <meta property="og:image" content="https://sifat-jaman-13.github.io/stream-clip-ai/assets/streamsnipai-social-card.png">
   <meta name="twitter:image" content="https://sifat-jaman-13.github.io/stream-clip-ai/assets/streamsnipai-social-card.png">
@@ -30,7 +30,7 @@
       document.documentElement.dataset.theme = choice === "system" ? (systemDark ? "odysseus" : "studio-light") : choice;
     })();
   </script>
-  <title>StreamSnip AI — Native Windows stream clipping studio</title>
+  <title>StreamSnip AI 4.3.6 - Native Windows clipping studio</title>
   <link rel="stylesheet" href="assets/site.css">
   <script src="assets/site.js" defer></script>
 </head>
@@ -50,6 +50,7 @@
         <a href="#studio">The studio</a>
         <a href="#local-first">Local-first</a>
         <a href="#publishing">Publishing</a>
+        <a href="https://github.com/sifat-jaman-13/stream-clip-ai/blob/master/docs/USER_GUIDE.md">User guide</a>
       </nav>
 
       <div class="nav-actions">
@@ -135,7 +136,7 @@
       </div>
     </div>
     <nav class="mobile-menu" id="mobile-menu" hidden aria-label="Mobile navigation">
-      <a href="#workflow">Workflow</a><a href="#studio">The studio</a><a href="#local-first">Local-first</a><a href="#publishing">Publishing</a>
+      <a href="#workflow">Workflow</a><a href="#studio">The studio</a><a href="#local-first">Local-first</a><a href="#publishing">Publishing</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai/blob/master/docs/USER_GUIDE.md">User guide</a>
       <a href="https://github.com/sifat-jaman-13/stream-clip-ai" target="_blank" rel="noreferrer">Source code ↗</a>
       <a class="mobile-download" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest/download/StreamSnipAI-Setup.exe">Download for Windows ↗</a>
     </nav>
@@ -145,9 +146,9 @@
     <section class="hero" id="top" data-enter>
       <div class="hero-shell">
         <div class="hero-copy">
-          <div class="hero-kicker"><span class="live-dot"></span><span>NATIVE WINDOWS CREATOR STUDIO</span><span class="kicker-rule"></span><span>VERSION 4.1.0</span></div>
+          <div class="hero-kicker"><span class="live-dot"></span><span>NATIVE WINDOWS CREATOR STUDIO</span><span class="kicker-rule"></span><span>VERSION 4.3.6</span></div>
           <h1>Turn live streams into <span>finished clips.</span></h1>
-          <p class="hero-lede">Capture Twitch and YouTube streams, find the moments worth keeping, and shape them into shorts you can review before publishing.</p>
+          <p class="hero-lede">Capture Twitch and YouTube streams, let your chosen AI score transcript moments, then shape the strongest candidates into captioned shorts with grounded post copy.</p>
           <div class="hero-actions">
             <a class="button button-primary button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest/download/StreamSnipAI-Setup.exe">Download for Windows <span aria-hidden="true">↗</span></a>
             <a class="button button-quiet button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai">Explore the source <span aria-hidden="true">→</span></a>
@@ -160,10 +161,10 @@
         </div>
 
         <div class="product-stage">
-          <div class="product-stage-label"><span>01 / NATIVE DESKTOP APP</span><span>STREAMSNIP AI / 4.1.0</span></div>
+          <div class="product-stage-label"><span>01 / NATIVE DESKTOP APP</span><span>STREAMSNIP AI / 4.3.6</span></div>
           <div class="stage-glow" aria-hidden="true"></div>
           <figure class="app-window product-motion">
-            <img src="assets/product/dashboard.png" width="1600" height="1000" alt="StreamSnip AI 4.1.0 Studio overview in Studio Dark with session metrics, capture status, creator activity, and recent clips." fetchpriority="high">
+            <img src="assets/product/dashboard.png" width="1600" height="1000" alt="StreamSnip AI Studio dashboard with session metrics, capture status, creator activity, and recent clips." fetchpriority="high">
           </figure>
         </div>
       </div>
@@ -179,11 +180,11 @@
         <div class="workflow-track" aria-label="Five stages of the StreamSnip clipping workflow">
           <article class="workflow-step"><span class="step-number">01</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg></div><h3>Capture</h3><p>Live streams, recorded VODs or local videos.</p><span class="step-tag">SOURCE</span></article>
           <article class="workflow-step"><span class="step-number">02</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4"/></svg></div><h3>Transcribe</h3><p>Turn speech into timestamped text locally.</p><span class="step-tag">SPEECH</span></article>
-          <article class="workflow-step"><span class="step-number">03</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.4 5.3L20 10.5l-5.6 2.2L12 18l-2.4-5.3L4 10.5l5.6-2.2z"/><path d="m19 16 .8 1.7 1.7.8-1.7.8L19 21l-.8-1.7-1.7-.8 1.7-.8z"/></svg></div><h3>Find moments</h3><p>Score candidate highlights with your chosen provider.</p><span class="step-tag">ANALYSIS</span></article>
+          <article class="workflow-step"><span class="step-number">03</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.4 5.3L20 10.5l-5.6 2.2L12 18l-2.4-5.3L4 10.5l5.6-2.2z"/><path d="m19 16 .8 1.7 1.7.8-1.7.8L19 21l-.8-1.7-1.7-.8 1.7-.8z"/></svg></div><h3>Find moments</h3><p>Score transcript moments from 0-100 for hook, clarity, entertainment, payoff and social potential. The default clip threshold is 80; the model does not inspect video frames.</p><span class="step-tag">ANALYSIS</span></article>
           <article class="workflow-step"><span class="step-number">04</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></div><h3>Frame &amp; render</h3><p>Shape the crop, captions and aspect ratio.</p><span class="step-tag">EDIT</span></article>
           <article class="workflow-step"><span class="step-number">05</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4"/><path d="M5 14v5h14v-5"/></svg></div><h3>Review &amp; publish</h3><p>Check the video and metadata before sending.</p><span class="step-tag">DELIVERY</span></article>
         </div>
-        <div class="workflow-note"><span class="note-mark">↳</span><strong>Nothing publishes itself.</strong><span>Review the clip, metadata and destination before you post.</span></div>
+        <div class="workflow-note"><span class="note-mark">&#8618;</span><strong>Keep publishing under your control.</strong><span>Post manually or enable optional auto-posting. Review-marked clips stay held back until their metadata is approved.</span></div>
       </div>
     </section>
 
@@ -191,7 +192,7 @@
       <div class="section-shell">
         <div class="section-heading section-heading-studio">
           <div><span class="eyebrow">BUILT AROUND THE CREATOR</span><h2>A studio for the<br><em>whole clipping session.</em></h2></div>
-          <p>One native Windows workspace for source capture, creator organisation, clip review and publishing preparation.</p>
+          <p>A single Windows studio for creator monitoring, live capture, AI-assisted highlight selection, clip review, and controlled publishing.</p>
         </div>
         <div class="capability-grid">
           <article class="capability capability-wide">
@@ -204,18 +205,18 @@
           </article>
           <article class="capability">
             <div class="capability-index">02 / ORGANISE</div><div class="capability-visual folder-visual">
-              <div class="folder-root"><span class="folder-icon">▰</span><strong>Creator workspace</strong><small>/Creators/Channel-A/</small></div>
+              <div class="folder-root"><span class="folder-icon">▰</span><strong>Rendered clips</strong><small>Library / out</small></div>
               <div class="folder-branch"><div><span>▰</span> Live recordings</div><div><span>▰</span> Recorded VOD</div></div>
-              <div class="folder-root folder-root-second"><span class="folder-icon">▰</span><strong>Another creator</strong><small>/Creators/Channel-B/</small></div>
+              <div class="folder-root folder-root-second"><span class="folder-icon">▰</span><strong>Creator profiles</strong><small>Settings and attribution</small></div>
             </div>
-            <div class="capability-copy"><h3>Keep creators separate.</h3><p>Each saved creator has an independent workspace with distinct Live and Recorded VOD folders.</p></div>
+            <div class="capability-copy"><h3>Organise creators, share media storage.</h3><p>Creator profiles keep channel-specific framing and captions. Rendered clips share Library/out; live source recordings and capture chunks share Library/src.</p></div>
           </article>
           <article class="capability">
             <div class="capability-index">03 / REVIEW</div><div class="capability-visual clip-visual">
               <div class="clip-frame"><div class="clip-frame-bars"><i></i><i></i><i></i></div><div class="clip-play">▶</div><span>CLIP PREVIEW</span></div>
               <div class="clip-meta"><div><span>ASPECT RATIO</span><strong>9:16 · 16:9 · 1:1 · 4:5</strong></div><div><span>POST DETAILS</span><strong>Title · Description · Tags</strong></div></div>
             </div>
-            <div class="capability-copy"><h3>Shape it, then check it.</h3><p>Review rendered clips and transcript-grounded post metadata, adjust framing and crop regions, and keep active work separate from confirmed published records.</p></div>
+            <div class="capability-copy"><h3>Shape it, then check it.</h3><p>Review portrait-first clips, inspect transcript-grounded titles and descriptions, adjust framing, and approve metadata that needs a manual check.</p></div>
           </article>
           <article class="capability capability-wide capability-publish" id="publishing">
             <div class="capability-index">04 / PUBLISH</div><div class="publish-visual">
@@ -224,7 +225,7 @@
               <div class="publish-flow-node"><span class="publish-node-mark zernio-mark">Z</span><strong>Zernio</strong><small>Connected destinations</small></div>
               <span class="publish-connector">→</span>
               <div class="platform-stack"><span><b class="platform-facebook">f</b> Facebook</span><span><b class="platform-instagram">◎</b> Instagram</span><span><b class="platform-youtube">▶</b> YouTube</span></div>
-            </div><div class="capability-copy"><h3>Prepare the post. Keep the final say.</h3><p>Connect Zernio, choose the accounts available to your connection, and inspect the result for each destination. The current integration supports Facebook, Instagram and YouTube.</p></div>
+            </div><div class="capability-copy"><h3>Prepare the post. Keep the final say.</h3><p>Connect Zernio and choose Facebook, Instagram, and YouTube destinations. Publish manually or enable optional auto-posting; review-marked clips are held back, and Scheduled status requires Zernio confirmation.</p></div>
           </article>
         </div>
       </div>
@@ -234,7 +235,7 @@
       <div class="section-shell">
         <div class="section-heading">
           <div><span class="eyebrow">YOUR MEDIA, YOUR WORKFLOW</span><h2>Local-first by<br><em>default design.</em></h2></div>
-          <p>Capture, transcription and rendering run on your Windows PC. External services are used only for the tasks you configure and choose.</p>
+          <p>Capture, transcription, facecam analysis and rendering run on your Windows PC. Hosted AI receives transcript text for scoring and metadata when you configure it; Zernio receives selected media for publishing.</p>
         </div>
         <div class="local-grid">
           <div class="local-column">
@@ -254,14 +255,14 @@
       <div class="closing-shell">
         <div class="closing-eyebrow"><span class="live-dot"></span> READY WHEN YOU ARE</div>
         <h2>Make the moment<br><em>worth keeping.</em></h2>
-        <p>Get the native Windows studio, inspect the source, or browse the latest release.</p>
+        <p>Get StreamSnip AI 4.3.6 for Windows, read the setup guide, or browse the source and release history.</p>
         <div class="closing-actions"><a class="button button-primary button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest/download/StreamSnipAI-Setup.exe">Download for Windows <span aria-hidden="true">↗</span></a><a class="button button-outline button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest">View all releases <span aria-hidden="true">→</span></a></div>
       </div>
     </section>
   </main>
 
   <footer class="site-footer">
-    <div class="footer-main"><a class="brand footer-brand" href="#top"><span class="brand-symbol" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M5 11v10M10.5 8v16M16 4v24M21.5 9v14M27 12v8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span><span class="brand-name">StreamSnip<span>AI</span></span></a><p>Capture the stream. Keep the moment.</p><div class="footer-links"><a href="https://github.com/sifat-jaman-13/stream-clip-ai">Source code</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest">Releases</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai/issues">Issues</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai/blob/master/LICENSE">Licence</a></div></div>
+    <div class="footer-main"><a class="brand footer-brand" href="#top"><span class="brand-symbol" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M5 11v10M10.5 8v16M16 4v24M21.5 9v14M27 12v8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span><span class="brand-name">StreamSnip<span>AI</span></span></a><p>Capture the stream. Keep the moment.</p><div class="footer-links"><a href="https://github.com/sifat-jaman-13/stream-clip-ai/blob/master/docs/USER_GUIDE.md">User guide</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai">Source code</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest">Releases</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai/issues">Issues</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai/blob/master/LICENSE">Licence</a></div></div>
     <div class="footer-bottom"><span>© 2026 StreamSnip AI</span><span>Built for creators who want control of the whole clipping workflow.</span></div>
   </footer>
 </body>

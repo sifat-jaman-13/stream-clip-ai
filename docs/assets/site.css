@@ -360,7 +360,8 @@ svg { display:block; }
   .nav-actions { margin-left:auto; }
   .menu-toggle { display:flex; }
   .hero { min-height:auto; padding:82px 0 22px; }
-  .hero-shell { grid-template-columns:1fr; gap:38px; }
+  .hero-shell { grid-template-columns:minmax(0,1fr); gap:38px; }
+  .hero-copy,.product-stage { min-width:0; width:100%; }
   .hero-copy { max-width:720px; padding-bottom:0; }
   .hero h1 { max-width:700px; font-size:clamp(54px,8vw,78px); }
   .product-stage { width:100%; max-width:760px; margin:auto; }
@@ -385,7 +386,10 @@ svg { display:block; }
   .nav-actions { gap:3px; }
   .brand { gap:8px; }
   .brand-name { font-size:14px; }
-  .source-link { min-height:40px; gap:6px; font-size:11px; }
+  .source-link { display:none; }
+  .appearance-copy small { display:none; }
+  .appearance-copy strong { max-width:90px; }
+  .nav-actions { gap:8px; }
   .source-link span { display:inline; }
   .chevron { display:none; }
   .appearance-panel { position:fixed; top:70px; right:12px; width:min(372px,calc(100vw - 24px)); max-height:calc(100svh - 88px); }
@@ -393,7 +397,8 @@ svg { display:block; }
   .menu-toggle { width:40px; height:40px; }
   .hero { padding-top:62px; }
   .hero-kicker { flex-wrap:wrap; font-size:8px; }
-  .hero h1 { margin-top:19px; font-size:clamp(43px,12vw,60px); }
+  .hero h1 { max-width:100%; margin-top:19px; font-size:clamp(32px,9vw,46px); }
+  .hero-lede { max-width:100%; }
   .hero-lede { font-size:15px; }
   .hero-actions { display:grid; grid-template-columns:1fr; }
   .hero-actions .button { width:100%; }
@@ -457,8 +462,8 @@ svg { display:block; }
   .nav-shell { gap:8px; }
   .brand { gap:7px; }
   .brand-symbol { width:32px; height:32px; }
-  .brand-name { font-size:14px; }
-  .nav-actions { gap:7px; }
+  .brand-name { display:none; }
+  .nav-actions { gap:6px; }
   .appearance-trigger { gap:5px; padding-inline:7px; }
   .appearance-copy small { display:none; }
   .appearance-copy strong { max-width:68px; }

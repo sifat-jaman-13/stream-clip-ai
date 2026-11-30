@@ -4209,6 +4209,11 @@ def close_window_lease(lease_id):
         schedule_window_close_shutdown()
     return was_active
 
+def _make_metadata_retry_engine():
+    """Create a retry transcriber with the same event callback contract as Core."""
+    return Engine(clean_cfg(load_settings()), CORE.emit)
+
+
 class Core:
     def __init__(self):
         self.lock = threading.RLock()
@@ -7029,7 +7034,7 @@ class AppRoutes:
                     try:
                         # Re-transcribe the actual rendered audio on retry. The TXT
                         # sidecar contains old post copy, not reliable speech context.
-                        retry_engine = Engine(clean_cfg(load_settings()), CORE.push)
+                        retry_engine = _make_metadata_retry_engine()
                         transcript = retry_engine.transcribe_metadata_clip(clip_path)
                         if not transcript:
                             raise AIProviderError("No usable speech transcript could be recovered from this clip.")

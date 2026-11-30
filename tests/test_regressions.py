@@ -1496,6 +1496,15 @@ class RegressionTests(unittest.TestCase):
 
         self.assertEqual([creator["id"] for creator in creators], ["creator_a"])
 
+    def test_metadata_retry_engine_adapts_engine_events_to_core_log_callback(self):
+        with patch.object(autoclip, "clean_cfg", return_value={}), patch.object(autoclip, "load_settings", return_value={}), patch.object(autoclip, "Engine") as engine_factory, patch.object(autoclip.CORE, "push") as core_push:
+            autoclip._make_metadata_retry_engine()
+            emit = engine_factory.call_args.args[1]
+            emit("log", "retry transcript recovered")
+            emit("status", ["working", "transcribing"])
+
+        core_push.assert_called_once_with("retry transcript recovered")
+
     def test_quit_stops_all_active_creator_engines(self):
         core = object.__new__(autoclip.Core)
         core.lock = autoclip.threading.RLock()

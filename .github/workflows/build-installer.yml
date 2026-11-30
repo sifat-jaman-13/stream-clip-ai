@@ -97,7 +97,7 @@ jobs:
             ## StreamSnip AI 4.3.13
 
             - Fixed native WebView2 bridge initialization by exposing only the native close action, preventing the UI from stalling while pywebview inspects the shell object graph.
-            - Quit and the Windows X now request backend shutdown asynchronously; the native shell exits after the server/engine stops, with a bounded process-tree stop for hung cleanup.
+            - Quit (without a blocking confirmation dialog) and the Windows X request backend shutdown asynchronously; the native shell exits after the server/engine stops, with a bounded process-tree stop for hung cleanup.
             - Fixed early clip audio by preserving video timestamps, removing per-stream timestamp resets and forced 30 fps re-timestamping, and applying a measured audio sample delay.
             - Added FFmpeg end-to-end A/V sync and native-host shutdown regression tests.
             - Preserved the existing Library, single-instance launch, and one native window; no second browser or fresh data profile is created.

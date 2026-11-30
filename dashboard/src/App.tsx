@@ -407,7 +407,9 @@ export default function App() {
   }, [refreshWorkspace]);
 
   const requestQuit = useCallback(async () => {
-    if (quitting || !window.confirm("Quit StreamSnip AI? Active capture and creator monitors will be stopped.")) return;
+    // Quit is an explicit user action: do not open a blocking WebView2 confirm
+    // dialog. The native bridge requests graceful backend shutdown immediately.
+    if (quitting) return;
     setQuitting(true);
     try {
       // Prefer the native bridge: it requests graceful backend shutdown without

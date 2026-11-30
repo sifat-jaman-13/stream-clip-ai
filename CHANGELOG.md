@@ -7,7 +7,7 @@
 - Fixed clip A/V timing: preserve source video timestamps, remove per-stream timestamp resets and forced 30 fps re-timestamping, and apply a measured audio sample delay to early source audio.
 
 ### Tests
-- Full Python suite: **499 passed**, including 21 subtests.
+- Full Python suite: **500 passed**, including 21 subtests.
 - Native-host suite: 13 passed; dashboard suite: 9 passed; lint and production build passed.
 - Added a synthetic FFmpeg regression with a known early-audio offset; local event timing was within 2 ms after correction.
 

@@ -807,7 +807,6 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
     return () => { current = false; };
   }, [selectedCreatorId, mode, loadCreatorSettings]);
   const creatorProfileLoaded = mode !== "live" || Boolean(selectedCreatorId && creatorSettingsLoadedId === selectedCreatorId && String(settings.creator_id || "") === selectedCreatorId);
-  const creatorSetupReady = mode !== "live" || Boolean(creatorProfileLoaded && settings.framing_configured && settings.captions_configured);
   const update = (patch: Partial<AppSettings>) => { setOutputPreview(""); workspace.updateSettings(patch); };
   const browse = async () => {
     const result = await post<{ path: string }>("browse-source", "/api/browse", {});
@@ -842,13 +841,6 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
       setSetupTab("framing");
       window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
         tone: "error", title: "Creator settings are not ready", message: "Load the selected creator profile before starting capture.",
-      } }));
-      return;
-    }
-    if (mode === "live" && (!settings.framing_configured || !settings.captions_configured)) {
-      setSetupTab(settings.framing_configured ? "captions" : "framing");
-      window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
-        tone: "error", title: "Finish creator setup", message: "Save framing and captions for this creator before starting capture.",
       } }));
       return;
     }
@@ -953,7 +945,7 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
         <button className={mode === "file" ? "selected" : ""} onClick={() => changeMode("file")} disabled={running}><Video size={15} />Video file / VOD</button>
       </div>
       {mode === "live" ? <div className="live-creator-picker">
-        <div className="live-creator-picker-heading"><div><strong>Select sources to capture</strong><small>Check several saved creators, then start them together. Each source keeps its own framing and captions. Active sources continue while you configure another creator.</small></div><Button size="small" onClick={() => navigate("creators")}><Users size={14}/>Manage creators</Button></div>
+        <div className="live-creator-picker-heading"><div><strong>Select sources to capture</strong><small>Check several saved creators, then start them together. Each source keeps its own visual settings; creators without custom framing or captions use the built-in defaults. Active sources continue while you configure another creator.</small></div><Button size="small" onClick={() => navigate("creators")}><Users size={14}/>Manage creators</Button></div>
         {workspace.creators.length ? <>
           <div className="live-capture-selection-bar">
             <span>{selectedCaptureCreators.length} selected | {activeLiveCaptures} currently capturing | up to 10 simultaneous sources</span>
@@ -979,11 +971,11 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
           </div>
         </> : <EmptyState icon={Users} title="No saved creators yet" description="Add Twitch or YouTube creators first. You can select several here and capture them at the same time." action={<Button onClick={() => navigate("creators")}>Add creators</Button>}/>}
         {selectedCreator ? <div className="studio-source-meta creator-capture-card">
-          <div className="studio-channel-detection"><span>Focused creator</span><strong>{selectedCreator.name}</strong><small>{selectedCreator.target}</small><small className="creator-capture-card-state">{selectedCreatorCapturing ? "This creator is recording independently. Other selected sources can continue in parallel." : creatorProfileLoaded && creatorSetupReady ? "Creator setup saved - Ready for capture" : "Save this creator's framing and captions before capture."}</small></div>
+          <div className="studio-channel-detection"><span>Focused creator</span><strong>{selectedCreator.name}</strong><small>{selectedCreator.target}</small><small className="creator-capture-card-state">{selectedCreatorCapturing ? "This creator is recording independently. Other selected sources can continue in parallel." : !creatorProfileLoaded ? "Loading this creator's visual settings..." : settings.framing_configured && settings.captions_configured ? "Custom framing and captions saved - Ready for capture" : settings.framing_configured ? "Saved framing + default captions will be used. Customize captions any time." : settings.captions_configured ? "Default framing + saved captions will be used. Customize framing any time." : "Default framing and captions will be used. Save custom settings any time."}</small></div>
           <div className="studio-creator-controls">
             <span className="studio-creator-save">{workspace.saving ? "Saving..." : workspace.saveError || ""}</span>
-            <Button size="small" onClick={() => void previewOutput()} disabled={!sourceTarget.trim() || !creatorSetupReady || !creatorProfileLoaded || !!busy || workspace.saving}><Eye size={14}/>Preview clip</Button>
-            {selectedCreatorCapturing ? <Button size="small" kind="danger" onClick={() => void stop()} disabled={!!busy || !!selectedCreator.capture_stopping || workspace.state.stopping}><Square size={13} fill="currentColor"/>Stop capture</Button> : <Button size="small" kind="primary" onClick={() => void start()} disabled={!sourceTarget.trim() || !creatorSetupReady || !creatorProfileLoaded || !!busy || workspace.saving || !workspace.configLoaded}><Play size={13} fill="currentColor"/>Start capture</Button>}
+            <Button size="small" onClick={() => void previewOutput()} disabled={!sourceTarget.trim() || !creatorProfileLoaded || !!busy || workspace.saving}><Eye size={14}/>Preview clip</Button>
+            {selectedCreatorCapturing ? <Button size="small" kind="danger" onClick={() => void stop()} disabled={!!busy || !!selectedCreator.capture_stopping || workspace.state.stopping}><Square size={13} fill="currentColor"/>Stop capture</Button> : <Button size="small" kind="primary" onClick={() => void start()} disabled={!sourceTarget.trim() || !creatorProfileLoaded || !!busy || workspace.saving || !workspace.configLoaded}><Play size={13} fill="currentColor"/>Start capture</Button>}
           </div>
           <StatusPill tone={selectedCreatorCapturing ? "live" : "success"}>{selectedCreatorCapturing ? "Capturing" : "Ready"}</StatusPill>
         </div> : null}
@@ -1094,8 +1086,8 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
       </div>
       <div className="studio-runbar-actions">
         <span className="studio-runbar-save">{workspace.saving ? "Saving..." : workspace.saveError || ""}</span>
-        <Button onClick={() => void previewOutput()} disabled={!sourceTarget.trim() || !!busy || !creatorSetupReady || workspace.saving}><Eye size={15} />Preview clip</Button>
-        {!running ? <Button kind="primary" onClick={() => void start()} disabled={!sourceTarget.trim() || !!busy || workspace.saving || !workspace.configLoaded || !creatorSetupReady}><Play size={15} fill="currentColor" />Start capture</Button> : <Button kind="danger" onClick={() => void stop()} disabled={!!busy || workspace.state.stopping}><Square size={14} fill="currentColor" />{workspace.state.stopping ? "Finishing..." : "Stop capture"}</Button>}
+        <Button onClick={() => void previewOutput()} disabled={!sourceTarget.trim() || !!busy || workspace.saving}><Eye size={15} />Preview clip</Button>
+        {!running ? <Button kind="primary" onClick={() => void start()} disabled={!sourceTarget.trim() || !!busy || workspace.saving || !workspace.configLoaded}><Play size={15} fill="currentColor" />Start capture</Button> : <Button kind="danger" onClick={() => void stop()} disabled={!!busy || workspace.state.stopping}><Square size={14} fill="currentColor" />{workspace.state.stopping ? "Finishing..." : "Stop capture"}</Button>}
       </div>
     </div> : null}
     {outputPreview ? <Panel title={outputPreviewCreator + " · Rendered clip preview"} action={<Button kind="quiet" size="small" onClick={() => setOutputPreview("")}>Close</Button>}>

@@ -1898,27 +1898,67 @@ class RegressionTests(unittest.TestCase):
                 for worker in core.creator_workers.values():
                     worker.join(timeout=1)
 
-    def test_live_studio_batch_capture_validates_every_creator_before_starting_any(self):
+    def test_live_studio_batch_capture_uses_creator_defaults_without_manual_visual_setup(self):
         core = object.__new__(autoclip.Core)
         core.lock = threading.RLock()
         core.creators = {
-            "creator_a": {"id": "creator_a", "name": "Ready A", "target": "https://twitch.tv/ready_a"},
-            "creator_b": {"id": "creator_b", "name": "Needs setup B", "target": "https://twitch.tv/needs_setup_b"},
+            "creator_a": {"id": "creator_a", "name": "Creator A", "target": "https://twitch.tv/creator_a"},
+            "creator_b": {"id": "creator_b", "name": "Creator B", "target": "https://twitch.tv/creator_b"},
         }
         core.creator_status = {}
         core.creator_workers = {}
         core.creator_engines = {}
         core.engine = None
         core.running = False
-        core.get_creator_settings = MagicMock(side_effect=[
-            autoclip.clean_cfg({"framing_configured": True, "captions_configured": True}),
-            autoclip.clean_cfg({"framing_configured": True, "captions_configured": False}),
-        ])
+        # New profiles intentionally have not saved custom framing or captions.
+        core.get_creator_settings = MagicMock(return_value=autoclip.clean_cfg({}))
+        core.push = MagicMock()
+
+        class FakeEngine:
+            def __init__(self, cfg, emit):
+                self.cfg = cfg
+                self.emit = emit
+                self.done = threading.Event()
+                self.stop_flag = False
+            def run(self):
+                self.done.wait(3)
+            def stop(self, force=False):
+                self.stop_flag = True
+                self.done.set()
+
+        ids = ["creator_a", "creator_b"]
+        with patch.object(autoclip, "Engine", FakeEngine):
+            try:
+                result = core.start_creators(ids)
+                self.assertEqual(result["started"], ids)
+                for creator_id in ids:
+                    cfg = core.creator_engines[creator_id].cfg
+                    self.assertFalse(cfg["framing_configured"])
+                    self.assertFalse(cfg["captions_configured"])
+                    self.assertIn("layout", cfg)
+                    self.assertIn("subtitle_position", cfg)
+            finally:
+                core.stop_creators(ids, force=True)
+                for worker in core.creator_workers.values():
+                    worker.join(timeout=1)
+
+    def test_live_studio_batch_capture_rejects_missing_creator_before_starting_any(self):
+        core = object.__new__(autoclip.Core)
+        core.lock = threading.RLock()
+        core.creators = {
+            "creator_a": {"id": "creator_a", "name": "Creator A", "target": "https://twitch.tv/creator_a"},
+        }
+        core.creator_status = {}
+        core.creator_workers = {}
+        core.creator_engines = {}
+        core.engine = None
+        core.running = False
+        core.get_creator_settings = MagicMock(return_value=autoclip.clean_cfg({}))
         core.push = MagicMock()
 
         with patch.object(autoclip, "Engine") as engine_factory:
-            with self.assertRaisesRegex(ValueError, "Needs setup B"):
-                core.start_creators(["creator_a", "creator_b"])
+            with self.assertRaisesRegex(ValueError, "no longer configured"):
+                core.start_creators(["creator_a", "removed_creator"])
         self.assertEqual(core.creator_workers, {})
         engine_factory.assert_not_called()
 
@@ -1999,6 +2039,9 @@ class RegressionTests(unittest.TestCase):
         self.assertIn('"/api/creators/stop-many"', client_source)
         self.assertIn("Start selected", app_source)
         self.assertIn("Select sources to capture", app_source)
+        self.assertIn("Default framing and captions will be used", app_source)
+        self.assertNotIn("creatorSetupReady", app_source)
+        self.assertNotIn("Save framing and captions for this creator before starting capture.", app_source)
 
     def test_creator_monitors_share_media_folders_and_limit_workers(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -2872,13 +2915,40 @@ class RegressionTests(unittest.TestCase):
         process.kill.assert_called_once_with()
 
     @unittest.skipUnless(autoclip.os.name == "nt", "Windows native shell shutdown")
-    def test_native_backend_shutdown_terminates_parent_shell_after_cleanup(self):
-        completed = MagicMock(returncode=0)
-        with patch.dict(autoclip.os.environ, {"STREAMSNIP_NATIVE_HOST": "1"}), \
-             patch.object(autoclip, "find_native_shell_ancestor_pid", return_value=4321), \
-             patch.object(autoclip.subprocess, "run", return_value=completed) as run:
-            self.assertTrue(autoclip.terminate_native_shell_parent())
-        self.assertEqual(run.call_args.args[0], ["taskkill.exe", "/PID", "4321", "/T", "/F"])
+    def test_native_close_request_writes_shell_signal_without_window_handle(self):
+        with tempfile.TemporaryDirectory() as root:
+            environment = {"STREAMSNIP_NATIVE_HOST": "1", "LOCALAPPDATA": root}
+            with patch.dict(autoclip.os.environ, environment):
+                with patch.object(autoclip, "find_native_shell_ancestor_pid", return_value=0):
+                    self.assertTrue(autoclip.close_native_shell_window())
+            marker = Path(root) / "StreamSnip AI" / "desktop-shell-close.requested"
+            self.assertTrue(marker.is_file())
+
+    @unittest.skipUnless(autoclip.os.name == "nt", "Windows native shell shutdown")
+    def test_native_backend_shutdown_requests_graceful_parent_window_close(self):
+        with tempfile.TemporaryDirectory() as root:
+            environment = {"STREAMSNIP_NATIVE_HOST": "1", "LOCALAPPDATA": root}
+            with patch.dict(autoclip.os.environ, environment):
+                with patch.object(autoclip, "find_native_shell_ancestor_pid", return_value=4321):
+                    with patch.object(autoclip, "close_native_shell_window", return_value=True) as close_shell:
+                        with patch.object(autoclip, "_native_shell_process_alive", return_value=False):
+                            with patch.object(autoclip.subprocess, "run") as run:
+                                self.assertTrue(autoclip.terminate_native_shell_parent())
+            close_shell.assert_called_once_with()
+            run.assert_not_called()
+
+    @unittest.skipUnless(autoclip.os.name == "nt", "Windows native shell shutdown")
+    def test_native_backend_respects_shell_owned_shutdown_marker(self):
+        with tempfile.TemporaryDirectory() as root:
+            marker = Path(root) / "StreamSnip AI" / "desktop-shell-shutdown.requested"
+            marker.parent.mkdir(parents=True)
+            marker.write_text("test", encoding="utf-8")
+            environment = {"STREAMSNIP_NATIVE_HOST": "1", "LOCALAPPDATA": root}
+            with patch.dict(autoclip.os.environ, environment):
+                with patch.object(autoclip, "find_native_shell_ancestor_pid", return_value=4321):
+                    with patch.object(autoclip, "close_native_shell_window") as close_shell:
+                        self.assertFalse(autoclip.terminate_native_shell_parent())
+            close_shell.assert_not_called()
 
     def test_core_shutdown_stops_engine_children_before_waiting(self):
         core = object.__new__(autoclip.Core)

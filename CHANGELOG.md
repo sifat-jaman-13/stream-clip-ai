@@ -1,3 +1,30 @@
+## [4.3.11] - 2026-12-01
+
+### Fixed
+- Live Studio multi-source capture now starts newly saved creators even when custom framing and captions have not been configured. Each creator uses validated built-in visual defaults until its custom appearance is saved.
+- Live Studio's focused single-creator capture and preview no longer block on the custom-setup flags. Saved per-creator framing and caption choices still override the defaults.
+- Kept batch startup atomic: every selected creator is validated before any capture worker starts, and Stop selected still affects only checked sources.
+
+### Tests
+- Added regression coverage for batch capture with uncustomized creator profiles and for rejecting removed creator IDs before any worker starts.
+- Added a dashboard regression check to ensure the Live Studio UI documents and permits default visual settings.
+
+- Verification: 486 Python tests passed, including 21 subtests; 8 frontend tests passed; production build and lint succeeded.
+
+## [4.3.10] - 2026-11-30
+
+### Fixed
+- Enforce one native desktop instance; a repeated launch focuses the existing window instead of starting another app/backend.
+- Keep the backend in native-host mode so it cannot open a separate browser window.
+- Use a fresh, dedicated WebView2 profile and pywebview startup callback so the dashboard initializes instead of leaving a blank/unresponsive host.
+- Close the native shell through `WM_CLOSE` after backend cleanup instead of force-killing its parent process tree.
+- Add desktop-shell lifecycle diagnostics at `%LOCALAPPDATA%\StreamSnip AI\desktop-shell.log`.
+
+### Tests
+- Verify duplicate launches do not spawn another backend.
+- Verify backend shutdown requests a graceful native-window close.
+- Full Python suite: 482 passed, including 21 subtests.
+
 ## [4.3.9] - 2026-11-30
 
 ### Fixed

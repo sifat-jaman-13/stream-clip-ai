@@ -1,4 +1,7 @@
 import unittest
+import tempfile
+import threading
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import autoclip
@@ -63,6 +66,27 @@ class NativeHostLaunchTests(unittest.TestCase):
         window.destroy.assert_called_once_with()
         self.assertTrue(shell._closed.is_set())
 
+
+    def test_duplicate_shell_launch_does_not_start_a_second_app_or_backend(self):
+        shell = desktop_shell.DesktopShell()
+        with patch.object(shell, "_acquire_single_instance", return_value=False):
+            with patch.object(shell, "_start_backend") as start_backend:
+                with patch.object(shell, "_log"), patch.object(shell, "_release_single_instance"):
+                    self.assertEqual(shell.run(), 0)
+        start_backend.assert_not_called()
+
+    def test_backend_close_request_destroys_pywebview_window_from_watcher(self):
+        shell = desktop_shell.DesktopShell()
+        with tempfile.TemporaryDirectory() as root:
+            shell._close_request_marker = Path(root) / "desktop-shell-close.requested"
+            shell._close_request_marker.write_text("request", encoding="utf-8")
+            window = MagicMock()
+            watcher = threading.Thread(target=shell._watch_close_request, args=(window,))
+            watcher.start()
+            watcher.join(timeout=2)
+        self.assertFalse(watcher.is_alive())
+        window.destroy.assert_called_once_with()
+        self.assertTrue(shell._closed.is_set())
 
 if __name__ == "__main__":
     unittest.main()

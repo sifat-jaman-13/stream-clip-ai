@@ -38,7 +38,7 @@ from post_metadata import (
     DEFAULT_GEMINI_COPY_MODEL, build_transcript_fallback, generate_social_copy,
 )
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.3.9"
+APP_VERSION = "4.3.11"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -990,21 +990,31 @@ def find_native_shell_ancestor_pid():
 
 
 def close_native_shell_window():
-    """Post WM_CLOSE to the native app window without killing the engine."""
+    """Signal the native shell to destroy its pywebview window gracefully."""
     if os.name != "nt" or os.environ.get("STREAMSNIP_NATIVE_HOST", "").strip() != "1":
         return False
+    local_root = pathlib.Path(
+        os.environ.get("LOCALAPPDATA", str(pathlib.Path.home() / "AppData" / "Local"))
+    ) / PRODUCT_NAME
+    shutdown_marker = local_root / "desktop-shell-shutdown.requested"
+    if shutdown_marker.is_file():
+        return False
+    close_marker = local_root / "desktop-shell-close.requested"
+    try:
+        local_root.mkdir(parents=True, exist_ok=True)
+        close_marker.write_text(str(os.getpid()), encoding="utf-8")
+        marker_written = True
+    except OSError:
+        marker_written = False
     shell_pid = find_native_shell_ancestor_pid()
     if shell_pid <= 0:
-        return False
-
+        return marker_written
     try:
         import ctypes
         from ctypes import wintypes
-
         user32 = ctypes.WinDLL("user32", use_last_error=True)
         closed = []
         enum_proc_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-
         def enum_window(hwnd, _lparam):
             if not user32.IsWindowVisible(hwnd):
                 return True
@@ -1016,36 +1026,75 @@ def close_native_shell_window():
             user32.GetWindowTextW(hwnd, title, len(title))
             if title.value != APP_NAME:
                 return True
-            if user32.PostMessageW(hwnd, 0x0010, 0, 0):  # WM_CLOSE
+            if user32.PostMessageW(hwnd, 0x0010, 0, 0):  # WM_CLOSE fallback
                 closed.append(True)
                 return False
             return True
-
         callback = enum_proc_type(enum_window)
         user32.EnumWindows(callback, 0)
-        return bool(closed)
+        return bool(closed) or marker_written
+    except (OSError, AttributeError, TypeError, ValueError):
+        return marker_written
+
+
+def _native_shell_process_alive(pid, timeout=0):
+    """Check a Windows process handle without depending on tasklist parsing."""
+    if os.name != "nt" or int(pid or 0) <= 0:
+        return False
+    try:
+        import ctypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_bool, ctypes.c_ulong]
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        kernel32.WaitForSingleObject.restype = ctypes.c_ulong
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        handle = kernel32.OpenProcess(0x00100000, False, int(pid))  # SYNCHRONIZE
+        if not handle:
+            return False
+        try:
+            return kernel32.WaitForSingleObject(handle, max(0, int(timeout))) == 258  # WAIT_TIMEOUT
+        finally:
+            kernel32.CloseHandle(handle)
     except (OSError, AttributeError, TypeError, ValueError):
         return False
 
 
 def terminate_native_shell_parent():
-    """Close the native desktop host and its engine tree after cleanup."""
+    """Close the native host; use a bounded shell-only fallback if it is hung."""
     if os.name != "nt" or os.environ.get("STREAMSNIP_NATIVE_HOST", "").strip() != "1":
+        return False
+    shutdown_marker = pathlib.Path(
+        os.environ.get("LOCALAPPDATA", str(pathlib.Path.home() / "AppData" / "Local"))
+    ) / "StreamSnip AI" / "desktop-shell-shutdown.requested"
+    # If the shell initiated Quit/close, it owns the shutdown sequence and is
+    # waiting for the engine. Do not terminate its parent from below.
+    if shutdown_marker.is_file():
         return False
     shell_pid = find_native_shell_ancestor_pid()
     if shell_pid <= 0:
         return False
+    close_native_shell_window()
+    deadline = time.monotonic() + 2.5
+    while time.monotonic() < deadline:
+        if shutdown_marker.is_file():
+            return False
+        if not _native_shell_process_alive(shell_pid):
+            return True
+        time.sleep(0.1)
+    # WebView2 can stop pumping WM_CLOSE. The engine has completed cleanup at
+    # this point; kill only the shell (never /T, which would kill the backend).
     try:
         result = subprocess.run(
-            ["taskkill.exe", "/PID", str(shell_pid), "/T", "/F"],
+            ["taskkill.exe", "/PID", str(shell_pid), "/F"],
             check=False,
             capture_output=True,
             timeout=5,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        return result.returncode == 0
+        return result.returncode == 0 or not _native_shell_process_alive(shell_pid)
     except (OSError, subprocess.TimeoutExpired):
-        return False
+        return not _native_shell_process_alive(shell_pid)
 
 
 def shutdown_child_processes():
@@ -1287,7 +1336,7 @@ APP_GLOBAL_TRANSCRIBER_SETTING_KEYS = (
 
 
 def creator_setup_complete(settings):
-    """A creator can be captured only after framing and captions were explicitly saved."""
+    """Return whether this creator has explicitly saved both visual customization tabs."""
     return bool(isinstance(settings, dict) and settings.get("framing_configured") and settings.get("captions_configured"))
 
 def creator_profile_values(raw):
@@ -4845,7 +4894,7 @@ class Core:
         self.push(f"Removed creator monitor: {profile['name']}. Its recordings and clips were kept.")
         return {"ok": True}
 
-    def _start_creator_workers(self, creator_ids, require_setup=False):
+    def _start_creator_workers(self, creator_ids):
         """Start independent live-stream engines for a validated set of saved creators."""
         if not isinstance(creator_ids, (list, tuple, set)):
             raise ValueError("Select one or more saved creators to capture.")
@@ -4898,17 +4947,12 @@ class Core:
                         )
 
             # Validate every selected profile and construct every engine before starting
-            # any worker. A profile missing saved framing/captions must not leave a
-            # partially-started multi-source session behind.
+            # any worker. New profiles are capture-ready with built-in framing/caption
+            # defaults; custom visual setup is optional, not a prerequisite to record.
             creator_configs = []
             for creator_id in pending:
                 profile = self.creators[creator_id]
                 creator_settings = self.get_creator_settings(creator_id)
-                if require_setup and not creator_setup_complete(creator_settings):
-                    raise ValueError(
-                        f"{profile.get('name', 'A selected creator')} needs saved framing and captions before capture. "
-                        "Choose Configure for that creator in Live Studio, save both, then try again."
-                    )
                 cfg = clean_cfg({
                     **creator_settings,
                     "mode": "live",
@@ -4963,12 +5007,12 @@ class Core:
 
     def start_creator(self, creator_id):
         """Start one creator's independent live capture (Creators-page compatibility)."""
-        self._start_creator_workers([creator_id], require_setup=False)
+        self._start_creator_workers([creator_id])
         return {"ok": True}
 
     def start_creators(self, creator_ids):
-        """Start multiple configured creator captures from Live Studio in one request."""
-        result = self._start_creator_workers(creator_ids, require_setup=True)
+        """Start multiple saved creator captures from Live Studio using their visual settings or defaults."""
+        result = self._start_creator_workers(creator_ids)
         return {
             "ok": True,
             "started": result["started"],

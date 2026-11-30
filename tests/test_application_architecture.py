@@ -16,6 +16,17 @@ def test_single_react_frontend_and_pywebview_host_are_the_packaged_ui():
     assert 'label: "Bundled fonts"' in app
 
 
+def test_native_shell_is_single_instance_and_uses_shell_owned_close_signal():
+    shell = (ROOT / "desktop_shell.py").read_text(encoding="utf-8")
+    assert "CreateMutexW" in shell
+    assert "SINGLE_INSTANCE_MUTEX" in shell
+    assert "STREAMSNIP_NATIVE_HOST" in shell
+    assert "func=self._on_webview_ready" in shell
+    assert "NativeShellProfile" in shell
+    assert "desktop-shell-shutdown.requested" in shell
+    assert "desktop-shell-close.requested" in shell
+    assert "_watch_close_request" in shell
+
 def test_fastapi_is_the_only_local_http_server_and_the_embedded_html_is_gone():
     app = (ROOT / "autoclip.py").read_text(encoding="utf-8")
     api = (ROOT / "api_server.py").read_text(encoding="utf-8")

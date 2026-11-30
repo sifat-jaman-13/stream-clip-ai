@@ -40,7 +40,7 @@ class DesktopShellInstallerTests(unittest.TestCase):
         self.assertIn('self.base_url + "dashboard/"', shell)
         self.assertIn('gui="edgechromium"', shell)
         self.assertIn('private_mode=False', shell)
-        self.assertIn('storage_path=str(LOCAL_ROOT / "WebView2")', shell)
+        self.assertIn('storage_path=str(LOCAL_ROOT / "WebView2" / "NativeShellProfile")', shell)
         self.assertIn("create_app(", app)
         self.assertIn("uvicorn.Server", app)
         self.assertIn("class ServiceRequestAdapter", api)

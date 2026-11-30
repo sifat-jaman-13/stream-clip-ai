@@ -1,3 +1,16 @@
+## [4.3.13] - 2026-12-01
+
+### Fixed
+- Fixed native dashboard startup/UI stalls by exposing a minimal pywebview bridge instead of the full shell/controller object graph.
+- Quit and the Windows close button now request graceful backend shutdown asynchronously; the shell exits on backend process termination and removes its shutdown marker.
+- Shortened the bounded shutdown path and made the authenticated Quit request idempotent; a hung native window triggers backend cleanup and process-tree termination instead of leaving the server/engine running.
+- Fixed clip A/V timing: preserve source video timestamps, remove per-stream timestamp resets and forced 30 fps re-timestamping, and apply a measured audio sample delay to early source audio.
+
+### Tests
+- Full Python suite: **499 passed**, including 21 subtests.
+- Native-host suite: 13 passed; dashboard suite: 9 passed; lint and production build passed.
+- Added a synthetic FFmpeg regression with a known early-audio offset; local event timing was within 2 ms after correction.
+
 ## [4.3.12] - 2026-12-01
 
 ### Fixed

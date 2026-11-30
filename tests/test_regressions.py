@@ -3372,8 +3372,11 @@ class RegressionTests(unittest.TestCase):
             self.assertEqual(command[command.index("-ss") + 1], "4.00")
             self.assertIn("+genpts", command)
             filter_graph = command[command.index("-filter_complex") + 1]
-            self.assertIn("setpts=PTS-STARTPTS", filter_graph)
-            self.assertIn("asetpts=PTS-STARTPTS", command[command.index("-af") + 1])
+            self.assertNotIn("setpts=PTS-STARTPTS", filter_graph)
+            audio_filter = command[command.index("-af") + 1]
+            self.assertIn("loudnorm=I=-14:TP=-1.5:LRA=11", audio_filter)
+            self.assertNotIn("asetpts=PTS-STARTPTS", audio_filter)
+            self.assertNotIn("-r", command)
             self.assertEqual(command[command.index("-ac") + 1], "2")
             self.assertEqual(command[command.index("-ar") + 1], "48000")
 

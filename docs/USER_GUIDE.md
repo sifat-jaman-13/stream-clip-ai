@@ -94,7 +94,7 @@ A Hugging Face token is optional. It may help with gated or rate-limited model d
 - Launch **StreamSnip AI** from the Start menu or desktop shortcut. The app opens one native window; launching it again focuses the existing window instead of creating a second instance.
 - The native window embeds the local React studio in WebView2. It does not open a separate Edge/Chrome browser for the desktop workflow.
 - Saved creators, clips, connected publishing accounts, and schedules stay in `%LOCALAPPDATA%\StreamSnip AI\Library`. The desktop shell and its local engine use this same Library; a restart does not create a fresh workspace.
-- Close the app with **Quit** or the window close control. Quit acknowledges without destroying the WebView2 window inside its active JavaScript bridge callback; the backend completes bounded worker cleanup, then the native shell exits when the engine process ends. This avoids a WebView2 UI-thread deadlock. Avoid launching `autoclip.py` separately while the desktop app is running.
+- Close the app with **Quit** or the Windows **X**. Both request backend shutdown asynchronously; the native shell exits when the backend stops and has a bounded process-tree stop if cleanup stalls. The JavaScript bridge exposes only the close action, not the shell controller. Avoid launching `autoclip.py` separately while the desktop app is running.
 - If startup or shutdown fails, check `%LOCALAPPDATA%\StreamSnip AI\desktop-shell.log` and `Library\streamsnip.log` before attempting a repair.
 
 ## First launch: make your first clip
@@ -305,12 +305,18 @@ The local FastAPI engine binds to loopback and uses a per-process session token 
 
 ## Troubleshooting
 
-### The app says the local engine is offline
+### The app says the local engine is offline or unavailable
 
-- Wait for the initial startup check to finish.
-- Use the runtime repair option if it is available.
-- Otherwise rerun the latest official installer and choose Repair.
-- Check `%LOCALAPPDATA%\StreamSnip AI\setup.log` and `streamsnip.log` for the failure details.
+- The native shell starts the local backend and waits for its health endpoint before opening Studio. Give the initial startup check a moment to finish.
+- If the status remains unavailable, close StreamSnip AI and check `%LOCALAPPDATA%\StreamSnip AI\desktop-shell.log`, `setup.log`, and `Library\streamsnip.log`.
+- Use runtime repair if available; otherwise rerun the latest official installer and choose Repair.
+- Do not launch `autoclip.py` or a second StreamSnip process alongside the native app.
+
+### Clip audio is ahead of the streamer
+
+- Update to StreamSnip AI 4.3.13 or newer.
+- The renderer now keeps the source video timestamps, avoids forcing a new 30 fps timeline, and applies a measured sample delay when the captured segment's audio packets lead video.
+- Do not add a guessed global delay or manually re-encode the clip; render a fresh clip from the source segment after updating.
 
 ### Source preview does not show a frame
 

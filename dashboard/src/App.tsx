@@ -410,24 +410,16 @@ export default function App() {
     if (quitting || !window.confirm("Quit StreamSnip AI? Active capture and creator monitors will be stopped.")) return;
     setQuitting(true);
     try {
-      // Do not refresh the workspace after this request: the API is intentionally shutting down.
-      await apiPost("/api/quit", {});
-    } catch {
-      setQuitting(false);
-      return;
-    }
-
-    // The engine performs a bounded graceful shutdown. Close the native window
-    // as soon as it acknowledges Quit instead of leaving the UI stuck on
-    // "Shutting down..." while capture workers are being stopped.
-    try {
+      // Prefer the native bridge: it requests graceful backend shutdown without
+      // relying on a browser fetch or destroying WebView2 from its own callback.
       if (window.pywebview?.api?.close_window) {
         await window.pywebview.api.close_window();
-      } else {
-        window.close();
+        return;
       }
-    } catch {
+      await apiPost("/api/quit", {});
       window.close();
+    } catch {
+      setQuitting(false);
     }
   }, [quitting]);
 

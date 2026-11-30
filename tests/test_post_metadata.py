@@ -250,6 +250,32 @@ class PostMetadataTests(unittest.TestCase):
         self.assertEqual(sum("gemini-second-model" in url for url in calls), 3)
         self.assertEqual(sum("gemini-final-model" in url for url in calls), 1)
 
+    def test_gemini_quality_rejection_rotates_to_next_model_for_copy(self):
+        config = {
+            "provider": "gemini",
+            "gemini_api_key": "quality-rotate-key",
+            "gemini_model": "gemini-selected-copy",
+        }
+        generic = dict(self.valid_response)
+        generic["title"] = "The Moment Everyone Was Surprised"
+        calls = []
+
+        def fake_request(url, payload=None, headers=None, timeout=90):
+            calls.append(url)
+            response = generic if "gemini-selected-copy" in url else self.valid_response
+            return {"candidates": [{"content": {"parts": [{"text": json.dumps(response)}]}}]}
+
+        with patch.object(post_metadata, "_gemini_available_models", return_value=[
+            "gemini-selected-copy", "gemini-second-copy-model",
+        ]), patch.object(post_metadata, "_json_request", side_effect=fake_request):
+            result = post_metadata.generate_social_copy(self.transcript, "@creator", config)
+
+        self.assertEqual(result["title"], self.valid_response["title"])
+        self.assertEqual(result["provider"], "gemini")
+        self.assertEqual(len(calls), 2)
+        self.assertIn("gemini-selected-copy", calls[0])
+        self.assertIn("gemini-second-copy-model", calls[1])
+
     def test_gemini_copy_discovers_all_models_and_pins_successful_fallback(self):
         config = {
             "provider": "gemini",

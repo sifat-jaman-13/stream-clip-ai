@@ -154,12 +154,19 @@ def _provider_response(prompt, config, log=lambda _message: None):
             if sticky_choice and sticky_choice[0] == selected
             else ""
         )
+        excluded_models = {
+            str(model).strip() for model in config.get("_gemini_copy_excluded_models", [])
+            if str(model).strip()
+        }
         models = list(dict.fromkeys(
             model for model in [
                 sticky_model, selected, *(available or []), *GEMINI_COPY_FALLBACK_MODELS,
             ]
-            if model and model not in RETIRED_GEMINI_MODELS
+            if model and model not in RETIRED_GEMINI_MODELS and model not in excluded_models
         ))
+        config["_gemini_copy_models"] = list(models)
+        if not models:
+            raise AIProviderError("Every available Gemini model has already been tried for this title/description.")
         headers = {"Content-Type": "application/json", "x-goog-api-key": key}
         last_error = None
         for model_index, model in enumerate(models):
@@ -192,6 +199,8 @@ def _provider_response(prompt, config, log=lambda _message: None):
                             f"Gemini model {model} returned no social-copy response.", retryable=True
                         ) from exc
                     result = _extract_json(raw)
+                    if isinstance(result, dict):
+                        result["_gemini_model"] = model
                     with _GEMINI_CACHE_IDS_LOCK:
                         _GEMINI_ACTIVE_CACHE[cache_id] = (selected, model)
                     if model != selected and callable(log):
@@ -802,6 +811,8 @@ def _generate_valid_copy(transcript, creator_credit, config, log, provider_label
     last_error = None
     provider = str(config.get("provider", "")).strip().lower()
     max_generations = 3
+    config.pop("_gemini_copy_excluded_models", None)
+    config.pop("_gemini_copy_models", None)
     for generation_attempt in range(max_generations):
         prompt = build_copy_prompt(
             transcript, creator_credit, correction=correction,
@@ -811,6 +822,9 @@ def _generate_valid_copy(transcript, creator_credit, config, log, provider_label
         response = _provider_response(prompt, config, log=log)
         if not isinstance(response, dict):
             raise AIProviderError("AI social-copy response was not a JSON object.")
+        gemini_model_used = str(response.get("_gemini_model", "")).strip()
+        if provider == "gemini" and gemini_model_used:
+            max_generations = max(max_generations, len(config.get("_gemini_copy_models", [])))
         title = _clean_title(response.get("title"))
         description = _clean_description(response.get("description"))
         hashtags = _ground_hashtags(_clean_hashtags(response.get("hashtags")), (context_transcript + " " + transcript).strip())
@@ -831,6 +845,15 @@ def _generate_valid_copy(transcript, creator_credit, config, log, provider_label
             _reject_negated_name_context(title, description, evidence_transcript)
         except AIProviderError as exc:
             last_error = exc
+            if provider == "gemini" and gemini_model_used and generation_attempt + 1 < max_generations:
+                excluded = set(config.get("_gemini_copy_excluded_models", []))
+                excluded.add(gemini_model_used)
+                config["_gemini_copy_excluded_models"] = sorted(excluded)
+                if callable(log):
+                    log(
+                        f"Gemini model {gemini_model_used} produced title/description that failed grounding/quality checks; "
+                        "switching to the next available Gemini model."
+                    )
             if generation_attempt + 1 < max_generations:
                 correction = str(exc)
                 if "title does not contain at least two concrete details" in str(exc).lower():

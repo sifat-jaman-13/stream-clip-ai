@@ -33,6 +33,19 @@ function invalidateSessionToken(staleToken: string) {
   tokenPromise = null;
 }
 
+export async function checkEngineHealth(): Promise<boolean> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 2500);
+  try {
+    const response = await fetch("/api/health", { cache: "no-store", signal: controller.signal });
+    if (!response.ok) return false;
+    const payload = (await response.json()) as { status?: string };
+    return payload.status === "ok";
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
 async function refreshSessionToken(staleToken: string): Promise<string> {
   invalidateSessionToken(staleToken);
   return getToken();

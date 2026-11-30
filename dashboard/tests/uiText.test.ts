@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { checkEngineHealth } from "../src/api.ts";
 import { creatorInitial, quantity } from "../src/uiText.ts";
 import { creatorTargetKey } from "../src/creatorTarget.ts";
 import { buildZernioConnectionSavePayload } from "../src/features/publishing/zernioForm.ts";
@@ -195,5 +196,21 @@ test("authenticated log download sends the app token and starts a named browser 
     else Reflect.deleteProperty(globalThis, "document");
     URL.createObjectURL = originalCreateObjectURL;
     URL.revokeObjectURL = originalRevokeObjectURL;
+  }
+});
+
+
+test("engine health is true only when the local health endpoint reports ok", async () => {
+  const oldFetch = globalThis.fetch;
+  const oldWindow = globalThis.window;
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { setTimeout, clearTimeout } });
+  try {
+    globalThis.fetch = (async () => new Response(JSON.stringify({ status: "ok" }), { status: 200 })) as typeof fetch;
+    assert.equal(await checkEngineHealth(), true);
+    globalThis.fetch = (async () => new Response(JSON.stringify({ status: "starting" }), { status: 503 })) as typeof fetch;
+    assert.equal(await checkEngineHealth(), false);
+  } finally {
+    globalThis.fetch = oldFetch;
+    Object.defineProperty(globalThis, "window", { configurable: true, value: oldWindow });
   }
 });

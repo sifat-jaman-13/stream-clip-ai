@@ -37,6 +37,23 @@ class NativeHostLaunchTests(unittest.TestCase):
         self.assertTrue(shell._closed.is_set())
         hard_exit.assert_called_once_with(0)
 
+    def test_native_shell_requests_backend_shutdown_when_window_is_hung(self):
+        shell = desktop_shell.DesktopShell()
+        process = MagicMock()
+        process.poll.side_effect = [None, None, 0]
+        shell.process = process
+
+        with patch.object(shell, "_native_window_is_hung", create=True, side_effect=[True, True]), \
+             patch.object(shell, "_request_backend_quit") as request_quit, \
+             patch.object(desktop_shell.time, "monotonic", side_effect=[10.0, 13.1]), \
+             patch.object(desktop_shell.time, "sleep"), \
+             patch.object(desktop_shell.os, "_exit") as hard_exit:
+            shell._watch_backend_exit(MagicMock())
+
+        request_quit.assert_called_once_with()
+        self.assertTrue(shell._closed.is_set())
+        hard_exit.assert_called_once_with(0)
+
     def test_native_shell_shutdown_bootstraps_a_same_origin_session(self):
         shell = desktop_shell.DesktopShell()
         shell.base_url = "http://127.0.0.1:8765/"

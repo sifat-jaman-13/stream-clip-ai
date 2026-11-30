@@ -1108,13 +1108,32 @@ function ClipLibraryPage({ workspace, published, navigate, query, setQuery, sele
   const postingBlocked = !!busy || workspace.state.posting.active;
   const toggleAll = () => setSelectedNames(selectedNames.length === filtered.length ? [] : filtered.map((clip) => clip.name));
   const toggleOne = (name: string) => setSelectedNames((items) => items.includes(name) ? items.filter((item) => item !== name) : items.concat(name));
+  const releaseClipPlayers = async () => {
+    // A clip's inspector/preview streams through this process. Stop every
+    // library player before asking Windows to unlink its MP4.
+    document.querySelectorAll<HTMLVideoElement>(".inspector-video, .clip-preview-player").forEach((player) => {
+      player.pause();
+      player.removeAttribute("src");
+      player.load();
+    });
+    setPreviewClip(null);
+    setSelectedClip(null);
+    // Let React unmount the players and WebView2 cancel their range requests.
+    await new Promise<void>((resolve) => {
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
+    });
+  };
   const deleteNow = async () => {
-    if (confirm === "all") await post("delete-all", "/api/delete_all", { clip_tab: published ? "scheduled" : "clips" });
-    else if (selectedClip && selectedNames.length === 0) await post("delete-one", "/api/delete", { name: selectedClip.name });
-    else if (selectedNames.length) await post("delete-many", "/api/delete_many", { names: selectedNames });
+    const deleteAll = confirm === "all";
+    const singleName = selectedClip?.name || "";
+    const manyNames = selectedNames.slice();
+    await releaseClipPlayers();
+    if (deleteAll) await post("delete-all", "/api/delete_all", { clip_tab: published ? "scheduled" : "clips" });
+    else if (manyNames.length === 1) await post("delete-one", "/api/delete", { name: manyNames[0] });
+    else if (manyNames.length > 1) await post("delete-many", "/api/delete_many", { names: manyNames });
+    else if (singleName) await post("delete-one", "/api/delete", { name: singleName });
     setConfirm(null);
     setSelectedNames([]);
-    setSelectedClip(null);
   };
   const publishClip = async (clip: Clip, postTitle = clip.title || clip.name, postDescription = clip.description || "", scheduleOnly = false) => {
     if (published || postingBlocked || clip.posted || clip.scheduled) return;
@@ -1164,8 +1183,11 @@ function ClipLibraryPage({ workspace, published, navigate, query, setQuery, sele
     }
   };
   const deleteClipCard = (clip: Clip) => {
-    setSelectedNames([]);
-    setSelectedClip(clip);
+    // Keep the target in the pending selection without mounting its video
+    // inspector, which would keep the same MP4 open in the app's media server.
+    setSelectedNames([clip.name]);
+    setPreviewClip(null);
+    setSelectedClip(null);
     setConfirm("selected");
   };
   return <div className="page-stack">
@@ -1495,7 +1517,7 @@ function ActivityPage({ workspace, busy, post }: { workspace: Workspace; busy: s
 }
 function ActivityRow({ log, post, busy }: { log: LogEntry; post: <T,>(key: string, path: string, body?: RecordLike) => Promise<T | null>; busy: string }) {
   const lock = log.file_lock as RecordLike | undefined;
-  return <div className={"activity-row" + (isProblemLog(log) ? " is-problem" : "")}><time>{log.t}</time><i /><div><p>{log.m}</p>{lock ? <div className="file-lock-warning"><AlertCircle size={14} /><span>{lock.message || "A process is holding this file open."}</span><Button size="small" onClick={() => void post("stop-file-holder", "/api/stop_file_holder", { name: lock.file, pid: lock.pid })} disabled={!!busy}>Close locking app</Button></div> : null}</div></div>;
+  return <div className={"activity-row" + (isProblemLog(log) ? " is-problem" : "")}><time>{log.t}</time><i /><div><p>{log.m}</p>{lock ? <div className="file-lock-warning"><AlertCircle size={14} /><span>{lock.can_stop === false ? "StreamSnip's own preview server is releasing this file. Close the clip preview and retry." : "Another application is holding this file open."}</span>{lock.can_stop === false ? null : <Button size="small" onClick={() => void post("stop-file-holder", "/api/stop_file_holder", { name: lock.file, pid: lock.pid })} disabled={!!busy || !lock.file || !lock.pid}>Close locking app</Button>}</div> : null}</div></div>;
 }
 
 function SettingsPage({ workspace, theme, setTheme, customAccent, setCustomAccent, font, setFont, busy, post, navigate }: { workspace: Workspace; theme: ThemeId; setTheme: (theme: ThemeId) => void; customAccent: string; setCustomAccent: (value: string) => void; font: FontId; setFont: (font: FontId) => void; busy: string; post: <T,>(key: string, path: string, body?: RecordLike) => Promise<T | null>; navigate: (page: PageId) => void }) {

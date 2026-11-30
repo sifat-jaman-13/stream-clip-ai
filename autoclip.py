@@ -1474,6 +1474,33 @@ def delete_clip_local_media(name, preserve_delivery_history=False):
     }
 
 
+def delete_clip_batch(names, preserve_history_names=()):
+    """Delete as many selected clips as possible and report per-file failures."""
+    preserve = {str(name) for name in preserve_history_names}
+    deleted = []
+    failed = []
+    history_preserved = []
+    for raw_name in names:
+        name = str(raw_name)
+        try:
+            delete_clip_local_media(name, preserve_delivery_history=name in preserve)
+        except FileNotFoundError:
+            continue
+        except Exception as exc:
+            failed.append({"name": name, "error": str(exc)})
+            continue
+        deleted.append(name)
+        if name in preserve:
+            history_preserved.append(name)
+    return {
+        "ok": not failed,
+        "deleted": len(deleted),
+        "deleted_names": deleted,
+        "failed": failed,
+        "history_preserved_names": history_preserved,
+    }
+
+
 def write_clip_metadata_files(output_dir, clip_filename, source_filename, start, end,
                               transcript, creator_credit="", on_warning=None,
                               post_title=None, post_description=None, post_hashtags=None):
@@ -3134,19 +3161,32 @@ def windows_file_lock_owners(path):
 
 
 def describe_file_lock(path, error):
-    """Build an Activity entry and optional Stop-process actions for a locked file."""
+    """Build an Activity entry and only offer to stop an external file holder."""
     target = pathlib.Path(path)
     owners = windows_file_lock_owners(target)
+    stoppable = next((owner for owner in owners if int(owner.get("pid", 0) or 0) != os.getpid()), None)
     message = f"Windows could not finish using {target.resolve()}: {error}."
+    file_lock = None
     if owners:
         who = "; ".join(
             f"{owner['name']} (PID {owner['pid']})" + (f" at {owner['path']}" if owner.get("path") else "")
             for owner in owners
         )
-        message += f" File holder(s): {who}. Use Stop process in Activity to close a holder."
+        message += f" File holder(s): {who}."
+        file_lock = {
+            "file": target.name,
+            "name": target.name,
+            "pid": int(stoppable["pid"]) if stoppable else None,
+            "can_stop": bool(stoppable),
+            "holders": owners,
+        }
+        if stoppable:
+            message += " Use Close locking app in Activity to close an external holder."
+        else:
+            message += " StreamSnip's own media server is still releasing this file. Close the clip preview and retry; do not stop the app process."
     else:
         message += " Windows did not identify the holder; close the video player or Explorer preview and retry."
-    return {"message": message, "file_lock": {"name": target.name, "holders": owners} if owners else None}
+    return {"message": message, "file_lock": file_lock}
 
 PROCESSING_LOCK = threading.Lock()
 
@@ -6984,20 +7024,15 @@ class AppRoutes:
                                  else (item["name"] in posted or item["name"] in scheduled) if tab == "scheduled"
                                  else (item["name"] not in posted and item["name"] not in scheduled)
                              )]
-                    deleted = []
                     preserve_history = tab in {"posted", "scheduled"}
-                    for name in names:
-                        try:
-                            delete_clip_local_media(
-                                name, preserve_delivery_history=preserve_history
-                            )
-                            deleted.append(name)
-                        except FileNotFoundError:
-                            continue
-                    return self._send(200, {
-                        "ok": True, "deleted": len(deleted),
-                        "history_preserved": preserve_history,
-                    })
+                    preserve_names = (
+                        set(names) if preserve_history
+                        else set(names).intersection(set(posted) | set(scheduled))
+                    )
+                    result = delete_clip_batch(names, preserve_names)
+                    result.pop("history_preserved_names", None)
+                    result["history_preserved"] = preserve_history
+                    return self._send(200, result)
                 if path == "/api/delete_many":
                     names = body.get("names", [])
                     if not isinstance(names, list): names = []
@@ -7009,18 +7044,13 @@ class AppRoutes:
                         if CLIP_RE.fullmatch(str(name)) and find_clip_path(str(name))
                     ]
                     if not valid: return self._send(400, {"error": "No valid local clips selected."})
-                    deleted = []
-                    history_preserved = []
-                    for name in valid:
-                        preserve = requested_preserve or name in posted or name in scheduled
-                        delete_clip_local_media(name, preserve_delivery_history=preserve)
-                        deleted.append(name)
-                        if preserve:
-                            history_preserved.append(name)
-                    return self._send(200, {
-                        "ok": True, "deleted": len(deleted),
-                        "history_preserved": history_preserved,
-                    })
+                    preserve_names = {
+                        name for name in valid
+                        if requested_preserve or name in posted or name in scheduled
+                    }
+                    result = delete_clip_batch(valid, preserve_names)
+                    result["history_preserved"] = result.pop("history_preserved_names")
+                    return self._send(200, result)
                 if path in ("/api/delete", "/api/reveal"):
                     name = str(body.get("name", ""))
                     clip_path = find_clip_path(name)

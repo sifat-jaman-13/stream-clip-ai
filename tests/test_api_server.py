@@ -397,6 +397,57 @@ class APIServerTests(unittest.TestCase):
         self.assertEqual(headers["content-length"], "4")
         self.assertEqual(body, b"2345")
 
+    def test_clip_stream_closes_file_when_browser_disconnects_mid_playback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            clip = Path(directory) / "sample.mp4"
+            clip.write_bytes(b"x" * 300_000)
+            app = self.create_app(find_clip_path=lambda _name: clip)
+            route = next(
+                item for item in app.routes
+                if getattr(item, "path", None) == "/clips/{name}"
+            )
+            response = route.endpoint("sample.mp4", SimpleNamespace(headers={}))
+            original_open = Path.open
+            handles = []
+
+            def tracked_open(path, *args, **kwargs):
+                handle = original_open(path, *args, **kwargs)
+                if path == clip:
+                    handles.append(handle)
+                return handle
+
+            class BrowserDisconnected(Exception):
+                pass
+
+            async def run_disconnected_stream():
+                async def receive():
+                    return {"type": "http.disconnect"}
+
+                async def send(message):
+                    if message["type"] == "http.response.body" and message.get("body"):
+                        raise BrowserDisconnected("WebView2 changed clips")
+
+                scope = {
+                    "type": "http",
+                    "asgi": {"version": "3.0", "spec_version": "2.4"},
+                    "http_version": "1.1",
+                    "method": "GET",
+                    "scheme": "http",
+                    "path": "/clips/sample.mp4",
+                    "raw_path": b"/clips/sample.mp4",
+                    "query_string": b"",
+                    "root_path": "",
+                    "headers": [],
+                    "client": ("127.0.0.1", 50000),
+                    "server": ("127.0.0.1", 8765),
+                }
+                with patch.object(Path, "open", tracked_open):
+                    with self.assertRaises(BrowserDisconnected):
+                        await response(scope, receive, send)
+
+            asyncio.run(run_disconnected_stream())
+            self.assertEqual(len(handles), 1)
+            self.assertTrue(handles[0].closed)
 
     def test_proactor_connection_reset_patch_is_windows_only(self):
         import asyncio.proactor_events

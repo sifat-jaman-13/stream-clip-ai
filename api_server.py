@@ -20,6 +20,23 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 
+class ClosingStreamingResponse(StreamingResponse):
+    """Always close a streaming iterator when a client disconnects mid-file."""
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            iterator = self.body_iterator
+            close_async = getattr(iterator, "aclose", None)
+            if callable(close_async):
+                await close_async()
+            else:
+                close_sync = getattr(iterator, "close", None)
+                if callable(close_sync):
+                    await run_in_threadpool(close_sync)
+
+
 def patch_windows_proactor_connection_reset() -> bool:
     """Backport CPython's guarded Proactor socket shutdown on Windows.
 
@@ -303,18 +320,24 @@ def create_app(
         if status_code == 206:
             headers["Content-Range"] = f"bytes {start}-{end}/{size}"
 
-        def file_chunks():
-            with clip_path.open("rb") as handle:
-                handle.seek(start)
+        async def file_chunks():
+            # This async generator is explicitly closed by ClosingStreamingResponse
+            # when WebView2 stops playback or switches clips. Keep disk I/O off
+            # the ASGI event loop while retaining deterministic handle cleanup.
+            handle = await asyncio.to_thread(clip_path.open, "rb")
+            try:
+                await asyncio.to_thread(handle.seek, start)
                 remaining = length
                 while remaining:
-                    chunk = handle.read(min(262144, remaining))
+                    chunk = await asyncio.to_thread(handle.read, min(262144, remaining))
                     if not chunk:
                         break
                     remaining -= len(chunk)
                     yield chunk
+            finally:
+                await asyncio.to_thread(handle.close)
 
-        return StreamingResponse(
+        return ClosingStreamingResponse(
             file_chunks(),
             status_code=status_code,
             media_type=content_type,

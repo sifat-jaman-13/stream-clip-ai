@@ -15,6 +15,56 @@ from zernio_poster import ZernioPublisher
 
 
 class RegressionTests(unittest.TestCase):
+    def test_delete_clip_batch_continues_after_a_locked_file(self):
+        calls = []
+
+        def delete_media(name, preserve_delivery_history=False):
+            calls.append((name, preserve_delivery_history))
+            if name == "locked.mp4":
+                raise RuntimeError("file is in use")
+
+        with patch.object(autoclip, "delete_clip_local_media", side_effect=delete_media):
+            result = autoclip.delete_clip_batch(
+                ["first.mp4", "locked.mp4", "last.mp4"],
+                preserve_history_names={"last.mp4"},
+            )
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["deleted"], 2)
+        self.assertEqual(result["deleted_names"], ["first.mp4", "last.mp4"])
+        self.assertEqual(result["failed"], [{"name": "locked.mp4", "error": "file is in use"}])
+        self.assertEqual(result["history_preserved_names"], ["last.mp4"])
+        self.assertEqual(calls, [
+            ("first.mp4", False),
+            ("locked.mp4", False),
+            ("last.mp4", True),
+        ])
+
+    def test_file_lock_activity_action_never_offers_to_stop_streamsnip_itself(self):
+        with tempfile.TemporaryDirectory() as directory:
+            clip = Path(directory) / "sample.mp4"
+            owner = {"pid": autoclip.os.getpid(), "name": "python.exe", "path": "python.exe"}
+            with patch.object(autoclip, "windows_file_lock_owners", return_value=[owner]):
+                details = autoclip.describe_file_lock(clip, PermissionError("file in use"))
+
+        self.assertEqual(details["file_lock"]["file"], "sample.mp4")
+        self.assertIsNone(details["file_lock"]["pid"])
+        self.assertFalse(details["file_lock"]["can_stop"])
+        self.assertIn("do not stop the app process", details["message"])
+
+    def test_file_lock_activity_action_identifies_an_external_process(self):
+        with tempfile.TemporaryDirectory() as directory:
+            clip = Path(directory) / "sample.mp4"
+            external_pid = autoclip.os.getpid() + 1000
+            owner = {"pid": external_pid, "name": "vlc.exe", "path": "vlc.exe"}
+            with patch.object(autoclip, "windows_file_lock_owners", return_value=[owner]):
+                details = autoclip.describe_file_lock(clip, PermissionError("file in use"))
+
+        self.assertEqual(details["file_lock"]["file"], "sample.mp4")
+        self.assertEqual(details["file_lock"]["pid"], external_pid)
+        self.assertTrue(details["file_lock"]["can_stop"])
+        self.assertIn("Close locking app in Activity", details["message"])
+
     def test_live_studio_auto_publish_resolves_creator_clip_path(self):
         with tempfile.TemporaryDirectory() as directory:
             clip = Path(directory) / "creators" / "ohnepixel" / "live" / "clips" / "creator-clip.mp4"

@@ -303,6 +303,18 @@ export async function apiPost<T>(path: string, body: unknown = {}): Promise<T> {
     throw new Error(message);
   }
 
+  const failedItems = (payload as { failed?: unknown } | null)?.failed;
+  if (Array.isArray(failedItems) && failedItems.length > 0) {
+    const first = failedItems[0] && typeof failedItems[0] === "object"
+      ? failedItems[0] as { name?: unknown; error?: unknown }
+      : {};
+    const deleted = Number((payload as { deleted?: unknown } | null)?.deleted || 0);
+    const message = `${deleted} clip(s) deleted; ${failedItems.length} could not be deleted. ${String(first.name || "Clip")}: ${String(first.error || "Windows could not release this file.")}`;
+    notifyApp("error", label + " partially completed", message);
+    if (shouldReportFailures) reportClientAction(token, "error", path, message);
+    return payload as T;
+  }
+
   if (!quietSuccessPaths.has(path)) {
     const message = path.startsWith("/api/publishing/")
       ? "Queued by the local engine. Check Activity for the final per-platform result."

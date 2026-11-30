@@ -7,14 +7,15 @@ from ai_highlights import (
     AIProviderError, _extract_json, _json_request, ollama_models,
     _gemini_available_models, _gemini_cache_id, _GEMINI_ACTIVE_CACHE,
     _GEMINI_MODEL_CACHE, _GEMINI_CACHE_IDS_LOCK,
+    GEMINI_ATTEMPTS_PER_MODEL, RETIRED_GEMINI_MODELS,
 )
 
 # Keep creator-copy generation on the user's low-cost Gemini model by default.
 # An explicit model saved in AI settings always takes precedence.
 DEFAULT_GEMINI_COPY_MODEL = "gemini-3.1-flash-lite"
-# If the selected model is temporarily unavailable, stay on Gemini and retry supported text models.
+# Match viral-highlight scoring: retry each Gemini text model three times before rotating.
 GEMINI_COPY_FALLBACK_MODELS = ("gemini-3.8-flash", "gemini-3.5-flash-lite")
-GEMINI_COPY_ATTEMPTS_PER_MODEL = 2
+GEMINI_COPY_ATTEMPTS_PER_MODEL = GEMINI_ATTEMPTS_PER_MODEL
 
 
 def build_copy_prompt(transcript, creator_credit="", correction="", viral_score=None,
@@ -157,7 +158,7 @@ def _provider_response(prompt, config, log=lambda _message: None):
             model for model in [
                 sticky_model, selected, *(available or []), *GEMINI_COPY_FALLBACK_MODELS,
             ]
-            if model
+            if model and model not in RETIRED_GEMINI_MODELS
         ))
         headers = {"Content-Type": "application/json", "x-goog-api-key": key}
         last_error = None
@@ -198,6 +199,10 @@ def _provider_response(prompt, config, log=lambda _message: None):
                     return result
                 except AIProviderError as exc:
                     last_error = exc
+                    if any(marker in str(exc).lower() for marker in (
+                        "invalid json", "did not contain valid json", "no social-copy response",
+                    )):
+                        exc.retryable = True
                     retryable = bool(exc.retryable or exc.quota)
                     if not retryable:
                         raise
@@ -886,23 +891,14 @@ def generate_social_copy(transcript, creator_credit, config, log=lambda _message
             context_transcript=context_transcript,
         )
     except AIProviderError as primary_error:
-        fallback_error = None
-        if provider == "gemini":
-            fallback_config = dict(config)
-            fallback_config["provider"] = "ollama"
-            if callable(log):
-                log(
-                    f"Gemini post-copy generation failed after Gemini model retries ({str(primary_error)[:180]}). "
-                    "Trying the installed local Ollama model using the same transcript."
-                )
-            try:
-                return _generate_valid_copy(
-                    transcript, creator_credit, fallback_config, log, "local Ollama fallback",
-                    viral_score=viral_score, highlight_reason=highlight_reason,
-                    context_transcript=context_transcript,
-                )
-            except AIProviderError as exc:
-                fallback_error = exc
+        # Gemini is the configured metadata provider. Its own complete model
+        # rotation must finish before we fall back to conservative review copy;
+        # do not silently switch to Ollama or another provider.
+        if provider == "gemini" and callable(log):
+            log(
+                f"Gemini title/description generation failed after trying its available text models "
+                f"({str(primary_error)[:180]}). Keeping this clip in Manual Review."
+            )
 
         # Always produce a concrete transcript-based title and description if
         # every AI provider is unavailable. Mark it for human review so it can
@@ -916,8 +912,6 @@ def generate_social_copy(transcript, creator_credit, config, log=lambda _message
         review_copy["needs_review"] = True
         if callable(log):
             detail = f"Primary provider failed: {str(primary_error)[:140]}."
-            if fallback_error:
-                detail += f" Local Ollama failed: {str(fallback_error)[:140]}."
             log(
                 detail + " Created transcript-grounded review copy so title/description are present; "
                 "manual review is required before publishing."

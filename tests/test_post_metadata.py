@@ -158,19 +158,18 @@ class PostMetadataTests(unittest.TestCase):
         self.assertIn("The app adds its standard platform tags separately", prompt)
         self.assertIn(self.transcript, prompt)
 
-    def test_gemini_and_local_provider_failure_still_returns_specific_review_copy(self):
-        primary = post_metadata.AIProviderError("Gemini temporarily unavailable", retryable=True)
-        local = post_metadata.AIProviderError("Ollama unavailable", retryable=True)
+    def test_gemini_exhaustion_returns_specific_review_copy_without_local_provider(self):
+        primary = post_metadata.AIProviderError("Gemini model rotation exhausted", retryable=True)
         transcript = (
             "I'll spare you, bro. I'll spare you. Psych! Get that thought out of your head, "
             "bro. Well, you're not running away, bro, huh? Everyone is laughing at the fake-out."
         )
-        with patch.object(post_metadata, "_generate_valid_copy", side_effect=[primary, local]) as generate:
+        with patch.object(post_metadata, "_generate_valid_copy", side_effect=primary) as generate:
             result = post_metadata.generate_social_copy(
                 transcript, "@creator",
                 {"provider": "gemini", "gemini_api_key": "test", "gemini_model": "gemini-3.1-flash-lite"},
             )
-        self.assertEqual(generate.call_count, 2)
+        self.assertEqual(generate.call_count, 1)
         self.assertEqual(result["provider"], "transcript fallback")
         self.assertTrue(result["needs_review"])
         self.assertIn("Psych", result["title"])
@@ -216,13 +215,40 @@ class PostMetadataTests(unittest.TestCase):
         }
         temporary = post_metadata.AIProviderError("HTTP 503: temporarily unavailable", retryable=True)
         with patch.object(post_metadata, "_gemini_available_models", return_value=["gemini-3.1-flash-lite", "gemini-3.8-flash"]), \
-             patch.object(post_metadata, "_json_request", side_effect=[temporary, temporary, self.payload]) as request:
+             patch.object(post_metadata, "_json_request", side_effect=[temporary, temporary, temporary, self.payload]) as request:
             response = post_metadata._provider_response("prompt", config)
         self.assertEqual(response["title"], self.valid_response["title"])
         urls = [call.args[0] for call in request.call_args_list]
         self.assertIn("gemini-3.1-flash-lite:generateContent", urls[0])
         self.assertIn("gemini-3.1-flash-lite:generateContent", urls[1])
-        self.assertIn("gemini-3.8-flash:generateContent", urls[2])
+        self.assertIn("gemini-3.1-flash-lite:generateContent", urls[2])
+        self.assertIn("gemini-3.8-flash:generateContent", urls[3])
+
+    def test_gemini_copy_retries_each_available_model_three_times_before_next(self):
+        config = {
+            "provider": "gemini",
+            "gemini_api_key": "rotate-copy-key",
+            "gemini_model": "gemini-selected",
+        }
+        temporary = post_metadata.AIProviderError("HTTP 503: temporarily unavailable", retryable=True)
+        calls = []
+
+        def fake_request(url, payload=None, headers=None, timeout=90):
+            calls.append(url)
+            if "gemini-final-model" in url:
+                return self.payload
+            raise temporary
+
+        with patch.object(post_metadata, "_gemini_available_models", return_value=[
+            "gemini-selected", "gemini-second-model", "gemini-final-model",
+        ]), patch.object(post_metadata, "_json_request", side_effect=fake_request):
+            result = post_metadata._provider_response("prompt", config)
+
+        self.assertEqual(result["title"], self.valid_response["title"])
+        self.assertEqual(len(calls), 7)
+        self.assertEqual(sum("gemini-selected" in url for url in calls), 3)
+        self.assertEqual(sum("gemini-second-model" in url for url in calls), 3)
+        self.assertEqual(sum("gemini-final-model" in url for url in calls), 1)
 
     def test_gemini_copy_discovers_all_models_and_pins_successful_fallback(self):
         config = {
@@ -247,11 +273,12 @@ class PostMetadataTests(unittest.TestCase):
 
         self.assertEqual(first["title"], self.valid_response["title"])
         self.assertEqual(second["title"], self.valid_response["title"])
-        self.assertEqual(len(calls), 4)
+        self.assertEqual(len(calls), 5)
         self.assertIn("gemini-3.1-flash-lite", calls[0])
         self.assertIn("gemini-3.1-flash-lite", calls[1])
-        self.assertIn("gemini-new-flash-model", calls[2])
+        self.assertIn("gemini-3.1-flash-lite", calls[2])
         self.assertIn("gemini-new-flash-model", calls[3])
+        self.assertIn("gemini-new-flash-model", calls[4])
 
     def test_gemini_copy_skips_unavailable_model_and_fails_over_when_sticky_model_is_gone(self):
         config = {
@@ -292,7 +319,7 @@ class PostMetadataTests(unittest.TestCase):
         self.assertIn("Do not infer a chase, being followed, a kiss", prompt)
         self.assertIn("describe it as a remark/comment rather than claiming the action occurred", prompt)
 
-    def test_gemini_503_falls_back_to_installed_local_ollama(self):
+    def test_gemini_exhaustion_uses_manual_review_copy_without_switching_provider(self):
         config = {
             "provider": "gemini",
             "gemini_api_key": "secret-test-key",
@@ -300,21 +327,15 @@ class PostMetadataTests(unittest.TestCase):
             "ollama_url": "http://127.0.0.1:11434",
             "ollama_model": "",
         }
-        temporary = post_metadata.AIProviderError("HTTP 503: temporarily unavailable", retryable=True)
-        local_response = {"response": json.dumps(self.valid_response)}
-        def fake_provider(_prompt, provider_config, log=lambda _message: None):
-            if provider_config.get("provider") == "gemini":
-                raise temporary
-            self.assertEqual(provider_config.get("provider"), "ollama")
-            return dict(self.valid_response)
-
-        with patch.object(post_metadata, "_provider_response", side_effect=fake_provider) as request:
+        temporary = post_metadata.AIProviderError("Gemini model rotation failed after all available models", retryable=True)
+        with patch.object(post_metadata, "_provider_response", side_effect=temporary) as request:
             result = post_metadata.generate_social_copy(self.transcript, "", config)
-        self.assertEqual(result["provider"], "local Ollama fallback")
-        self.assertEqual(result["title"], self.valid_response["title"])
-        self.assertEqual(request.call_count, 2)
-        self.assertEqual(request.call_args_list[0].kwargs.get("config", request.call_args_list[0].args[1]).get("provider"), "gemini")
-        self.assertEqual(request.call_args_list[1].kwargs.get("config", request.call_args_list[1].args[1]).get("provider"), "ollama")
+        self.assertEqual(result["provider"], "transcript fallback")
+        self.assertTrue(result["needs_review"])
+        self.assertTrue(result["title"])
+        self.assertTrue(result["description"])
+        self.assertEqual(request.call_count, 1)
+        self.assertEqual(request.call_args.args[1].get("provider"), "gemini")
 
     def test_ollama_uses_selected_installed_model_and_json_mode(self):
         config = {

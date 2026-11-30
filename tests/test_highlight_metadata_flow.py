@@ -58,6 +58,7 @@ class HighlightContextFlowTests(unittest.TestCase):
                 "Everyone starts laughing as the streamer reacts to the unexpected roll."
             ),
             "hashtags": ["#gaming", "#funny"],
+            "provider": "gemini",
         }
         with patch.object(post_metadata, "_provider_response", return_value=response) as request:
             result = post_metadata.generate_social_copy(
@@ -76,7 +77,7 @@ class HighlightContextFlowTests(unittest.TestCase):
 
     def test_provider_failure_returns_safe_non_empty_default_metadata(self):
         result = post_metadata.build_metadata_failure_copy("@creator")
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
         self.assertEqual(result["provider"], "built-in fallback")
         self.assertTrue(result["title"])
         self.assertTrue(result["description"])
@@ -142,9 +143,10 @@ class HighlightContextFlowTests(unittest.TestCase):
             clip = output / "review_fallback_clip.mp4"
             self.assertTrue(clip.is_file())
             self.assertTrue(clip.with_suffix(".txt").is_file())
-            self.assertFalse(autoclip.clip_needs_review(clip))
+            self.assertTrue(autoclip.clip_needs_review(clip))
             self.assertTrue(autoclip.is_fully_rendered_clip(clip))
-            self.assertTrue(autoclip.is_post_ready_clip(clip))
+            self.assertTrue(autoclip.clip_needs_review(clip))
+            self.assertFalse(autoclip.is_post_ready_clip(clip))
             self.assertEqual(events, ["ffmpeg"])
 
     def test_renderer_without_any_transcript_still_renders_with_default_metadata(self):
@@ -174,7 +176,8 @@ class HighlightContextFlowTests(unittest.TestCase):
             generate.assert_not_called()
             clip = output / "no_transcript_clip.mp4"
             self.assertTrue(clip.is_file())
-            self.assertTrue(autoclip.is_post_ready_clip(clip))
+            self.assertTrue(autoclip.clip_needs_review(clip))
+            self.assertFalse(autoclip.is_post_ready_clip(clip))
             metadata = (output / "no_transcript_clip.txt").read_text(encoding="utf-8")
             title, description = metadata.split("\n\n", 1)
             self.assertTrue(title.strip())
@@ -202,6 +205,7 @@ class HighlightContextFlowTests(unittest.TestCase):
                 "The sudden loss of control turns the car into the punchline and sparks laughter."
             ),
             "hashtags": ["#gaming", "#funny"],
+            "provider": "gemini",
         }
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)

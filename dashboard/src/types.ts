@@ -21,6 +21,7 @@ export interface Clip {
   caption?: string;
   title?: string;
   description?: string;
+  needs_review?: boolean;
   posted?: boolean;
   posted_at?: number | string | null;
   scheduled?: boolean;
@@ -60,6 +61,8 @@ export interface DashboardState {
   };
   clips: Clip[];
   clip_total: number;
+  ready_total: number;
+  review_total: number;
   posted_total: number;
   scheduled_total: number;
 }

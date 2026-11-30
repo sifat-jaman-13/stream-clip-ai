@@ -68,7 +68,7 @@ class RegressionTests(unittest.TestCase):
             "right you should we're going oh wow Lou in you get"
         )
         result = post_metadata.build_transcript_fallback(transcript, "@behzinga")
-        self.assertEqual(result["title"], "A Stream Moment Needs Review")
+        self.assertEqual(result["title"], "A Moment From the Stream")
         self.assertIn("too fragmented", result["description"])
         self.assertNotIn(transcript.lower(), result["description"].lower())
         self.assertTrue(result["needs_review"])

@@ -1399,7 +1399,8 @@ def set_clip_needs_review(clip_path, needs_review):
 
 
 def clip_needs_review(clip_path):
-    return clip_review_marker_path(clip_path).is_file()
+    path = pathlib.Path(clip_path)
+    return bool(path.name) and clip_review_marker_path(path).is_file()
 
 
 def _unlink_clip_pair(clip_path):
@@ -3624,6 +3625,7 @@ class Engine:
             f"Generating AI title and description for the selected {float(viral_score or 0):.1f}/100 "
             f"viral moment with {provider.title()} BEFORE video rendering."
         )
+        ai_generation_succeeded = False
         if post_copy is None:
             try:
                 post_copy = generate_social_copy(
@@ -3631,6 +3633,9 @@ class Engine:
                     viral_score=viral_score, highlight_reason=highlight_reason,
                     context_transcript=metadata_context,
                 )
+                if isinstance(post_copy, dict) and str(post_copy.get("title", "")).strip() and str(post_copy.get("description", "")).strip():
+                    fallback_provider = str(post_copy.get("provider", "")).strip().lower()
+                    ai_generation_succeeded = fallback_provider not in {"built-in fallback", "transcript fallback", "fallback"}
             except Exception as exc:
                 self.log(
                     f"{provider.title()} AI copy generation failed ({str(exc)[:220]}). "
@@ -3650,10 +3655,19 @@ class Engine:
             post_copy = dict(post_copy)
             post_copy["provider"] = "built-in fallback"
             post_copy["needs_review"] = False
-        # Metadata is always populated with either provider output or a safe
-        # built-in fallback. Weak copy is acceptable; it must not block the clip.
-        post_copy["needs_review"] = False
-        needs_review = False
+        # Only complete provider-generated copy is AI-ready. Fallback copy is
+        # still saved with the video, but is routed to Manual Review.
+        provider_name = str(post_copy.get("provider", "")).strip().lower()
+        generated_by_provider = bool(
+            ai_generation_succeeded
+            and post_copy.get("title", "").strip()
+            and post_copy.get("description", "").strip()
+            and provider_name
+            and not provider_name.startswith("built-in")
+            and provider_name not in {"transcript fallback", "fallback"}
+        )
+        needs_review = not generated_by_provider
+        post_copy["needs_review"] = needs_review
         if needs_review:
             self.log(
                 "Title and description are present, but the copy is marked for manual review; "
@@ -4993,8 +5007,14 @@ class Core:
         scheduled_names = set(scheduled_registry)
         indexed_names = {str(item["name"]) for item in indexed}
         ready_total = sum(
-            1 for name in indexed_names
-            if name not in posted_names and name not in scheduled_names
+            1 for item in indexed
+            if str(item.get("name")) not in posted_names | scheduled_names
+            and not clip_needs_review(pathlib.Path(item.get("_path", "")))
+        )
+        review_total = sum(
+            1 for item in indexed
+            if str(item.get("name")) not in posted_names | scheduled_names
+            and clip_needs_review(pathlib.Path(item.get("_path", "")))
         )
         posted_total = len(posted_names)
         scheduled_total = len(posted_names | scheduled_names)
@@ -5003,6 +5023,7 @@ class Core:
             all_total if clip_tab == "all"
             else posted_total if clip_tab == "posted"
             else scheduled_total if clip_tab == "scheduled"
+            else review_total if clip_tab == "review"
             else ready_total
         )
         clips = list_clips(
@@ -5026,6 +5047,8 @@ class Core:
                 "session": {"clips": s["clips"], "chunks": s["chunks"], "elapsed": el},
                 "clips": clips,
                 "clip_total": clip_total,
+                "ready_total": ready_total,
+                "review_total": review_total,
                 "posted_total": posted_total,
                 "scheduled_total": scheduled_total,
             }
@@ -6016,7 +6039,13 @@ def list_clips(
                 "local_exists": local_exists,
             }
 
-    if clip_tab == "all":
+    if clip_tab == "review":
+        selected_names = {
+            name for name, item in by_name.items()
+            if name not in posted and name not in scheduled
+            and clip_needs_review(pathlib.Path(item.get("_path", "")))
+        }
+    elif clip_tab == "all":
         selected_names = set(by_name)
     elif clip_tab == "posted":
         selected_names = set(posted)
@@ -6061,6 +6090,7 @@ def list_clips(
         item["caption"] = metadata["caption"]
         item["title"] = metadata["title"]
         item["description"] = metadata["description"]
+        item["needs_review"] = clip_needs_review(clip_path)
         item["local_exists"] = local_exists
         item["posted"] = item["name"] in posted
         item["posted_at"] = posted_entry.get("posted_at")
@@ -6679,7 +6709,7 @@ class AppRoutes:
                 try: clip_offset = max(0, int(q.get("clip_offset", ["0"])[0]))
                 except ValueError: clip_offset = 0
                 clip_tab = q.get("clip_tab", ["clips"])[0]
-                if clip_tab not in {"clips", "posted", "scheduled", "all"}: clip_tab = "clips"
+                if clip_tab not in {"clips", "posted", "scheduled", "all", "review"}: clip_tab = "clips"
                 include_clips = q.get("include_clips", ["1"])[0].strip().lower() not in {"0", "false", "no"}
                 try: clip_limit = max(1, min(60, int(q.get("clip_limit", ["60"])[0] or 60)))
                 except ValueError: clip_limit = 60
@@ -6942,6 +6972,37 @@ class AppRoutes:
                         name, preserve_delivery_history=preserve
                     )
                     return self._send(200, result)
+                if path == "/api/retry-clip-metadata":
+                    name = str(body.get("name", ""))
+                    clip_path = find_clip_path(name)
+                    if clip_path is None:
+                        raise ValueError("Local clip not found for metadata retry.")
+                    ai_cfg = load_ai_settings()
+                    creator = str(body.get("creator_name", "") or "").strip()
+                    try:
+                        # Re-transcribe the actual rendered audio on retry. The TXT
+                        # sidecar contains old post copy, not reliable speech context.
+                        retry_engine = Engine(clean_cfg(load_settings()), CORE.push)
+                        transcript = retry_engine.transcribe_metadata_clip(clip_path)
+                        if not transcript:
+                            raise AIProviderError("No usable speech transcript could be recovered from this clip.")
+                        retry_copy = generate_social_copy(
+                            transcript, creator, ai_cfg, log=CORE.push,
+                            context_transcript=transcript,
+                        )
+                    except Exception as exc:
+                        set_clip_needs_review(clip_path, True)
+                        return self._send(502, {"ok": False, "error": f"AI metadata retry failed: {str(exc)[:240]}"})
+                    title = normalize_clip_title(retry_copy.get("title", ""))
+                    description = str(retry_copy.get("description", "")).strip()[:2200]
+                    provider_name = str(retry_copy.get("provider", "")).strip().lower()
+                    if not title or not description or not provider_name or provider_name.startswith("built-in") or provider_name in {"transcript fallback", "fallback"}:
+                        set_clip_needs_review(clip_path, True)
+                        return self._send(502, {"ok": False, "error": "The AI provider did not return both a title and description. Please edit them manually or retry."})
+                    save_clip_metadata(clip_path, title, description, caption=title + "\n\n" + description, write_sidecar=True)
+                    set_clip_needs_review(clip_path, False)
+                    CORE.push(f"AI regenerated title and description for {name} using {provider_name}.")
+                    return self._send(200, {"ok": True, "title": title, "description": description, "provider": provider_name})
                 if path == "/api/clip-metadata":
                     name = str(body.get("name", ""))
                     clip_path = find_clip_path(name)
@@ -6963,7 +7024,8 @@ class AppRoutes:
                         clip_path, title, description, caption=metadata,
                         write_sidecar=local_exists,
                     )
-                    CORE.push(f"Updated SQL clip metadata for {name}")
+                    set_clip_needs_review(clip_path, False)
+                    CORE.push(f"Updated SQL clip metadata for {name}; manual review completed")
                     return self._send(200, {"ok": True, **saved})
                 if path == "/api/open_folder":
                     return self._send(200, CORE.open_shared_clips_folder())

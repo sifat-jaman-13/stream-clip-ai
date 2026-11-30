@@ -96,6 +96,8 @@ const emptyState: DashboardState = {
   session: { clips: 0, chunks: 0, elapsed: 0 },
   clips: [],
   clip_total: 0,
+  ready_total: 0,
+  review_total: 0,
   posted_total: 0,
   scheduled_total: 0,
 };
@@ -139,7 +141,7 @@ export function useWorkspace() {
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [saveError, setSaveError] = useState("");
   const [error, setError] = useState("");
-  const [clipTabState, setClipTabState] = useState<"clips" | "scheduled">("clips");
+  const [clipTabState, setClipTabState] = useState<"clips" | "scheduled" | "review">("clips");
   const [clipOffset, setClipOffsetState] = useState(0);
 
   const lastId = useRef(0);
@@ -390,7 +392,7 @@ export function useWorkspace() {
     return result;
   }, []);
 
-  const setClipTab = useCallback((tab: "clips" | "scheduled") => {
+  const setClipTab = useCallback((tab: "clips" | "scheduled" | "review") => {
     setClipTabState(tab);
     setClipOffsetState(0);
   }, []);

@@ -1113,10 +1113,20 @@ function ClipLibraryPage({ workspace, published, navigate, query, setQuery, sele
     setSelectedClip(null);
   };
   const saveMetadata = async () => {
-    if (!selectedClip || !title.trim()) return;
+    if (!selectedClip || !title.trim() || !description.trim()) return;
     const result = await post<{ ok: boolean }>("save-clip-metadata", "/api/clip-metadata", { name: selectedClip.name, title, description });
     if (result) {
-      setSelectedClip({ ...selectedClip, title, description });
+      setSelectedClip({ ...selectedClip, title, description, needs_review: false });
+      setMetadataDraft(null);
+    }
+  };
+  const retryMetadata = async (clip: Clip) => {
+    const result = await post<{ ok: boolean; title: string; description: string }>(
+      "retry-ai-" + clip.name, "/api/retry-clip-metadata",
+      { name: clip.name, creator_name: clip.creator_name || "" },
+    );
+    if (result) {
+      setSelectedClip({ ...clip, title: result.title, description: result.description, needs_review: false });
       setMetadataDraft(null);
     }
   };
@@ -1140,12 +1150,14 @@ function ClipLibraryPage({ workspace, published, navigate, query, setQuery, sele
   };
   return <div className="page-stack">
     <PageHeading
-      title={published ? "Scheduled" : "Clip library"}
+      title={published ? "Scheduled" : workspace.clipTab === "review" ? "Manual Review" : "Clip library"}
       description={published
         ? "Scheduled Zernio posts and completed publishing history appear here."
-        : "Browse portrait previews, edit metadata, and post or schedule finished clips."}
+        : workspace.clipTab === "review"
+          ? "AI title or description failed. Retry AI generation or edit both fields manually; clips stay blocked from posting until reviewed."
+          : "Browse portrait previews, edit metadata, and post or schedule finished clips."}
       actions={<>
-        {!published ? <Button kind="primary" onClick={() => setConfirmAutoSchedule(true)} disabled={!workspace.state.clip_total || postingBlocked}>
+        {!published ? <Button kind="primary" onClick={() => setConfirmAutoSchedule(true)} disabled={!(workspace.state.ready_total ?? workspace.state.clip_total) || postingBlocked || workspace.clipTab === "review"}>
           <CalendarClock size={15} />Auto schedule
         </Button> : null}
         <Button onClick={() => void post("open-clips-folder", "/api/open_folder", {})}><FolderOpen size={15} />Open folder</Button>
@@ -1153,8 +1165,11 @@ function ClipLibraryPage({ workspace, published, navigate, query, setQuery, sele
     />
     <div className="library-toolbar">
       <div className="library-tabs">
-        <button className={!published ? "selected" : ""} onClick={() => { navigate("clips"); setSelectedClip(null); setSelectedNames([]); }}>
-          <Video size={15} />Ready to review <b>{count(workspace.state.clip_total)}</b>
+        <button className={!published && workspace.clipTab !== "review" ? "selected" : ""} onClick={() => { workspace.setClipTab("clips"); navigate("clips"); setSelectedClip(null); setSelectedNames([]); }}>
+          <Video size={15} />Ready to review <b>{count(workspace.state.ready_total ?? workspace.state.clip_total)}</b>
+        </button>
+        <button className={!published && workspace.clipTab === "review" ? "selected" : ""} onClick={() => { navigate("clips"); workspace.setClipTab("review"); setSelectedClip(null); setSelectedNames([]); }}>
+          <FileText size={15} />Manual Review <b>{count(workspace.state.review_total || 0)}</b>
         </button>
         <button className={published ? "selected" : ""} onClick={() => { navigate("published"); setSelectedClip(null); setSelectedNames([]); }}>
           <BadgeCheck size={15} />Scheduled <b>{count(workspace.state.scheduled_total)}</b>
@@ -1190,8 +1205,8 @@ function ClipLibraryPage({ workspace, published, navigate, query, setQuery, sele
           {filtered.map((clip, index) => {
             const selected = selectedClip?.name === clip.name;
             const checked = selectedNames.includes(clip.name);
-            const status = clip.posted ? "Posted" : clip.scheduled ? "Scheduled" : "";
-            const blocked = postingBlocked || clip.posted || clip.scheduled;
+            const status = clip.posted ? "Posted" : clip.scheduled ? "Scheduled" : clip.needs_review ? "Manual review" : "";
+            const blocked = postingBlocked || clip.posted || clip.scheduled || !!clip.needs_review;
             return <article className={"clip-card" + (selected ? " is-active" : "") + (checked ? " is-checked" : "")} key={clip.name}>
               <div className="clip-card-media">
                 <button
@@ -1280,8 +1295,10 @@ function ClipLibraryPage({ workspace, published, navigate, query, setQuery, sele
         <div className="inspector-file"><strong>{selectedClip.name}</strong><span>{sizeLabel(selectedClip.size_mb)}</span></div>
         <Field label="Post title"><input maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Add a title" /></Field>
         <Field label="Post description"><textarea rows={5} maxLength={2200} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Write a description" /></Field>
+        {selectedClip.needs_review ? <div className="inline-confirm" role="status"><strong>AI metadata failed.</strong> This clip needs a successful AI retry or manual title and description before posting.</div> : null}
         <div className="inspector-actions">
-          <Button kind="primary" onClick={() => void saveMetadata()} disabled={!title.trim() || !!busy}><Check size={15} />Save details</Button>
+          {selectedClip.needs_review ? <Button onClick={() => void retryMetadata(selectedClip)} disabled={!!busy}><Sparkles size={15} />Retry AI title + description</Button> : null}
+          <Button kind="primary" onClick={() => void saveMetadata()} disabled={!title.trim() || !description.trim() || !!busy}><Check size={15} />Save details</Button>
           {!published ? <Button onClick={() => void publishClip(selectedClip, title, description)} disabled={postingBlocked || selectedClip.posted || selectedClip.scheduled}><Send size={15} />Publish via Zernio</Button> : null}
         </div>
         <div className="inspector-subactions">
@@ -1317,7 +1334,7 @@ function ClipLibraryPage({ workspace, published, navigate, query, setQuery, sele
       </div>
     </div> : null}
     {confirmAutoSchedule && !published ? <div className="inline-confirm" role="alert">
-      <span>Schedule all {quantity(workspace.state.clip_total, "ready clip")} through the enabled Zernio accounts? The default spacing is 5 minutes when no interval is configured. Clips move here only after Zernio confirms acceptance.</span>
+      <span>Schedule all {quantity(workspace.state.ready_total ?? workspace.state.clip_total, "ready clip")} through the enabled Zernio accounts? The default spacing is 5 minutes when no interval is configured. Clips move here only after Zernio confirms acceptance.</span>
       <Button kind="primary" size="small" onClick={() => void autoSchedule()} disabled={postingBlocked}>Schedule all</Button>
       <Button size="small" onClick={() => setConfirmAutoSchedule(false)}>Cancel</Button>
     </div> : null}

@@ -172,7 +172,7 @@ class PostMetadataTests(unittest.TestCase):
             )
         self.assertEqual(generate.call_count, 2)
         self.assertEqual(result["provider"], "transcript fallback")
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
         self.assertIn("Psych", result["title"])
         self.assertTrue(result["description"])
         self.assertNotEqual(result["title"], "A Stream Moment Needs Review")
@@ -384,7 +384,7 @@ class PostMetadataTests(unittest.TestCase):
              patch.object(post_metadata, "_fallback_topics", return_value=["the hospital", "the suspect"]):
             result = post_metadata.build_transcript_fallback(transcript)
         self.assertIn(result["title"], {"The Hospital", "The Bike", "A Moment From the Stream"})
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
         self.assertNotIn("“", result["description"])
         self.assertNotIn("transcript mentions", result["description"].lower())
         self.assertEqual(result["hashtags"], [])
@@ -398,7 +398,7 @@ class PostMetadataTests(unittest.TestCase):
         with patch.object(post_metadata, "_provider_response", return_value=invalid):
             result = post_metadata.generate_social_copy(self.transcript, "", {"provider": "ollama"})
         self.assertEqual(result["provider"], "transcript fallback")
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
         self.assertNotIn("The car suddenly crashed down the hill", result["description"])
 
     def test_unsupported_ownership_claim_is_rejected(self):
@@ -414,7 +414,7 @@ class PostMetadataTests(unittest.TestCase):
         with patch.object(post_metadata, "_provider_response", return_value=response):
             result = post_metadata.generate_social_copy(transcript, "@creator", {"provider": "ollama"})
         self.assertEqual(result["provider"], "transcript fallback")
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
         self.assertNotEqual(result["title"], response["title"])
         self.assertNotIn("his own car", result["title"].lower())
 
@@ -433,7 +433,7 @@ class PostMetadataTests(unittest.TestCase):
         with patch.object(post_metadata, "_provider_response", return_value=response):
             result = post_metadata.generate_social_copy(transcript, "", {"provider": "ollama"})
         self.assertEqual(result["provider"], "transcript fallback")
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
         self.assertNotIn("Red Dead 2", result["title"])
 
     def test_quote_only_description_is_rejected(self):
@@ -445,7 +445,7 @@ class PostMetadataTests(unittest.TestCase):
         with patch.object(post_metadata, "_provider_response", return_value=response):
             result = post_metadata.generate_social_copy(self.transcript, "", {"provider": "ollama"})
         self.assertEqual(result["provider"], "transcript fallback")
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
         self.assertNotEqual(result["description"], response["description"])
 
     def test_title_case_emoji_and_short_description_are_accepted(self):
@@ -484,7 +484,7 @@ class PostMetadataTests(unittest.TestCase):
         self.assertNotIn("AI providers did not return", result["description"])
         self.assertIn("The exchange also brings up", result["description"])
         self.assertEqual(result["description"].count("“"), 1)
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
 
     def test_transcript_fallback_prefers_a_specific_action_over_stream_intro(self):
         transcript = (
@@ -509,7 +509,7 @@ class PostMetadataTests(unittest.TestCase):
         self.assertIn("Uber", result["description"])
         self.assertIn("escape vehicle", result["description"].lower())
         self.assertNotIn("malfunction", result["description"].lower())
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
 
     def test_real_creator_knife_fragment_gets_distinct_nonempty_copy(self):
         result = post_metadata.build_transcript_fallback(
@@ -517,7 +517,7 @@ class PostMetadataTests(unittest.TestCase):
         )
         self.assertEqual(result["title"], "Knife, Real Quick?")
         self.assertIn("knife", result["description"].lower())
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
 
     def test_real_creator_psych_transcript_gets_specific_grounded_fallback_copy(self):
         transcript = (
@@ -529,7 +529,7 @@ class PostMetadataTests(unittest.TestCase):
         self.assertIn("spare", result["description"].lower())
         self.assertIn("psych", result["description"].lower())
         self.assertIn("running away", result["description"].lower())
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
 
     def test_short_transcript_uses_fallback_instead_of_failing_metadata(self):
         transcript = "Oh my god why did that shit stop bro?"
@@ -550,7 +550,7 @@ class PostMetadataTests(unittest.TestCase):
         request.assert_not_called()
         self.assertTrue(result["title"])
         self.assertTrue(result["description"])
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
 
     def test_highlight_reason_cannot_validate_invented_race_details(self):
         transcript = "I can't believe that happened bro, what was that?"
@@ -637,7 +637,7 @@ class PostMetadataTests(unittest.TestCase):
             )
         self.assertEqual(result["title"], "This Vehicle Cannot Stash Outfits Like a Car")
         self.assertIn("stash outfits", result["description"].lower())
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
 
     def test_highlight_reason_fallback_is_specific_and_publish_ready(self):
         transcript = (
@@ -652,21 +652,21 @@ class PostMetadataTests(unittest.TestCase):
         self.assertEqual(result["title"], "This Vehicle Cannot Stash Outfits Like a Car")
         self.assertIn("stash outfits", result["description"].lower())
         self.assertIn("quick kiss", result["description"].lower())
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
         self.assertNotEqual(result["title"], "A Stream Moment Needs Review")
 
     def test_unclear_asr_fallback_uses_neutral_copy_instead_of_guessing_topic(self):
         transcript = "I can fit more than thanks to the bike bro. Is it like what matter?"
         result = post_metadata.build_transcript_fallback(transcript, "@zerkaa")
         self.assertIn(result["title"], {"The Hospital", "The Bike", "A Moment From the Stream"})
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
         self.assertIn("too fragmented", result["description"])
         self.assertNotIn("A Conversation About", result["title"])
 
     def test_fragmentary_hospital_line_gets_safe_non_quote_metadata(self):
         result = post_metadata.build_transcript_fallback("You don't have the hospital, baby.")
         self.assertIn(result["title"], {"The Hospital", "The Bike", "A Moment From the Stream"})
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
         self.assertNotIn("“", result["description"])
         self.assertIn("review the clip", result["description"].lower())
         self.assertEqual(result["hashtags"], [])
@@ -678,7 +678,7 @@ class PostMetadataTests(unittest.TestCase):
         )
         result = post_metadata.build_transcript_fallback(transcript, "@zerkaa")
         self.assertIn(result["title"], {"The Hospital", "The Bike", "A Moment From the Stream"})
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
         self.assertNotIn("subscribe", result["description"].lower())
 
     def test_transcript_fallback_description_does_not_create_a_second_quote(self):
@@ -691,7 +691,7 @@ class PostMetadataTests(unittest.TestCase):
 
     def test_empty_or_unusable_transcript_still_has_publishable_metadata(self):
         result = post_metadata.build_transcript_fallback("", "@zerkaa")
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
         self.assertTrue(result["description"])
         self.assertEqual(result["hashtags"], [])
 
@@ -705,7 +705,7 @@ class PostMetadataTests(unittest.TestCase):
         request.assert_not_called()
         self.assertTrue(result["title"])
         self.assertTrue(result["description"])
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
 
     def test_copy_prompt_and_validator_enforce_short_single_sentence_description(self):
         prompt = post_metadata.build_copy_prompt(
@@ -741,7 +741,7 @@ class PostMetadataTests(unittest.TestCase):
         )
         self.assertEqual(result["title"], "Lag and Other Players Are Already in the Way")
         self.assertFalse(result["title"].lower().endswith(("in", "to", "for", "and")))
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
         self.assertIn("lag", result["description"].lower())
         self.assertIn("boost", result["description"].lower())
 
@@ -856,14 +856,14 @@ class PostMetadataTests(unittest.TestCase):
         request.assert_not_called()
         self.assertTrue(result["title"])
         self.assertTrue(result["description"])
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
 
     def test_hooks_provider_uses_review_copy_without_remote_request(self):
         with patch.object(post_metadata, "_json_request") as request:
             result = post_metadata.generate_social_copy(self.transcript, "", {"provider": "hooks"})
         request.assert_not_called()
         self.assertEqual(result["provider"], "transcript fallback")
-        self.assertFalse(result["needs_review"])
+        self.assertTrue(result["needs_review"])
         self.assertTrue(result["title"])
         self.assertTrue(result["description"])
 

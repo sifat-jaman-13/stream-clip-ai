@@ -861,9 +861,9 @@ def generate_social_copy(transcript, creator_credit, config, log=lambda _message
     if not transcript:
         result = build_transcript_fallback("", creator_credit, highlight_reason)
         result["provider"] = "built-in fallback"
-        result["needs_review"] = False
+        result["needs_review"] = True
         if callable(log):
-            log("No usable speech transcript; added safe default title and description so metadata is never empty.")
+            log("No usable speech transcript; added safe default title and description. Manual review is required.")
         return result
     context_transcript = re.sub(r"\s+", " ", str(context_transcript or "")).strip()[:18000]
     evidence_transcript = (transcript + " " + context_transcript).strip()
@@ -872,9 +872,10 @@ def generate_social_copy(transcript, creator_credit, config, log=lambda _message
         transcript_anchors = _grounding_tokens(evidence_transcript)
         if len(transcript_anchors) < 5:
             result = build_transcript_fallback(transcript, creator_credit, highlight_reason)
-            result["needs_review"] = False
+            result["needs_review"] = True
+            result["provider"] = "transcript fallback"
             if callable(log):
-                log("Speech context is limited; using conservative fallback copy instead of failing metadata.")
+                log("Speech context is limited; using conservative fallback copy. Manual review is required.")
             return result
     config = dict(config or {})
     provider = str(config.get("provider", "gemini")).strip().lower()
@@ -912,7 +913,7 @@ def generate_social_copy(transcript, creator_credit, config, log=lambda _message
             review_copy = build_metadata_failure_copy(creator_credit)
         review_copy = dict(review_copy)
         review_copy["provider"] = "transcript fallback"
-        review_copy["needs_review"] = False
+        review_copy["needs_review"] = True
         if callable(log):
             detail = f"Primary provider failed: {str(primary_error)[:140]}."
             if fallback_error:
@@ -933,7 +934,7 @@ def build_metadata_failure_copy(creator_credit=""):
         "description": f"A short clip from {owner}'s stream." if creator else "A short clip from the stream.",
         "hashtags": [],
         "provider": "built-in fallback",
-        "needs_review": False,
+        "needs_review": True,
     }
     if creator_credit:
         result["creator_credit"] = str(creator_credit)
@@ -1076,7 +1077,7 @@ def _build_recognizable_stream_moment_fallback(text, creator_credit=""):
             ),
             "hashtags": [],
             "provider": "transcript fallback",
-            "needs_review": False,
+            "needs_review": True,
         }
         if creator_credit:
             result["creator_credit"] = str(creator_credit)
@@ -1203,7 +1204,7 @@ def build_transcript_fallback(transcript, creator_credit="", highlight_reason=""
             "description": f"A short clip from {owner}'s stream." if creator else "A short clip from the stream.",
             "hashtags": [],
             "provider": "built-in fallback",
-            "needs_review": False,
+            "needs_review": True,
         }
         if creator_credit:
             result["creator_credit"] = str(creator_credit)
@@ -1212,13 +1213,13 @@ def build_transcript_fallback(transcript, creator_credit="", highlight_reason=""
     reason_copy = _highlight_reason_review_copy(text, creator_credit, highlight_reason)
     if reason_copy:
         reason_copy = dict(reason_copy)
-        reason_copy["needs_review"] = False
+        reason_copy["needs_review"] = True
         return reason_copy
 
     recognizable = _build_recognizable_stream_moment_fallback(text, creator_credit)
     if recognizable:
         recognizable = dict(recognizable)
-        recognizable["needs_review"] = False
+        recognizable["needs_review"] = True
         return recognizable
 
     candidates = _fallback_candidates(text)
@@ -1315,7 +1316,7 @@ def build_transcript_fallback(transcript, creator_credit="", highlight_reason=""
         "provider": "transcript fallback",
         # Weak but present copy is preferable to a metadata failure. The
         # fallback only uses transcript words or neutral stream wording.
-        "needs_review": False,
+        "needs_review": True,
     }
     if creator_credit:
         result["creator_credit"] = str(creator_credit)
@@ -1328,6 +1329,7 @@ def build_hook_word_copy(transcript, creator_credit="", hook_terms=()):
     source = re.sub(r"[^a-z0-9']+", " ", str(transcript or "").casefold()).strip()
     if not source:
         result["provider"] = "built-in hook words"
+        result["needs_review"] = True
         return result
 
     items = hook_terms.items() if isinstance(hook_terms, dict) else ((term, 1.0) for term in hook_terms)
@@ -1349,4 +1351,5 @@ def build_hook_word_copy(transcript, creator_credit="", hook_terms=()):
         result["title"] = _clean_title(_fallback_title_case(chosen))
         result["hook_term"] = chosen
     result["provider"] = "built-in hook words"
+    result["needs_review"] = True
     return result

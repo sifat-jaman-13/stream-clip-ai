@@ -3545,7 +3545,18 @@ class RegressionTests(unittest.TestCase):
         self.assertIn("emotion", prompt)
         self.assertIn("absurdity", prompt)
         self.assertIn("80 = strong clip candidate", prompt)
-        self.assertIn("Return strong candidates even when they score below 80", prompt)
+        self.assertIn("Return promising candidates even below 80", prompt)
+
+    def test_ai_prompt_scores_cold_viewer_hook_clarity_and_payoff_without_rewarding_noise(self):
+        prompt = ai_highlights._prompt(
+            [(10, 11, "that was the wildest comeback I have ever seen")], 60
+        ).lower()
+        self.assertIn("cold viewer", prompt)
+        self.assertIn("clear payoff", prompt)
+        self.assertIn("context", prompt)
+        self.assertIn("loudness", prompt)
+        self.assertIn("visual evidence", prompt)
+        self.assertIn("80 = strong clip candidate", prompt)
 
     def test_ai_viral_score_is_used_directly_without_local_reweighting(self):
         # The chosen AI model is responsible for its explicit 0-100 viral score.

@@ -1,3 +1,18 @@
+## [4.3.14] - 2026-12-01
+
+### Fixed
+- Window lease bootstrap now releases its active guard after session-token failure so a later page show can retry.
+- Clip bulk selection is scoped to the current search; changing the search clears selection and select-all uses actual clip membership, preventing same-count/different-clips mistakes.
+- Debounced settings are flushed on navigation and before transcriber-specific saves; timer handles clear after firing to avoid duplicate saves.
+- Disconnecting a Zernio connection clears its local account posting-toggle drafts.
+- Restored the legacy creator-folder API routes using the shared Library folders.
+- Sanitized custom ASS font names so commas and newlines cannot corrupt subtitle style fields.
+- Corrected the description validator message to match its 10?70 word limit and replaced fixed fallback descriptions with transcript-grounded patterns.
+
+### Tests
+- Full Python suite: **508 passed**, including 21 subtests.
+- Dashboard suite: **9 passed**; lint: **0 warnings / 0 errors**; TypeScript and production build passed.
+
 ## [4.3.13] - 2026-12-01
 
 ### Fixed

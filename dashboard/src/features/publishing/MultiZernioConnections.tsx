@@ -195,6 +195,9 @@ export default function MultiZernioConnections({ workspace }: { workspace: Works
         delete next[item.id];
         return next;
       });
+      setPostingDrafts((current) => Object.fromEntries(
+        Object.entries(current).filter(([key]) => !key.startsWith(item.id + ":")),
+      ));
       showToast("success", "Zernio disconnected", `${item.label}: saved key and discovered accounts removed from this PC.`);
     } catch (error) {
       showToast("error", "Could not disconnect Zernio", error instanceof Error ? error.message : "The connection could not be removed.");

@@ -3972,7 +3972,12 @@ class Engine:
         if not words:
             self.log("WARNING: no speech was transcribed - check the speech model / GPU messages above.")
         if not peaks:
-            self.log("Chunk too short or silent - nothing to clip.")
+            if words:
+                self.log(
+                    "No clips selected: no moment met the AI score/selection requirements for this segment."
+                )
+            else:
+                self.log("No clips selected: no usable speech was detected in this segment.")
         rendered_count = 0
         stamp = time.strftime("%H%M%S")
         for i, (p, sc) in enumerate(peaks, 1):

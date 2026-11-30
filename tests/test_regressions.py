@@ -3510,6 +3510,10 @@ class RegressionTests(unittest.TestCase):
         engine.emit = MagicMock()
         engine.process("clip.ts")
         engine.log.assert_any_call("Transcript words (2): HELLO WORLD!")
+        engine.log.assert_any_call(
+            "No clips selected: no moment met the AI score/selection requirements for this segment."
+        )
+        self.assertFalse(any("too short or silent" in str(call).lower() for call in engine.log.call_args_list))
 
     def test_recording_chunk_without_a_successful_clip_is_preserved(self):
         with tempfile.TemporaryDirectory() as directory:

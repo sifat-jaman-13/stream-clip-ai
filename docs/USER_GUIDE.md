@@ -94,7 +94,7 @@ A Hugging Face token is optional. It may help with gated or rate-limited model d
 - Launch **StreamSnip AI** from the Start menu or desktop shortcut. The app opens one native window; launching it again focuses the existing window instead of creating a second instance.
 - The native window embeds the local React studio in WebView2. It does not open a separate Edge/Chrome browser for the desktop workflow.
 - Saved creators, clips, connected publishing accounts, and schedules stay in `%LOCALAPPDATA%\StreamSnip AI\Library`. The desktop shell and its local engine use this same Library; a restart does not create a fresh workspace.
-- Close the app with **Quit** or the window close control. The native shell requests backend shutdown, waits for the engine to stop its workers, then exits. Avoid launching `autoclip.py` separately while the desktop app is running.
+- Close the app with **Quit** or the window close control. Quit acknowledges without destroying the WebView2 window inside its active JavaScript bridge callback; the backend completes bounded worker cleanup, then the native shell exits when the engine process ends. This avoids a WebView2 UI-thread deadlock. Avoid launching `autoclip.py` separately while the desktop app is running.
 - If startup or shutdown fails, check `%LOCALAPPDATA%\StreamSnip AI\desktop-shell.log` and `Library\streamsnip.log` before attempting a repair.
 
 ## First launch: make your first clip

@@ -33,7 +33,7 @@ class NativeHostLaunchTests(unittest.TestCase):
         window = MagicMock()
         with patch.object(desktop_shell.os, "_exit") as hard_exit:
             shell._watch_backend_exit(window)
-        window.destroy.assert_called_once_with()
+        window.destroy.assert_not_called()
         self.assertTrue(shell._closed.is_set())
         hard_exit.assert_called_once_with(0)
 
@@ -63,8 +63,8 @@ class NativeHostLaunchTests(unittest.TestCase):
 
         self.assertTrue(shell.close_window())
 
-        window.destroy.assert_called_once_with()
-        self.assertTrue(shell._closed.is_set())
+        self.assertFalse(shell._closed.is_set())
+        window.destroy.assert_not_called()
 
 
     def test_duplicate_shell_launch_does_not_start_a_second_app_or_backend(self):
@@ -85,8 +85,8 @@ class NativeHostLaunchTests(unittest.TestCase):
             watcher.start()
             watcher.join(timeout=2)
         self.assertFalse(watcher.is_alive())
-        window.destroy.assert_called_once_with()
-        self.assertTrue(shell._closed.is_set())
+        window.destroy.assert_not_called()
+        self.assertFalse(shell._closed.is_set())
 
 if __name__ == "__main__":
     unittest.main()

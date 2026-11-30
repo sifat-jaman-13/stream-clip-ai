@@ -1,3 +1,16 @@
+## [4.3.12] - 2026-12-01
+
+### Fixed
+- Removed a WebView2 shutdown deadlock caused by destroying the native window from its active JavaScript bridge callback.
+- The native shell now acknowledges Quit without destroying the window in the bridge call, waits for the backend's bounded cleanup, and exits directly when the backend process ends.
+- The backend-exit watcher no longer invokes a potentially blocking `window.destroy()` call; this prevents the shell from remaining unresponsive after the engine has stopped.
+- Preserved the existing single-instance mutex and the configured `%LOCALAPPDATA%\StreamSnip AI\Library` data root.
+
+### Tests
+- Added regression assertions that the bridge close callback does not destroy the WebView2 window and that backend exit terminates the native shell without waiting on the GUI thread.
+- Full Python regression suite: 486 passed, including 21 subtests.
+- Native-host focused tests: 8 passed.
+
 ## [4.3.11] - 2026-12-01
 
 ### Fixed

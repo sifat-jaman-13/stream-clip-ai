@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "stream-clip-ai"
-version = "4.3.11"
+version = "4.3.12"
 description = "Local-first StreamSnip creator studio with FastAPI, React, pywebview, Whisper, FFmpeg and Zernio publishing"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -88,3 +88,4 @@ pythonpath = ["."]
 
 [tool.setuptools.data-files]
 "models" = ["models/face_detection_yunet_2023mar.onnx"]
+

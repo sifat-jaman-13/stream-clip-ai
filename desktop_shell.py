@@ -102,16 +102,14 @@ class DesktopShell:
                 pass
 
     def close_window(self) -> bool:
-        """Close the native UI immediately after the backend accepts Quit."""
-        window = self.window
-        if window is None:
-            return False
-        try:
-            window.destroy()
-        except Exception:
-            return False
-        self._closed.set()
-        return True
+        """Acknowledge the bridge call; let backend exit own native teardown.
+
+        Calling pywebview's destroy() from its JavaScript bridge callback can
+        deadlock WebView2 while that callback is still being marshalled. The
+        backend has already accepted /api/quit; its process exit watcher closes
+        this shell once cleanup is complete.
+        """
+        return self.window is not None
 
     @staticmethod
     def _message(title: str, message: str, *, error: bool = True) -> None:
@@ -307,33 +305,24 @@ class DesktopShell:
                 self._close_request_marker.unlink(missing_ok=True)
             except OSError:
                 pass
-            self._log("Backend requested native window close; destroying pywebview window")
-            try:
-                # pywebview marshals destroy() to its GUI thread. Calling this
-                # from the watcher works even when the host stops pumping WM_CLOSE.
-                window.destroy()
-            except Exception as exc:
-                self._log(f"Native window destroy request failed: {exc}")
-            self._closed.set()
+            self._log("Backend close request received; waiting for backend shutdown")
             return
 
     def _watch_backend_exit(self, window) -> None:
-        """Close the native host when its engine exits, even if WebView2 hangs."""
+        """Exit the native host as soon as its backend has fully stopped.
+
+        Do not call window.destroy() here: pywebview may synchronously marshal
+        that call to a blocked WebView2 UI thread. Process exit is the reliable
+        final teardown boundary; Windows then reaps this shell's WebView2 child
+        processes. The backend has already completed its bounded cleanup.
+        """
         assert self.process is not None
-        while self.process.poll() is None and not self._closed.wait(0.25):
-            pass
-        if self.process.poll() is not None and not self._closed.is_set():
-            self._log(f"Backend exited (code={self.process.returncode}); closing native window")
-            try:
-                window.destroy()
-            except Exception:
-                pass
-            finally:
-                self._closed.set()
-                # On some Windows WebView2 builds destroy() closes the window but
-                # leaves pywebview.start()'s GUI loop alive. The engine is already
-                # gone, so terminate this shell rather than leave an orphan process.
-                os._exit(0)
+        while self.process.poll() is None:
+            time.sleep(0.25)
+        if self.process.poll() is not None:
+            self._log(f"Backend exited (code={self.process.returncode}); terminating native shell")
+            self._closed.set()
+            os._exit(0)
 
     def run(self) -> int:
         try:

@@ -212,8 +212,16 @@ def create_app(
 
         path = request.url.path
         if path == "/api/session":
-            # Only the app's own browser document may bootstrap the process token.
-            if request.method != "GET" or request.headers.get("sec-fetch-site", "").lower() != "same-origin":
+            # WebView2 may omit Fetch Metadata for loopback requests. Require
+            # same-origin metadata or the app-only marker; reject cross-site.
+            fetch_site = request.headers.get("sec-fetch-site", "").strip().lower()
+            app_marker = request.headers.get("x-requested-with", "").strip() == "StreamSnipAI"
+            if (
+                request.method != "GET"
+                or fetch_site == "cross-site"
+                or (fetch_site not in {"same-origin", "none", ""} and not app_marker)
+                or (fetch_site in {"none", ""} and not app_marker)
+            ):
                 return JSONResponse(status_code=403, content={"error": "Same-origin app session required."})
             origin = request.headers.get("origin", "").strip()
             if origin:

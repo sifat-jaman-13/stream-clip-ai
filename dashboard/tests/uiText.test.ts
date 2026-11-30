@@ -203,10 +203,12 @@ test("authenticated log download sends the app token and starts a named browser 
 test("engine health is true only when the local health endpoint reports ok", async () => {
   const oldFetch = globalThis.fetch;
   const oldWindow = globalThis.window;
+  let requestHeaders: HeadersInit | undefined;
   Object.defineProperty(globalThis, "window", { configurable: true, value: { setTimeout, clearTimeout } });
   try {
-    globalThis.fetch = (async () => new Response(JSON.stringify({ status: "ok" }), { status: 200 })) as typeof fetch;
+    globalThis.fetch = (async (_input, init) => { requestHeaders = init?.headers; return new Response(JSON.stringify({ status: "ok" }), { status: 200 }); }) as typeof fetch;
     assert.equal(await checkEngineHealth(), true);
+    assert.deepEqual(requestHeaders, { "X-Requested-With": "StreamSnipAI" });
     globalThis.fetch = (async () => new Response(JSON.stringify({ status: "starting" }), { status: 503 })) as typeof fetch;
     assert.equal(await checkEngineHealth(), false);
   } finally {

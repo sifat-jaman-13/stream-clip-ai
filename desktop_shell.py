@@ -310,18 +310,39 @@ class DesktopShell:
 
     @staticmethod
     def _native_window_is_hung() -> bool:
-        """Detect a WebView2 shell window whose UI thread stopped pumping messages."""
+        """Detect this process's visible WebView2 window without relying on its title lookup."""
         if os.name != "nt":
             return False
         try:
             import ctypes
+            from ctypes import wintypes
+
             user32 = ctypes.WinDLL("user32", use_last_error=True)
-            user32.FindWindowW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p]
-            user32.FindWindowW.restype = ctypes.c_void_p
-            user32.IsHungAppWindow.argtypes = [ctypes.c_void_p]
-            user32.IsHungAppWindow.restype = ctypes.c_bool
-            hwnd = user32.FindWindowW(None, APP_NAME)
-            return bool(hwnd and user32.IsHungAppWindow(hwnd))
+            callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+            user32.EnumWindows.argtypes = [callback_type, wintypes.LPARAM]
+            user32.EnumWindows.restype = wintypes.BOOL
+            user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+            user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+            user32.IsWindowVisible.argtypes = [wintypes.HWND]
+            user32.IsHungAppWindow.argtypes = [wintypes.HWND]
+            hung = []
+
+            def visit(hwnd, _):
+                if not user32.IsWindowVisible(hwnd):
+                    return True
+                owner = wintypes.DWORD()
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+                if owner.value != os.getpid():
+                    return True
+                title = ctypes.create_unicode_buffer(256)
+                user32.GetWindowTextW(hwnd, title, len(title))
+                if title.value == APP_NAME:
+                    hung.append(bool(user32.IsHungAppWindow(hwnd)))
+                    return False
+                return True
+
+            user32.EnumWindows(callback_type(visit), 0)
+            return bool(hung and hung[0])
         except (OSError, AttributeError, TypeError, ValueError):
             return False
 
@@ -390,6 +411,7 @@ class DesktopShell:
             )
             self.window = window
             window.events.loaded += lambda: self._log("WebView2 dashboard loaded")
+            window.events.shown += lambda: self._log("Native WebView2 window shown")
             window.events.closed += lambda: (self._closed.set(), self._log("Native window closed"))
 
             threading.Thread(
@@ -408,11 +430,10 @@ class DesktopShell:
             # a second browser window. WebView2 is the app's one native UI.
             self._log("Starting one native WebView2 window; no external browser")
             webview.start(
-                func=self._on_webview_ready,
                 gui="edgechromium",
                 debug=False,
                 private_mode=False,
-                storage_path=str(LOCAL_ROOT / "WebView2" / "NativeShellProfile"),
+                storage_path=str(LOCAL_ROOT / "WebView2" / "NativeShellProfile-v2"),
             )
             self._log("Native UI loop returned; requesting backend shutdown")
             self._request_backend_quit()

@@ -8,7 +8,7 @@ import {
   Users, Video, WandSparkles, X, Zap,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { apiDownload, apiPost, installWindowLeaseLifecycle } from "./api";
+import { apiDownload, apiPost } from "./api";
 import { useWorkspace, type AppSettings, type Workspace } from "./workspace";
 import MultiZernioConnections from "./features/publishing/MultiZernioConnections";
 import type { Clip, Creator, LogEntry } from "./types";
@@ -265,7 +265,6 @@ export default function App() {
   const themeControlRef = useRef<HTMLDivElement | null>(null);
   const globalSearchRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => installWindowLeaseLifecycle(), []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;

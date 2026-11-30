@@ -21,7 +21,9 @@ def test_native_shell_is_single_instance_and_uses_shell_owned_close_signal():
     assert "CreateMutexW" in shell
     assert "SINGLE_INSTANCE_MUTEX" in shell
     assert "STREAMSNIP_NATIVE_HOST" in shell
-    assert "func=self._on_webview_ready" in shell
+    assert "window.events.shown" in shell
+    assert "NativeShellProfile-v2" in shell
+    assert "func=self._on_webview_ready" not in shell
     assert "NativeShellProfile" in shell
     assert "desktop-shell-shutdown.requested" in shell
     assert "desktop-shell-close.requested" in shell

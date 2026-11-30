@@ -636,9 +636,9 @@ function OverviewPage({ workspace, navigate, openClip }: { workspace: Workspace;
             return <div className="monitor-compact-row" key={creator.id}>
               <span className="creator-initial">{creatorInitial(creator.name)}</span>
               <span className="creator-compact-copy"><strong>{creator.name}</strong><small>{captureActive ? "Recording in Live Studio" : creator.status || creator.phase || "Saved source"}</small></span>
-              <StatusPill tone={activeNow ? "live" : "neutral"}>{captureActive ? "Recording" : creator.running ? "Monitoring" : "Idle"}</StatusPill>
+              <StatusPill tone={activeNow ? "live" : "neutral"}>{captureActive ? "Recording" : creator.running ? "Capturing" : "Idle"}</StatusPill>
             </div>;
-          })}</div> : <EmptyState icon={Users} title="No creator sources" description="Add a channel to monitor live streams and recorded VODs." action={<Button onClick={() => navigate("creators")}>Add creator</Button>} />}
+          })}</div> : <EmptyState icon={Users} title="No creator sources" description="Add a channel to capture live streams and manage recorded VODs." action={<Button onClick={() => navigate("creators")}>Add creator</Button>} />}
         </Panel>
         <Panel title="Latest activity" description="Recent local engine events." action={<Button kind="quiet" size="small" onClick={() => navigate("activity")}>Full activity<ArrowUpRight size={14} /></Button>}>
           {workspace.logs.length ? <div className="mini-log-list">{workspace.logs.slice(-6).reverse().map((log) => <div className="mini-log-row" key={log.id}><time>{log.t}</time><span>{log.m}</span></div>)}</div> : <div className="inline-empty">Engine events appear here when work begins.</div>}
@@ -716,6 +716,81 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
     || workspace.creators.find((creator) => creator.id === String(settings.creator_id || ""))
     || workspace.creators.find((creator) => creatorTargetKey(creator.target) === creatorTargetKey(target))
     || null;
+  const [captureSelection, setCaptureSelection] = useState<string[]>(() => selectedCreatorId ? [selectedCreatorId] : []);
+  const selectedCaptureCreators = workspace.creators.filter((creator) => captureSelection.includes(creator.id));
+  const selectedCapturingCreators = selectedCaptureCreators.filter((creator) => creator.running || isCreatorCaptureActive(creator, workspace));
+  const selectedReadyCreators = selectedCaptureCreators.filter((creator) => !creator.running && !isCreatorCaptureActive(creator, workspace));
+  const activeLiveCaptures = workspace.creators.filter((creator) => creator.running || isCreatorCaptureActive(creator, workspace)).length;
+  const selectedCreatorCapturing = Boolean(selectedCreator && (selectedCreator.running || isCreatorCaptureActive(selectedCreator, workspace)));
+  const toggleCaptureSelection = (creatorId: string, checked: boolean) => {
+    setCaptureSelection((current) => checked
+      ? (current.includes(creatorId) ? current : [...current, creatorId])
+      : current.filter((id) => id !== creatorId));
+  };
+  const focusCreator = (creator: Creator) => {
+    if (running) return;
+    if (creator.id === selectedCreatorId) {
+      setSetupTab("framing");
+      return;
+    }
+    setSelectedCreatorId(creator.id);
+    setCreatorSettingsLoadedId("");
+    setTarget(creator.target);
+    setFrame("");
+    setOutputPreview("");
+    setFacecamResult(null);
+    setDrag(null);
+    setSetupTab("framing");
+  };
+  const startSelectedCaptures = async () => {
+    const ids = selectedReadyCreators.map((creator) => creator.id);
+    if (!ids.length || busy || running || workspace.saving || !workspace.configLoaded) return;
+    if (workspace.ai.provider === "gemini" && !workspace.ai.gemini_key_set) {
+      navigate("settings");
+      window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
+        tone: "error", title: "Gemini API key required", message: "Add and save your app-wide Gemini API key before starting live captures.",
+      } }));
+      return;
+    }
+    try {
+      if (selectedCreator && ids.includes(selectedCreator.id)) {
+        await workspace.saveSettings({
+          ...(workspace.settings || settings),
+          mode: "live",
+          target: selectedCreator.target,
+          creator_id: selectedCreator.id,
+        });
+      }
+      await workspace.saveAI();
+    } catch {
+      window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
+        tone: "error", title: "AI settings could not be saved", message: workspace.saveError || "Review the app-wide AI settings and try again.",
+      } }));
+      return;
+    }
+    const result = await post<{ started: string[]; already_running: string[] }>(
+      "start-selected", "/api/creators/start-many", { ids },
+    );
+    if (result) {
+      window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
+        tone: "success", title: "Live captures started",
+        message: `${result.started.length} source${result.started.length === 1 ? "" : "s"} started${result.already_running.length ? `; ${result.already_running.length} already running` : ""}.`,
+      } }));
+    }
+  };
+  const stopSelectedCaptures = async () => {
+    const ids = selectedCapturingCreators.map((creator) => creator.id);
+    if (!ids.length || busy) return;
+    const result = await post<{ stopping: string[]; inactive: string[] }>(
+      "stop-selected", "/api/creators/stop-many", { ids, force: false },
+    );
+    if (result) {
+      window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
+        tone: "success", title: "Selected captures stopping",
+        message: `${result.stopping.length} source${result.stopping.length === 1 ? "" : "s"} stopping. Other captures remain active.`,
+      } }));
+    }
+  };
   const sourceTarget = mode === "live" ? (target.trim() || selectedCreator?.target || "") : target;
   const running = workspace.state.running;
   const loadCreatorSettings = workspace.loadCreatorSettings;
@@ -800,7 +875,11 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
       } }));
       return;
     }
-    await post("start-capture", "/api/start", captureConfig);
+    if (mode === "live" && matchingCreator) {
+      await post("start-" + matchingCreator.id, "/api/creators/start", { id: matchingCreator.id });
+    } else {
+      await post("start-capture", "/api/start", captureConfig);
+    }
   };
   const saveFraming = async () => {
     const next: AppSettings = {
@@ -823,6 +902,16 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
     }
   };
   const stop = async () => {
+    if (mode === "live" && selectedCreator) {
+      if (selectedCreator.running) {
+        await post("stop-" + selectedCreator.id, "/api/creators/stop", { id: selectedCreator.id, force: false });
+        return;
+      }
+      if (isCreatorCaptureActive(selectedCreator, workspace)) {
+        await post("stop-capture-" + selectedCreator.id, "/api/creators/stop-capture", { id: selectedCreator.id, force: false });
+        return;
+      }
+    }
     if (workspace.state.stopping || !running) return;
     await post("stop-capture", "/api/stop", { force: false });
   };
@@ -857,30 +946,49 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
     { id: "captions", label: "Captions", icon: Clapperboard },
   ];
   return <div className="page-stack live-studio-page">
-    <PageHeading title="Live Studio" description="Choose your source, tune the clip pipeline, then start when everything is ready." actions={<StatusPill tone={toneFor(workspace.state.phase, running)}>{phaseLabel(workspace.state.phase)}</StatusPill>} />
+    <PageHeading title="Live Studio" description="Configure creators, select multiple live sources, and run independent captures side by side." actions={<StatusPill tone={activeLiveCaptures ? "live" : toneFor(workspace.state.phase, running)}>{activeLiveCaptures ? `${activeLiveCaptures} capturing` : phaseLabel(workspace.state.phase)}</StatusPill>} />
     <Panel title="Source" description="Paste a Twitch or YouTube channel link, or choose a local VOD.">
       <div className="segmented-control">
         <button className={mode === "live" ? "selected" : ""} onClick={() => changeMode("live")} disabled={running}><Radio size={15} />Live stream</button>
         <button className={mode === "file" ? "selected" : ""} onClick={() => changeMode("file")} disabled={running}><Video size={15} />Video file / VOD</button>
       </div>
       {mode === "live" ? <div className="live-creator-picker">
-        <div className="live-creator-picker-heading"><div><strong>Choose a creator</strong><small>All clips are saved in Library/out and all source recordings are saved in Library/src.</small></div><Button size="small" onClick={() => navigate("creators")}><Users size={14} />Manage creators</Button></div>
-        {workspace.creators.length ? <div className="live-creator-list" role="listbox" aria-label="Saved creators">
-          {workspace.creators.map((creator) => <button type="button" role="option" aria-selected={selectedCreator?.id === creator.id} key={creator.id} className={"live-creator-option" + (selectedCreator?.id === creator.id ? " selected" : "")} disabled={running} onClick={() => { if (creator.id === selectedCreatorId) { setSetupTab("framing"); return; } setSelectedCreatorId(creator.id); setCreatorSettingsLoadedId(""); setTarget(creator.target); setFrame(""); setOutputPreview(""); setFacecamResult(null); setDrag(null); setSetupTab("framing"); }}>
-            <span className="creator-initial">{creatorInitial(creator.name)}</span><span className="live-creator-option-copy"><strong>{creator.name}</strong><small>{isCreatorCaptureActive(creator, workspace) ? "Recording in Live Studio" : creator.status || creator.phase || creator.target}</small></span><StatusPill tone={isCreatorCaptureActive(creator, workspace) || creator.running ? "live" : "neutral"}>{isCreatorCaptureActive(creator, workspace) ? "Recording" : creator.running ? "Monitoring" : "Saved"}</StatusPill><span className="creator-select-mark"><Check size={15}/></span>
-          </button>)}
-        </div> : <EmptyState icon={Users} title="No saved creators yet" description="Add a Twitch or YouTube creator first. Your saved channels will appear here." action={<Button onClick={() => navigate("creators")}>Add a creator</Button>} />}
+        <div className="live-creator-picker-heading"><div><strong>Select sources to capture</strong><small>Check several saved creators, then start them together. Each source keeps its own framing and captions. Active sources continue while you configure another creator.</small></div><Button size="small" onClick={() => navigate("creators")}><Users size={14}/>Manage creators</Button></div>
+        {workspace.creators.length ? <>
+          <div className="live-capture-selection-bar">
+            <span>{selectedCaptureCreators.length} selected | {activeLiveCaptures} currently capturing | up to 10 simultaneous sources</span>
+            <div>
+              <Button size="small" kind="primary" onClick={() => void startSelectedCaptures()} disabled={!selectedReadyCreators.length || !!busy || running || workspace.saving || !workspace.configLoaded}><Play size={13} fill="currentColor"/>Start selected ({selectedReadyCreators.length})</Button>
+              <Button size="small" kind="danger" onClick={() => void stopSelectedCaptures()} disabled={!selectedCapturingCreators.length || !!busy}><Square size={13} fill="currentColor"/>Stop selected ({selectedCapturingCreators.length})</Button>
+            </div>
+          </div>
+          <div className="live-creator-list" aria-label="Saved creator sources">
+            {workspace.creators.map((creator) => {
+              const capturing = Boolean(creator.running || isCreatorCaptureActive(creator, workspace));
+              const statusText = capturing ? (creator.status || "Live capture active") : (creator.status || creator.phase || creator.target);
+              return <div key={creator.id} className={"live-creator-option" + (selectedCreator?.id === creator.id ? " focused" : "")}>
+                <label className="live-creator-select">
+                  <input type="checkbox" checked={captureSelection.includes(creator.id)} disabled={running} onChange={(event) => toggleCaptureSelection(creator.id, event.target.checked)} aria-label={`Select ${creator.name} for live capture`}/>
+                  <span className="creator-initial">{creatorInitial(creator.name)}</span>
+                  <span className="live-creator-option-copy"><strong>{creator.name}</strong><small>{statusText}</small></span>
+                </label>
+                <StatusPill tone={capturing ? "live" : "neutral"}>{capturing ? "Capturing" : "Ready"}</StatusPill>
+                <Button size="small" kind={selectedCreator?.id === creator.id ? "primary" : "quiet"} onClick={() => focusCreator(creator)} disabled={running || !!busy || workspace.saving}>Configure</Button>
+              </div>;
+            })}
+          </div>
+        </> : <EmptyState icon={Users} title="No saved creators yet" description="Add Twitch or YouTube creators first. You can select several here and capture them at the same time." action={<Button onClick={() => navigate("creators")}>Add creators</Button>}/>}
         {selectedCreator ? <div className="studio-source-meta creator-capture-card">
-          <div className="studio-channel-detection"><span>Selected creator</span><strong>{selectedCreator.name}</strong><small>{selectedCreator.target}</small><small className="creator-capture-card-state">{isCreatorCaptureActive(selectedCreator, workspace) ? "Capture is running - Recording " + selectedCreator.name : selectedCreator.running ? "Background monitor active - stop it in Creators before starting a Live Studio capture." : creatorProfileLoaded && creatorSetupReady ? "Creator setup saved - Ready for capture" : "Save this creators framing and captions before capture."}</small></div>
+          <div className="studio-channel-detection"><span>Focused creator</span><strong>{selectedCreator.name}</strong><small>{selectedCreator.target}</small><small className="creator-capture-card-state">{selectedCreatorCapturing ? "This creator is recording independently. Other selected sources can continue in parallel." : creatorProfileLoaded && creatorSetupReady ? "Creator setup saved - Ready for capture" : "Save this creator's framing and captions before capture."}</small></div>
           <div className="studio-creator-controls">
             <span className="studio-creator-save">{workspace.saving ? "Saving..." : workspace.saveError || ""}</span>
             <Button size="small" onClick={() => void previewOutput()} disabled={!sourceTarget.trim() || !creatorSetupReady || !creatorProfileLoaded || !!busy || workspace.saving}><Eye size={14}/>Preview clip</Button>
-            {isCreatorCaptureActive(selectedCreator, workspace) ? <Button size="small" kind="danger" onClick={() => void stop()} disabled={!!busy || workspace.state.stopping}><Square size={13} fill="currentColor"/>{workspace.state.stopping ? "Finishing..." : "Stop capture"}</Button> : <Button size="small" kind="primary" onClick={() => void start()} disabled={!sourceTarget.trim() || !creatorSetupReady || !creatorProfileLoaded || selectedCreator.running || !!busy || workspace.saving || !workspace.configLoaded}><Play size={13} fill="currentColor"/>Start capture</Button>}
+            {selectedCreatorCapturing ? <Button size="small" kind="danger" onClick={() => void stop()} disabled={!!busy || !!selectedCreator.capture_stopping || workspace.state.stopping}><Square size={13} fill="currentColor"/>Stop capture</Button> : <Button size="small" kind="primary" onClick={() => void start()} disabled={!sourceTarget.trim() || !creatorSetupReady || !creatorProfileLoaded || !!busy || workspace.saving || !workspace.configLoaded}><Play size={13} fill="currentColor"/>Start capture</Button>}
           </div>
-          <StatusPill tone={isCreatorCaptureActive(selectedCreator, workspace) || selectedCreator.running ? "live" : "success"}>{isCreatorCaptureActive(selectedCreator, workspace) ? "Recording" : selectedCreator.running ? "Monitoring" : "Ready"}</StatusPill>
+          <StatusPill tone={selectedCreatorCapturing ? "live" : "success"}>{selectedCreatorCapturing ? "Capturing" : "Ready"}</StatusPill>
         </div> : null}
       </div> : <Field label="Video file path" hint="Choose a local video supported by FFmpeg.">
-        <div className="field-with-action"><input value={target} onChange={(event) => changeTarget(event.target.value)} disabled={running} placeholder="Choose a video file" /><Button onClick={() => void browse()} disabled={running || !!busy}><FolderOpen size={15} />Browse</Button></div>
+        <div className="field-with-action"><input value={target} onChange={(event) => changeTarget(event.target.value)} disabled={running} placeholder="Choose a video file"/><Button onClick={() => void browse()} disabled={running || !!busy}><FolderOpen size={15}/>Browse</Button></div>
       </Field>}
     </Panel>
 
@@ -961,14 +1069,14 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
       </section>
 
       <aside className="studio-session-column">
-        <Panel title={mode === "live" && selectedCreator ? selectedCreator.name + " session" : "Session status"} description={mode === "live" ? "Progress and capture activity for the selected creator." : "Live progress reported by the local engine."}>
+        <Panel title={mode === "live" && selectedCreator ? selectedCreator.name + " capture" : "Session status"} description={mode === "live" ? "Status for the focused creator. Other selected sources run independently." : "Live progress reported by the local engine."}>
           <div className="session-state">
-            <span className={"session-state-icon" + (running ? " is-active" : "")}><RadioTower size={22} /></span>
-            <span><strong>{running ? workspace.state.status : "No active session"}</strong><small>{running ? (workspace.state.mode === "file" ? "Processing a video file" : "Recording a live stream") + " · " + duration(workspace.state.session.elapsed) : "Progress appears here after capture starts."}</small></span>
-            <StatusPill tone={toneFor(workspace.state.phase, running)}>{phaseLabel(workspace.state.phase)}</StatusPill>
+            <span className={"session-state-icon" + ((mode === "live" ? selectedCreatorCapturing : running) ? " is-active" : "")}><RadioTower size={22}/></span>
+            <span><strong>{mode === "live" && selectedCreator ? (selectedCreator.status || (selectedCreatorCapturing ? "Recording live stream" : "Ready for capture")) : (running ? workspace.state.status : "No active session")}</strong><small>{mode === "live" && selectedCreatorCapturing ? "This source has its own capture worker. Other creators can record at the same time." : running ? (workspace.state.mode === "file" ? "Processing a video file" : "Recording a live stream") + " - " + duration(workspace.state.session.elapsed) : "Select a creator and start a capture to see its activity here."}</small></span>
+            <StatusPill tone={mode === "live" ? (selectedCreatorCapturing ? "live" : "neutral") : toneFor(workspace.state.phase, running)}>{mode === "live" ? (selectedCreatorCapturing ? "Capturing" : "Ready") : phaseLabel(workspace.state.phase)}</StatusPill>
           </div>
-          {running ? <><WorkflowStrip phase={workspace.state.phase} running={running} /><div className="progress-line"><div><span>{workspace.state.status}</span><b>{Math.max(0, Math.min(100, workspace.state.progress))}%</b></div><i><span style={{ width: Math.max(2, Math.min(100, workspace.state.progress)) + "%" }} /></i></div></> : null}
-          <div className="session-facts"><div><span>Clips created</span><strong>{count(workspace.state.session.clips)}</strong></div><div><span>Segments processed</span><strong>{count(workspace.state.session.chunks)}</strong></div><div><span>Elapsed</span><strong>{duration(workspace.state.session.elapsed)}</strong></div></div>
+          {mode !== "live" && running ? <><WorkflowStrip phase={workspace.state.phase} running={running}/><div className="progress-line"><div><span>{workspace.state.status}</span><b>{Math.max(0, Math.min(100, workspace.state.progress))}%</b></div><i><span style={{width:Math.max(2, Math.min(100, workspace.state.progress)) + "%"}}/></i></div></> : null}
+          <div className="session-facts"><div><span>{mode === "live" ? "Clips in library" : "Clips created"}</span><strong>{count(mode === "live" && selectedCreator ? selectedCreator.live_clips : workspace.state.session.clips)}</strong></div><div><span>Active sources</span><strong>{count(mode === "live" ? activeLiveCaptures : (running ? 1 : 0))}</strong></div><div><span>Elapsed</span><strong>{mode === "live" ? (selectedCreatorCapturing ? "Live" : "?") : duration(workspace.state.session.elapsed)}</strong></div></div>
         </Panel>
         <Panel title="Processing tools" description="The local components used for each session.">
           <ToolRow icon={Cpu} title="NVIDIA GPU" detail="CUDA is selected automatically when available." />
@@ -1027,7 +1135,7 @@ function CreatorsPage({ workspace, busy, post, navigate, onCaptureCreator }: { w
     if (result) { setName(""); setNameEdited(false); setTarget(""); setFormOpen(false); }
   };
   return <div className="page-stack">
-    <PageHeading title="Creators" description="Manage saved channels and independent live monitors. All rendered clips are stored together in Library/out; all source recordings are stored in Library/src." actions={<><Button onClick={() => void post("open-shared-clips", "/api/open_folder", {})}><FolderOpen size={15} />Open clips</Button><Button onClick={() => void post("open-shared-sources", "/api/open_src_folder", {})}><FolderOpen size={15} />Open sources</Button><Button kind="primary" onClick={() => setFormOpen((value) => !value)}><Plus size={16} />Add creator</Button></>} />
+    <PageHeading title="Creators" description="Manage saved channels and independent live captures. All rendered clips are stored together in Library/out; all source recordings are stored in Library/src." actions={<><Button onClick={() => void post("open-shared-clips", "/api/open_folder", {})}><FolderOpen size={15} />Open clips</Button><Button onClick={() => void post("open-shared-sources", "/api/open_src_folder", {})}><FolderOpen size={15} />Open sources</Button><Button kind="primary" onClick={() => setFormOpen((value) => !value)}><Plus size={16} />Add creator</Button></>} />
     {formOpen ? <Panel title="Add a creator" description="Paste a Twitch or YouTube channel or stream URL."><form className="add-creator-form" onSubmit={(event) => void add(event)}>
       <Field label="Creator name" hint={nameEdited ? "Name entered manually." : "Filled from supported Twitch and YouTube channel links; you can edit it."}><input value={name} onChange={(event) => { setName(event.target.value); setNameEdited(true); }} maxLength={80} required placeholder="Auto-detected from channel URL" /></Field>
       <Field label="Twitch or YouTube URL"><input value={target} aria-invalid={Boolean(duplicateCreator)} onChange={(event) => { const value = event.target.value; setTarget(value); if (!nameEdited) setName(inferCreatorTag(value).replace(/^@/, "")); }} required placeholder="https://www.twitch.tv/channel" /></Field>
@@ -1039,18 +1147,20 @@ function CreatorsPage({ workspace, busy, post, navigate, onCaptureCreator }: { w
       <div className="creator-table-head"><span>Creator</span><span>Live activity</span><span>Clips in Library/out</span><span>Actions</span></div>
       {creators.map((creator) => {
         const captureActive = isCreatorCaptureActive(creator, workspace);
-        const activeNow = creator.running || captureActive;
+        const captureRunning = creator.running || captureActive;
+        const activeNow = captureRunning;
         const liveDetail = captureActive
           ? (creator.running ? "Live capture and background monitor are active." : "Recording in Live Studio · Background monitor stopped.")
           : creator.status || "Saved source";
         const clipCount = Number(creator.live_clips || 0) + Number(creator.vod_clips || 0);
         return <div className="creator-table-row" key={creator.id}>
           <div className="creator-identity"><span className={"creator-avatar" + (activeNow ? " active" : "")}>{creatorInitial(creator.name)}</span><span><strong>{creator.name}</strong><small title={creator.target}>{creator.target}</small></span></div>
-          <div className="creator-status-cell"><StatusPill tone={activeNow ? "live" : creator.phase === "stopping" ? "warning" : "neutral"}>{captureActive ? "Capture active" : creator.running ? "Monitoring" : phaseLabel(creator.phase || "idle")}</StatusPill><small>{liveDetail}</small></div>
+          <div className="creator-status-cell"><StatusPill tone={activeNow ? "live" : creator.phase === "stopping" ? "warning" : "neutral"}>{captureActive ? "Capture active" : creator.running ? "Capturing" : phaseLabel(creator.phase || "idle")}</StatusPill><small>{liveDetail}</small></div>
           <div className="creator-counts"><strong>{quantity(clipCount, "clip")}</strong><small>Shared output folder</small></div>
           <div className="creator-actions">
-            {creator.running ? <Button size="small" kind="primary" onClick={() => void post("stop-" + creator.id, "/api/creators/stop", { id: creator.id })} disabled={!!busy || creator.phase === "stopping"}><Square size={13} />{creator.phase === "stopping" ? "Finishing…" : "Stop monitor"}</Button> : <Button size="small" kind="primary" onClick={() => void post("start-" + creator.id, "/api/creators/start", { id: creator.id })} disabled={!!busy}><Play size={13} />Start monitor</Button>}
-            {!captureActive ? <Button size="small" onClick={() => { onCaptureCreator(creator.id); navigate("live"); }}><Radio size={13} />Capture this creator</Button> : <><Button size="small" onClick={() => navigate("live")}><Radio size={13} />View capture</Button><Button size="small" kind="warning" onClick={() => void post("stop-capture-" + creator.id, "/api/creators/stop-capture", { id: creator.id, force: false })} disabled={!!busy || !!creator.capture_stopping}><Square size={13} />{creator.capture_stopping ? "Finishing…" : "Stop capture"}</Button></>}
+            {creator.running ? <Button size="small" kind="primary" onClick={() => void post("stop-" + creator.id, "/api/creators/stop", { id: creator.id })} disabled={!!busy || creator.phase === "stopping"}><Square size={13}/>{creator.phase === "stopping" ? "Finishing..." : "Stop capture"}</Button> : !captureActive ? <Button size="small" kind="primary" onClick={() => void post("start-" + creator.id, "/api/creators/start", { id: creator.id })} disabled={!!busy}><Play size={13}/>Start capture</Button> : null}
+            {!captureRunning ? <Button size="small" onClick={() => { onCaptureCreator(creator.id); navigate("live"); }}><Radio size={13}/>Configure capture</Button> : <Button size="small" onClick={() => navigate("live")}><Radio size={13}/>View capture</Button>}
+            {captureActive && !creator.running ? <Button size="small" kind="warning" onClick={() => void post("stop-capture-" + creator.id, "/api/creators/stop-capture", { id: creator.id, force: false })} disabled={!!busy || !!creator.capture_stopping}><Square size={13}/>{creator.capture_stopping ? "Finishing..." : "Stop capture"}</Button> : null}
             <Button size="small" kind="danger" onClick={() => setRemoving(creator)} disabled={!!busy}><Trash2 size={13} />Remove</Button>
           </div>
         </div>;
@@ -1896,20 +2006,20 @@ function HelpPage({ navigate }: { navigate: (page: PageId) => void }) {
     <PageHeading title="Help & how-to" description="Setup walkthroughs, workflow guides, troubleshooting, and what each part of StreamSnip AI does." />
     <Panel title="Quick start: first clip" description="Follow this order the first time you use the app.">
       <ol className="help-steps">
-        <li><strong>Connect your source.</strong> Open Live Studio, choose Live stream or Video file, then paste a Twitch/YouTube URL or select a local video.</li>
+        <li><strong>Connect your sources.</strong> Add Twitch or YouTube profiles in Creators, then open Live Studio and check the creators you want to capture together (up to ten). Choose Video file / VOD instead to process one local video.</li>
         <li><strong>Set up AI.</strong> In Settings &gt; AI provider, choose Gemini (recommended API provider), add your Google AI Studio API key, choose a model, and use Test provider. Keep a model that passes; it remains selected for future jobs.</li>
         <li><strong>Choose transcription.</strong> In Settings &gt; Transcriber model, choose the app-wide Faster-Whisper engine, model, and language. Speech recognition runs locally; the speech model may download the first time.</li>
         <li><strong>Set framing and captions.</strong> Load a still frame in Facecam detection and layout. Drag the pink facecam box and cyan game-capture box independently, then save both regions. In Captions, choose one of five location presets or switch to Custom caption and review the placement preview.</li>
-        <li><strong>Start processing.</strong> Confirm the source and settings, then explicitly press Start. Watch progress in Studio and Activity.</li>
+        <li><strong>Start processing.</strong> Press Start selected for the checked live creators, or Start capture for one focused creator or local video. Watch capture activity in Live Studio and Activity.</li>
         <li><strong>Review and publish.</strong> Open Clip library, edit the TXT-backed title/description, then use Publisher to manage Zernio destinations.</li>
       </ol>
       <Button kind="primary" onClick={() => navigate("live")}>Open Live Studio setup <ArrowRight size={14} /></Button>
     </Panel>
     <div className="help-grid">
-      <Panel title="Live stream capture" description="Monitor a live Twitch or YouTube stream."><p>Paste the channel or stream URL. The engine records in chunks, transcribes each chunk, scores highlight moments, and renders clips with your caption layout. Stop capture from Live Studio; graceful stop finishes current work where possible.</p><Button onClick={() => navigate("live")}>Live Studio</Button></Panel>
+      <Panel title="Live Studio multi-source capture" description="Capture several saved Twitch or YouTube creators together."><p>Select up to ten creator profiles and press Start selected. Every source has its own capture worker and uses its saved framing/captions, while AI and transcription settings remain shared. Stop selected affects only the checked active sources; other captures continue.</p><Button onClick={() => navigate("live")}>Live Studio</Button></Panel>
       <Panel title="Recorded video / VOD" description="Process a local video file."><p>Choose the file source, set the desired processing options, and start. The engine transcribes the video, analyzes transcript windows, then renders selected moments. Keep enough disk space for source and output files.</p><Button onClick={() => navigate("live")}>File processing setup</Button></Panel>
       <Panel title="Selected Gemini model & automatic fallback" description="Your selected model is always tried first. Temporary failures are retried, then the engine moves to the next available model."><p>The exact Gemini model selected in Settings &gt; AI provider gets up to three attempts first. If it keeps failing, StreamSnip moves to the next available Gemini model and tries that model up to three times. It makes one ordered pass through available Gemini models, then uses configured fallback providers (local Ollama first, followed by configured Hugging Face or custom API). A fallback is announced in Activity and does not overwrite your selection: your chosen Gemini model is tried first again on the next clip/task.</p><p>For the best fallback coverage, install Ollama and download a model, or configure another provider in Settings &gt; AI provider.</p></Panel>
-      <Panel title="Creators & multi-monitor" description="Save channels and run independent monitor jobs."><p>Add a Twitch or YouTube channel in Creators. Creator profiles store channel and monitor settings only. All rendered clips are in Library/out and all source recordings are in Library/src. Start or stop each monitor individually; stop all before closing the app. Removing a profile does not delete its existing media.</p><Button onClick={() => navigate("creators")}>Manage creators</Button></Panel>
+      <Panel title="Creators & multi-source capture" description="Save channels and manage independent live captures."><p>Add a Twitch or YouTube channel in Creators. Select multiple saved channels in Live Studio to capture up to ten sources at once, or start/stop a single capture from Creators. Each capture uses its creator-specific framing and caption settings. All rendered clips are in Library/out and all source recordings are in Library/src. Removing a profile does not delete existing media.</p><Button onClick={() => navigate("creators")}>Manage creators</Button></Panel>
       <Panel title="Transcription & captions" description="Speech recognition and visual subtitle rendering."><p>Faster-Whisper uses your PC and compatible NVIDIA GPU acceleration. Larger models can improve recognition but use more VRAM and time. Facecam (pink) and game capture (cyan) are independent source-frame regions in Live Studio. Caption placement offers Top, Upper third, Middle, Lower third, and Bottom presets; Custom caption exposes manual size, color, stroke, alignment, and nudge controls.</p><Button onClick={() => navigate("live")}>Configure framing and captions</Button></Panel>
       <Panel title="Clip library & metadata" description="Find, edit, and organize generated clips."><p>Clips include a video and matching text metadata. Gemini, Ollama, Hugging Face, and compatible custom models generate both title and description from the clip transcript. Built-in Hook words mode uses its strongest matched phrase as the title and a conservative transcript-based description. Search the library, preview, edit title/description, open the containing folder, or download. The Scheduled view records Zernio-confirmed scheduled posts and completed posts.</p><Button onClick={() => navigate("clips")}>Open clip library</Button></Panel>
       <Panel title="Publisher" description="Zernio scheduling and publishing."><p>Configure up to five Zernio connections, discover accounts, enable posting destinations, and save scheduling defaults.</p><Button onClick={() => navigate("publishing")}>Publisher settings</Button></Panel>

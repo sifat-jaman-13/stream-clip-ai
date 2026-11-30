@@ -40,9 +40,9 @@ Workspace request throttling, account-specific posting caps, and upstream platfo
 ## Capabilities and constraints
 
 - The desktop application includes Dashboard, Live Studio, Creators, Clip library, Scheduled, Hype words, Publisher, Settings, Activity, Help, and About.
-- Live Studio groups Source, Capture, AI provider, Transcription, Framing, and Captions into pre-capture setup.
+- Live Studio supports multi-select start/stop for up to 10 independent saved live creator captures. Each source uses its own creator framing/caption profile while AI and transcription configuration stays shared. Local VOD/file processing remains a separate single-source workflow.
 - Capture never begins automatically when a page opens; it requires an explicit user action.
-- Creator profiles support independent live monitoring and recorded-VOD folder watching. Each profile owns its facecam/game regions, video layout/aspect ratio, and caption appearance; AI/caption providers, clipping thresholds, and profanity filtering remain shared defaults.
+- Creator profiles support independent live capture, recorded-VOD folder watching, and per-profile facecam/game regions, video layout/aspect ratio, and caption appearance; AI/transcriber providers, clipping thresholds, and profanity filtering remain shared defaults.
 - Faster-Whisper and YuNet run locally when their dependencies and model assets are installed.
 - Hosted AI providers receive transcript text when selected; local Hook Words and a local Ollama instance are alternatives.
 - Provider availability, connected social accounts, and publishing outcomes depend on external configuration and responses.

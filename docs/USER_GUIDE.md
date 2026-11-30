@@ -103,12 +103,14 @@ If the engine is offline, use the runtime repair option in the app or rerun the 
 
 Open **Live Studio**.
 
-- Set **Source type** to **Live stream** for a Twitch or YouTube stream.
-- Set **Source type** to **Video file / VOD** for a local video.
-- Paste the stream URL, or use **Browse video** to select a local file.
-- Use **Preview source frame** to verify that the URL or file can be read and that the correct video is selected.
+- Set **Source type** to **Live stream** to capture saved Twitch or YouTube creator profiles.
+- Check every creator you want to capture. Live Studio can run up to **10 independent live captures at the same time**.
+- Use **Configure** beside a creator to load that profile's framing and caption settings. Save the setup before starting it.
+- Press **Start selected** to start all checked, ready sources. **Stop selected** stops only the checked active sources; other captures keep running.
+- Choose **Video file / VOD** instead when you want to process one local video file.
+- Use **Preview source frame** to verify a source before starting it.
 
-The preview is a still frame check; it does not start capture. Supported local video extensions in the file picker include MP4, MKV, MOV, WEBM, AVI, and TS.
+Each saved creator runs in its own capture worker and retains its own framing, layout, and caption appearance. AI provider and transcription settings stay shared across all sources. The preview is a still-frame check; it does not start capture. Supported local video extensions in the file picker include MP4, MKV, MOV, WEBM, AVI, and TS.
 
 ### 3. Configure Capture
 
@@ -195,14 +197,14 @@ Each generated clip has an MP4 and a matching TXT metadata sidecar. AI-selected 
 
 ## Creator monitoring
 
-Use **Creators** when you want to keep multiple channels organized independently of the current Live Studio source.
+Use **Creators** to add and manage saved Twitch/YouTube profiles. Use **Live Studio** when you want to configure and run several of those sources together.
 
 1. Select **Add creator**.
 2. Enter a creator name and a Twitch or YouTube channel URL.
 3. Confirm the detected handle/name and save the profile.
-4. Use **Start monitor** to monitor that live channel.
+4. Open **Live Studio**, check the profiles you want, and press **Start selected**. You can also start or stop one profile from the Creators page.
 
-Creator profiles are channel settings and clip attribution only; they do not own media folders. There is no per-creator VOD folder watcher. To process a recorded VOD, choose the source video in Live Studio. Live source recordings and capture chunks are stored in the shared Library/src folder; rendered clips are stored in Library/out. A VOD file selected from another location is processed from that location and is not moved automatically. Starting a creator monitor does not start the current Live Studio capture. Removing a creator profile removes the monitor profile only; existing recordings and clips are kept. Live Studio visual framing, layout/aspect ratio, and caption appearance are stored per creator; AI and transcription providers plus clipping defaults remain shared.
+Live Studio runs up to 10 independent creator captures at once. Every capture keeps that profile's saved framing, layout/aspect ratio, and caption appearance; AI and transcription settings remain application-wide. Creator profiles do not own media folders: live source recordings and capture chunks are stored in the shared Library/src folder, and rendered clips are stored in Library/out. A VOD file selected from another location is processed from that location and is not moved automatically. Removing a creator profile removes its settings record only; existing recordings and clips are kept.
 
 ## Clip Library and Scheduled
 
@@ -236,8 +238,8 @@ StreamSnip AI records a destination as scheduled or published only after Zernio 
 | Workspace | What it is for |
 | --- | --- |
 | Dashboard | Session state, processing rundown, recent clips, creator activity, and engine events |
-| Live Studio | Source selection, capture, creator framing, and caption setup |
-| Creators | Live channel monitors and creator profiles; process VOD files from Live Studio |
+| Live Studio | Multi-select up to 10 saved live sources, start/stop selected captures, and configure per-creator framing and captions |
+| Creators | Add and manage saved live-source profiles, start/stop individual captures, and manage recorded-VOD folders |
 | Clip Library | Portrait-first cards, inline and expanded previews, metadata editing, quick actions, and bulk review |
 | Scheduled | Zernio-confirmed scheduled posts and completed publishing history |
 | Hype words | Manage local highlight phrases used by the Hook Words scoring option |

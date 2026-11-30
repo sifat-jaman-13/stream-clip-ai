@@ -38,7 +38,7 @@ from post_metadata import (
     DEFAULT_GEMINI_COPY_MODEL, build_transcript_fallback, generate_social_copy,
 )
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.3.6"
+APP_VERSION = "4.3.7"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -4804,38 +4804,177 @@ class Core:
         self.push(f"Removed creator monitor: {profile['name']}. Its recordings and clips were kept.")
         return {"ok": True}
 
-    def start_creator(self, creator_id):
-        creator_id = re.sub(r"[^A-Za-z0-9_-]", "", str(creator_id))[:48]
+    def _start_creator_workers(self, creator_ids, require_setup=False):
+        """Start independent live-stream engines for a validated set of saved creators."""
+        if not isinstance(creator_ids, (list, tuple, set)):
+            raise ValueError("Select one or more saved creators to capture.")
+        selected = []
+        for value in creator_ids:
+            creator_id = re.sub(r"[^A-Za-z0-9_-]", "", str(value or ""))[:48]
+            if creator_id and creator_id not in selected:
+                selected.append(creator_id)
+        if not selected:
+            raise ValueError("Select one or more saved creators to capture.")
+
+        prepared = []
+        already_running = []
         with self.lock:
-            profile = self.creators.get(creator_id)
-            worker = self.creator_workers.get(creator_id)
-            if not profile:
-                raise ValueError("Creator monitor not found.")
+            missing = [creator_id for creator_id in selected if creator_id not in self.creators]
+            if missing:
+                raise ValueError("A selected creator is no longer configured. Refresh the creator list and try again.")
+
+            pending = []
+            for creator_id in selected:
+                worker = getattr(self, "creator_workers", {}).get(creator_id)
+                if worker and worker.is_alive():
+                    already_running.append(creator_id)
+                else:
+                    pending.append(creator_id)
+            if not pending:
+                return {"started": [], "already_running": already_running}
+
+            active = sum(
+                1 for worker in getattr(self, "creator_workers", {}).values()
+                if worker and worker.is_alive()
+            )
+            if active + len(pending) > MAX_ACTIVE_CREATOR_MONITORS:
+                available = max(0, MAX_ACTIVE_CREATOR_MONITORS - active)
+                raise ValueError(
+                    f"Only {available} of {MAX_ACTIVE_CREATOR_MONITORS} live capture slots are available. "
+                    "Stop another source or select fewer creators."
+                )
+
             active_engine = getattr(self, "engine", None)
             active_cfg = getattr(active_engine, "cfg", {}) or {}
-            if self.running and active_cfg.get("mode") == "live":
-                try:
-                    same_source = normalize_stream_target(active_cfg.get("target", "")) == normalize_stream_target(profile.get("target", ""))
-                except (TypeError, ValueError):
-                    same_source = False
-                if same_source:
-                    raise ValueError("This creator is already being captured in Live Studio. Stop that capture before starting a background monitor.")
-            if worker and worker.is_alive():
-                raise ValueError("This creator is already being monitored.")
-            active = sum(1 for thread in self.creator_workers.values() if thread.is_alive())
-            if active >= MAX_ACTIVE_CREATOR_MONITORS:
-                raise ValueError(f"All {MAX_ACTIVE_CREATOR_MONITORS} creator monitor slots are active. Stop one before starting another.")
-            creator_settings = self.get_creator_settings(creator_id)
-            cfg = clean_cfg({**creator_settings, "mode": "live", "target": profile["target"],
-                             "creator_id": creator_id})
-            engine = Engine(cfg, lambda kind, payload, cid=creator_id: self.emit_creator(cid, kind, payload))
-            self.creator_engines[creator_id] = engine
-            self.creator_status[creator_id] = {"phase": "waiting", "status": "Starting monitor...", "clips": 0}
-            thread = threading.Thread(target=engine.run, daemon=True, name=f"creator-{creator_id}")
-            self.creator_workers[creator_id] = thread
-            thread.start()
-        self.push(f"Started monitoring {profile['name']}.")
+            if getattr(self, "running", False) and active_cfg.get("mode") == "live":
+                active_target = normalize_stream_target(active_cfg.get("target", ""))
+                for creator_id in pending:
+                    profile = self.creators[creator_id]
+                    if normalize_stream_target(profile.get("target", "")) == active_target:
+                        raise ValueError(
+                            f"{profile.get('name', 'This creator')} is already being captured in Live Studio. "
+                            "Stop that capture before starting another."
+                        )
+
+            # Validate every selected profile and construct every engine before starting
+            # any worker. A profile missing saved framing/captions must not leave a
+            # partially-started multi-source session behind.
+            creator_configs = []
+            for creator_id in pending:
+                profile = self.creators[creator_id]
+                creator_settings = self.get_creator_settings(creator_id)
+                if require_setup and not creator_setup_complete(creator_settings):
+                    raise ValueError(
+                        f"{profile.get('name', 'A selected creator')} needs saved framing and captions before capture. "
+                        "Choose Configure for that creator in Live Studio, save both, then try again."
+                    )
+                cfg = clean_cfg({
+                    **creator_settings,
+                    "mode": "live",
+                    "target": profile["target"],
+                    "creator_id": creator_id,
+                })
+                creator_configs.append((creator_id, profile, cfg))
+
+            # Do not construct any workers until every selected profile has passed validation.
+            for creator_id, profile, cfg in creator_configs:
+                engine = Engine(
+                    cfg,
+                    lambda kind, payload, cid=creator_id: self.emit_creator(cid, kind, payload),
+                )
+                thread = threading.Thread(
+                    target=engine.run, daemon=True, name=f"creator-{creator_id}"
+                )
+                prepared.append((creator_id, profile, engine, thread))
+
+            for creator_id, _profile, engine, thread in prepared:
+                self.creator_engines[creator_id] = engine
+                self.creator_workers[creator_id] = thread
+                self.creator_status[creator_id] = {
+                    "phase": "waiting", "status": "Starting capture...", "clips": 0,
+                }
+
+            started = []
+            try:
+                for creator_id, _profile, _engine, thread in prepared:
+                    thread.start()
+                    started.append(creator_id)
+            except Exception as exc:
+                for creator_id in started:
+                    engine = self.creator_engines.get(creator_id)
+                    if engine:
+                        try:
+                            engine.stop(force=True)
+                        except Exception:
+                            pass
+                for creator_id, _profile, _engine, thread in prepared:
+                    if creator_id not in started:
+                        self.creator_workers.pop(creator_id, None)
+                        self.creator_engines.pop(creator_id, None)
+                        self.creator_status[creator_id] = {
+                            "phase": "offline", "status": "Capture did not start.", "clips": 0,
+                        }
+                raise RuntimeError("Could not start every selected live capture: " + str(exc)) from exc
+
+        for creator_id, profile, _engine, _thread in prepared:
+            self.push(f"Started Live Studio capture for {profile['name']}.")
+        return {"started": started, "already_running": already_running}
+
+    def start_creator(self, creator_id):
+        """Start one creator's independent live capture (Creators-page compatibility)."""
+        self._start_creator_workers([creator_id], require_setup=False)
         return {"ok": True}
+
+    def start_creators(self, creator_ids):
+        """Start multiple configured creator captures from Live Studio in one request."""
+        result = self._start_creator_workers(creator_ids, require_setup=True)
+        return {
+            "ok": True,
+            "started": result["started"],
+            "already_running": result["already_running"],
+            "active_limit": MAX_ACTIVE_CREATOR_MONITORS,
+        }
+
+    def stop_creators(self, creator_ids, force=False):
+        """Stop only the selected creator captures; leave other live sources untouched."""
+        if not isinstance(creator_ids, (list, tuple, set)):
+            raise ValueError("Select one or more creator captures to stop.")
+        selected = []
+        for value in creator_ids:
+            creator_id = re.sub(r"[^A-Za-z0-9_-]", "", str(value or ""))[:48]
+            if creator_id and creator_id not in selected:
+                selected.append(creator_id)
+        if not selected:
+            raise ValueError("Select one or more creator captures to stop.")
+
+        stopping, inactive = [], []
+        with self.lock:
+            for creator_id in selected:
+                if creator_id not in self.creators:
+                    inactive.append(creator_id)
+                    continue
+                worker = getattr(self, "creator_workers", {}).get(creator_id)
+                if worker and worker.is_alive():
+                    try:
+                        result = self.stop_creator(creator_id, force=force)
+                    except ValueError:
+                        inactive.append(creator_id)
+                    else:
+                        if result.get("stopping"):
+                            stopping.append(creator_id)
+                        else:
+                            inactive.append(creator_id)
+                    continue
+                try:
+                    result = self.stop_creator_capture(creator_id, force=force)
+                except ValueError:
+                    inactive.append(creator_id)
+                else:
+                    if result.get("stopping"):
+                        stopping.append(creator_id)
+                    else:
+                        inactive.append(creator_id)
+        return {"ok": True, "stopping": stopping, "inactive": inactive}
 
     def stop_creator(self, creator_id, force=False):
         creator_id = re.sub(r"[^A-Za-z0-9_-]", "", str(creator_id))[:48]
@@ -6983,6 +7122,10 @@ class AppRoutes:
                     return self._send(200, CORE.start_vod_watch(body.get("id")))
                 if path == "/api/creators/stop-vod-watch":
                     return self._send(200, CORE.stop_vod_watch(body.get("id")))
+                if path == "/api/creators/start-many":
+                    return self._send(200, CORE.start_creators(body.get("ids", [])))
+                if path == "/api/creators/stop-many":
+                    return self._send(200, CORE.stop_creators(body.get("ids", []), body.get("force", False)))
                 if path == "/api/creators/start":
                     return self._send(200, CORE.start_creator(body.get("id")))
                 if path == "/api/creators/stop":

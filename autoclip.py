@@ -4679,9 +4679,42 @@ class Core:
         if moved_paths:
             with _database_connection() as db:
                 for old_path, new_path in moved_paths:
+                    old_name = pathlib.Path(old_path).name
                     new_name = pathlib.Path(new_path).name
-                    db.execute("UPDATE clip_metadata SET clip_path=?,clip_name=?,updated_at=? WHERE clip_path=?", (new_path, new_name, time.time(), old_path))
-                    db.execute("UPDATE clip_deliveries SET clip_path=?,clip_name=?,updated_at=? WHERE clip_path=?", (new_path, new_name, time.time(), old_path))
+                    now = time.time()
+                    metadata_update = db.execute(
+                        "UPDATE clip_metadata SET clip_path=?,clip_name=?,updated_at=? WHERE clip_path=?",
+                        (new_path, new_name, now, old_path),
+                    )
+                    # Recover legacy rows whose stored path was normalized differently
+                    # by an older runtime; only use a filename fallback when unique.
+                    if metadata_update.rowcount == 0:
+                        candidates = db.execute(
+                            "SELECT clip_path FROM clip_metadata WHERE clip_name=?", (old_name,)
+                        ).fetchall()
+                        if len(candidates) == 1:
+                            db.execute(
+                                "UPDATE clip_metadata SET clip_path=?,clip_name=?,updated_at=? WHERE clip_path=?",
+                                (new_path, new_name, now, candidates[0]["clip_path"]),
+                            )
+                        else:
+                            sidecar = pathlib.Path(new_path).with_suffix(".txt")
+                            try:
+                                copy = sidecar.read_text(encoding="utf-8").strip() if sidecar.is_file() else ""
+                            except OSError:
+                                copy = ""
+                            title, separator, description = copy.partition("\n\n")
+                            if title.strip():
+                                db.execute(
+                                    """INSERT OR IGNORE INTO clip_metadata(
+                                        clip_path,clip_name,title,description,caption,updated_at
+                                    ) VALUES(?,?,?,?,?,?)""",
+                                    (new_path, new_name, title.strip()[:100], description.strip() if separator else "", copy, now),
+                                )
+                    db.execute(
+                        "UPDATE clip_deliveries SET clip_path=?,clip_name=?,updated_at=? WHERE clip_path=?",
+                        (new_path, new_name, now, old_path),
+                    )
 
         # Clean only app-owned legacy roots. If the user had configured an
         # external output/recording folder, migrate its media but preserve the

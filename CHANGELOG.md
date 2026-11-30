@@ -1,7 +1,17 @@
+## [4.3.9] - 2026-11-30
+
+### Fixed
+- Make legacy shared-media migration process video files before sidecars, ensuring SQLite clip metadata paths are updated regardless of Windows/Linux filesystem traversal order.
+
+### Tests
+- Verify legacy creator clips, metadata sidecars, and source recordings migrate into shared Library/out and Library/src without losing their database paths.
+- Full Python suite: 480 passed, including 21 subtests.
+
 ## [4.3.8] - 2026-11-30
 
 ### Fixed
 - Keep the Live Studio creator selected by the user focused ahead of the first already-active creator, so another creator can be configured and added while existing captures continue.
+- Make legacy shared-media migration process video files before sidecars, so SQLite clip metadata paths are updated consistently across Windows and Linux filesystem traversal orders.
 
 ### Tests
 - Add a regression check for creator focus priority when one or more captures are already active.

@@ -38,7 +38,7 @@ from post_metadata import (
     DEFAULT_GEMINI_COPY_MODEL, build_transcript_fallback, generate_social_copy,
 )
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.3.8"
+APP_VERSION = "4.3.9"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -4622,6 +4622,14 @@ class Core:
             except (OSError, ValueError):
                 continue
 
+        # Filesystem traversal order differs across operating systems. Process each
+        # media file before its sidecars so the grouped move records the canonical
+        # video path for the SQLite clip_metadata/clip_deliveries rows. Otherwise a
+        # .txt sidecar encountered first can move the MP4 but skip the DB path update.
+        moves.sort(key=lambda item: (
+            pathlib.Path(item[0]).suffix.casefold() not in video_exts,
+            str(pathlib.Path(item[0]).resolve()).casefold(),
+        ))
         moved_paths = []
         errors = []
         seen_sources = set()

@@ -259,9 +259,11 @@ class PostMetadataTests(unittest.TestCase):
         generic = dict(self.valid_response)
         generic["title"] = "The Moment Everyone Was Surprised"
         calls = []
+        prompts = []
 
         def fake_request(url, payload=None, headers=None, timeout=90):
             calls.append(url)
+            prompts.append(payload["contents"][0]["parts"][0]["text"])
             response = generic if "gemini-selected-copy" in url else self.valid_response
             return {"candidates": [{"content": {"parts": [{"text": json.dumps(response)}]}}]}
 
@@ -272,9 +274,37 @@ class PostMetadataTests(unittest.TestCase):
 
         self.assertEqual(result["title"], self.valid_response["title"])
         self.assertEqual(result["provider"], "gemini")
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3)
         self.assertIn("gemini-selected-copy", calls[0])
-        self.assertIn("gemini-second-copy-model", calls[1])
+        self.assertIn("gemini-selected-copy", calls[1])
+        self.assertIn("gemini-second-copy-model", calls[2])
+        self.assertIn("CORRECTION REQUIRED FROM YOUR PREVIOUS RESPONSE", prompts[1])
+        self.assertIn("SELECTED-CLIP TITLE ANCHORS", prompts[1])
+
+    def test_short_generic_title_retries_same_model_with_clip_anchors(self):
+        transcript = "Everyone keeps asking about the money, but the final round has no money left. The streamer laughs and says the money is gone."
+        good = {
+            "title": "The Final Round Has No Money Left",
+            "description": "The final round has no money left, and the streamer laughs about it.",
+            "hashtags": ["#gaming"],
+            "_gemini_model": "gemini-selected-copy",
+        }
+        weak = dict(good, title="The Money")
+        prompts = []
+
+        def respond(prompt, config, log=None):
+            prompts.append(prompt)
+            return weak if len(prompts) == 1 else good
+
+        with patch.object(post_metadata, "_provider_response", side_effect=respond):
+            result = post_metadata.generate_social_copy(
+                transcript, "@creator", {"provider": "gemini"}
+            )
+
+        self.assertEqual(result["title"], good["title"])
+        self.assertEqual(len(prompts), 2)
+        self.assertIn("12+ character headline", prompts[1])
+        self.assertIn("SELECTED-CLIP TITLE ANCHORS", prompts[1])
 
     def test_gemini_copy_discovers_all_models_and_pins_successful_fallback(self):
         config = {
@@ -660,7 +690,7 @@ class PostMetadataTests(unittest.TestCase):
             "CORRECTION REQUIRED FROM YOUR PREVIOUS RESPONSE:", 1
         )[1].split("TRANSCRIPT START", 1)[0]
         self.assertIn(
-            "EXACT SELECTED-MOMENT EVIDENCE WORDS",
+            "SELECTED-CLIP TITLE ANCHORS",
             correction,
         )
         self.assertIn("two-seater", correction.lower())

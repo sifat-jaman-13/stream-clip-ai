@@ -38,12 +38,18 @@ def build_copy_prompt(transcript, creator_credit="", correction="", viral_score=
     )
     selected_context = ""
     selected_anchors = _selected_anchor_terms(transcript, limit=10)
+    title_anchor_phrases = _grounded_title_anchor_phrases(transcript, highlight_reason)
     anchor_note = (
-        "\nEXACT SELECTED-MOMENT EVIDENCE WORDS (reuse naturally): "
+        "\nSELECTED-CLIP TITLE ANCHORS (verbatim evidence from the selected clip): "
+        + "; ".join(title_anchor_phrases[:5])
+        + ". Choose one or two natural phrases that actually describe the selected beat. "
+          "Do not cram unrelated terms into the title or use surrounding-context topics as the headline.\n"
+        if title_anchor_phrases else ""
+    ) + (
+        "\nSELECTED-CLIP EVIDENCE WORDS (reuse naturally in the description): "
         + ", ".join(selected_anchors)
-        + ". Your title and description must clearly refer to this selected beat; "
-          "include at least two of these exact words in the description. "
-          "Do not replace every concrete term with broad synonyms.\n"
+        + ". Keep the description anchored to the selected clip; use concrete terms where they make sense, "
+          "but do not force a list of keywords.\n"
         if selected_anchors else ""
     )
     if viral_score is not None or str(highlight_reason or "").strip():
@@ -75,8 +81,8 @@ def build_copy_prompt(transcript, creator_credit="", correction="", viral_score=
         "then explain it naturally in your own words.\n\n"
         "TITLE — one original headline, 35–75 characters preferred, 100 characters maximum:\n"
         "- Name the specific selected event, action, reveal, or funny exchange.\n"
-        "- Include at least TWO concrete anchor terms from this selected beat (for example, the exact item, action, "
-        "game, named person, or event identified in the transcript/highlight reason).\n"
+        "- Include two concrete selected-clip details when the transcript supports them; otherwise use one "
+        "distinctive exact phrase. Prefer a clear event/action over a forced keyword list.\n"
         "- Prefer the strongest specific phrase from the highlight reason when it accurately describes the selected beat; "
         "do not replace it with vague wording such as 'caught off guard' or 'a massive surprise'.\n"
         "- Write a compelling human headline, not a transcript quote or a list of spoken fragments.\n"
@@ -228,8 +234,15 @@ def _provider_response(prompt, config, log=lambda _message: None):
                         break
                     if attempt < GEMINI_COPY_ATTEMPTS_PER_MODEL:
                         if callable(log):
-                            log(f"Gemini model {model} returned a temporary error; retrying that same model.")
-                        time.sleep(0.5)
+                            safe_detail = re.sub(
+                                r"(?i)(api[_ -]?key|authorization|bearer)\s*[:=]?\s*[^ ,;]+",
+                                r"\1=[redacted]", str(exc),
+                            )[:150]
+                            log(
+                                f"Gemini model {model} returned a temporary API error "
+                                f"({safe_detail}); retrying that same model."
+                            )
+                        time.sleep(min(0.5 * attempt, 1.5))
                     elif model_index + 1 < len(models) and callable(log):
                         log(f"Gemini model {model} exhausted its retries; switching to {models[model_index + 1]}.")
         raise last_error or AIProviderError("Gemini did not return the required title and description.")
@@ -812,6 +825,8 @@ def _generate_valid_copy(transcript, creator_credit, config, log, provider_label
     last_error = None
     provider = str(config.get("provider", "")).strip().lower()
     max_generations = 3
+    # Give each model one corrected quality attempt before excluding it.
+    quality_failures = {}
     config.pop("_gemini_copy_excluded_models", None)
     config.pop("_gemini_copy_models", None)
     for generation_attempt in range(max_generations):
@@ -825,7 +840,9 @@ def _generate_valid_copy(transcript, creator_credit, config, log, provider_label
             raise AIProviderError("AI social-copy response was not a JSON object.")
         gemini_model_used = str(response.get("_gemini_model", "")).strip()
         if provider == "gemini" and gemini_model_used:
-            max_generations = max(max_generations, len(config.get("_gemini_copy_models", [])))
+            max_generations = max(
+                max_generations, 2 * len(config.get("_gemini_copy_models", []))
+            )
         title = _clean_title(response.get("title"))
         description = _clean_description(response.get("description"))
         hashtags = _ground_hashtags(_clean_hashtags(response.get("hashtags")), (context_transcript + " " + transcript).strip())
@@ -847,24 +864,39 @@ def _generate_valid_copy(transcript, creator_credit, config, log, provider_label
         except AIProviderError as exc:
             last_error = exc
             if provider == "gemini" and gemini_model_used and generation_attempt + 1 < max_generations:
-                excluded = set(config.get("_gemini_copy_excluded_models", []))
-                excluded.add(gemini_model_used)
-                config["_gemini_copy_excluded_models"] = sorted(excluded)
-                if callable(log):
+                quality_failures[gemini_model_used] = quality_failures.get(gemini_model_used, 0) + 1
+                if quality_failures[gemini_model_used] >= 2:
+                    excluded = set(config.get("_gemini_copy_excluded_models", []))
+                    excluded.add(gemini_model_used)
+                    config["_gemini_copy_excluded_models"] = sorted(excluded)
+                    if callable(log):
+                        log(
+                            f"Gemini model {gemini_model_used} failed two corrected-copy quality attempts; "
+                            "rotating to the next available model."
+                        )
+                elif callable(log):
                     log(
-                        f"Gemini model {gemini_model_used} produced title/description that failed grounding/quality checks; "
-                        "switching to the next available Gemini model."
+                        f"Gemini model {gemini_model_used} failed the first quality check; "
+                        "retrying that model once with explicit correction and transcript anchors."
                     )
             if generation_attempt + 1 < max_generations:
                 correction = str(exc)
-                if "title does not contain at least two concrete details" in str(exc).lower():
-                    anchors = _grounded_title_anchor_phrases((context_transcript + " " + transcript).strip(), highlight_reason)
+                error_text = str(exc).lower()
+                title_needs_anchor = (
+                    "title does not name a concrete detail" in error_text
+                    or "title does not contain at least" in error_text
+                    or "title that was too short" in error_text
+                )
+                if title_needs_anchor:
+                    anchors = _grounded_title_anchor_phrases(transcript, highlight_reason)
                     if anchors:
                         correction += (
-                            " Use at least two of these transcript-grounded anchor phrases in the title: "
-                            + ", ".join(f'"{phrase}"' for phrase in anchors)
-                            + ". Combine two distinct details into a concise natural headline; "
-                            "do not invent an action or outcome."
+                            " The title must be a specific 12+ character headline, not a vague label. "
+                            "Use one of these selected-clip evidence phrases naturally: "
+                            + "; ".join(f'"{phrase}"' for phrase in anchors[:5])
+                            + ". Select the phrase that best matches the actual selected beat; "
+                            "include a second concrete detail only when it fits naturally. "
+                            "Do not invent an action, result, or visual detail."
                         )
                 if callable(log):
                     log(

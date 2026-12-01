@@ -43,6 +43,8 @@ jobs:
           "pytest>=8"
           "fastapi>=0.115,<1.0"
           "uvicorn>=0.34,<1.0"
+          "tzlocal>=5.4.5,<6"
+          "tzdata>=2026.6"
       - name: Verify Windows no-ensurepip runtime bootstrap
         if: runner.os == 'Windows'
         shell: pwsh

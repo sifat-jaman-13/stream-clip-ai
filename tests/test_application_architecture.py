@@ -102,3 +102,18 @@ def test_activity_log_download_uses_authenticated_app_session():
     assert 'href="/api/log/download"' not in activity_page
     assert 'headers: { "X-Token": sessionToken }' in api
     assert "refreshSessionToken(token)" in api
+
+
+def test_activity_log_copy_and_clear_controls_are_authenticated_and_confirmed():
+    app = (ROOT / "dashboard" / "src" / "App.tsx").read_text(encoding="utf-8")
+    api = (ROOT / "dashboard" / "src" / "api.ts").read_text(encoding="utf-8")
+    workspace = (ROOT / "dashboard" / "src" / "workspace.ts").read_text(encoding="utf-8")
+    activity_page = app.split("function ActivityPage", 1)[1].split("function ActivityRow", 1)[0]
+    assert "Copy log" in activity_page
+    assert "apiGetText(\"/api/log/download\")" in activity_page
+    assert "Clear logs" in activity_page
+    assert "window.confirm(" in activity_page
+    assert 'workspace.clearLogs()' in activity_page
+    assert '"/api/log/clear"' in workspace
+    assert '"/api/log/clear"' in api
+    assert "navigator.clipboard.writeText(value)" in activity_page

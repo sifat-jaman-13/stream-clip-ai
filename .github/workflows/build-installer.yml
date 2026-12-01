@@ -94,15 +94,12 @@ jobs:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
           body: |
-            ## StreamSnip AI 4.3.25
+            ## StreamSnip AI 4.3.26
 
-            - Fix the Dashboard showing an idle session while independent Live Studio creator captures were active.
-            - Add per-creator capture start timestamps to the local API, preserve them during graceful stop, and clear them when capture workers finish.
-            - Show active creator names, elapsed time, and aggregate in-session clips/chunks on the Dashboard; sort capturing creators above idle profiles.
-            - Restore each saved Twitch/YouTube channel's framing and caption setup when it is selected again, without overwriting creator settings during capture start.
-            - Base Zernio schedules on verified internet time from independent HTTPS Date sources, plus the queue interval; send local wall time with the device's IANA timezone.
-            - Reject unavailable or disagreeing time sources rather than silently using an inaccurate system clock; keep the same instant across selected accounts and safe retries.
-            - Preserve the original single-source/VOD session workflow and parallel multi-creator capture support.
+            - Retry Gemini title-and-description generation three times, then try title-only generation twice. If Gemini still cannot provide usable copy, publish-ready fallback metadata uses selected-highlight words as the title and #clip #reels #shorts as the description; metadata failure alone no longer blocks an otherwise selected clip.
+            - Prevent generic “the player” wording in Gemini copy. Use a transcript-identified person name only when explicit; otherwise use the configured streamer handle.
+            - Add Activity Copy log, Download log, and confirmation-protected Clear logs controls. Copy and Download export redacted Activity entries; Clear logs resets Activity and diagnostic history without deleting user media or profiles.
+            - Install CPU ONNX Runtime for supported Python versions so Faster-Whisper can enable optional VAD filtering. This is independent of CUDA; Python 3.15 continues to omit ONNX Runtime where the optional wheel is unavailable.
 
             ### Install
             Download StreamSnipAI-Setup.exe and the matching StreamSnipAI-Setup.exe.sha256 asset. Verify the SHA-256 checksum before running the installer. The installer is currently unsigned.

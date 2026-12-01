@@ -53,7 +53,7 @@ def constant_time_text_equal(supplied, expected):
     return secrets.compare_digest(left, right)
 
 
-APP_VERSION = "4.3.25"
+APP_VERSION = "4.3.26"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -172,6 +172,7 @@ def ensure_runtime_dirs():
 
 _RUNTIME_LOG_SECRET_VALUES = set()
 _RUNTIME_LOG_SECRET_LOCK = threading.RLock()
+_RUNTIME_LOG_FILE_LOCK = threading.RLock()
 _RUNTIME_LOG_SECRET_ASSIGNMENT = re.compile(
     r"""(?i)(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|secret|token)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&]+)"""
 )
@@ -207,13 +208,14 @@ def _redact_runtime_log_message(message):
 
 
 def append_runtime_log(timestamp, message):
-    """Persist event timestamps only; detailed messages stay in the in-memory UI log."""
+    """Persist timestamp-only diagnostics; detailed messages remain in the redacted Activity buffer."""
     try:
-        with RUNTIME_LOG.open("a", encoding="utf-8") as handle:
-            # Never persist caller-provided text: it may contain URLs, credentials, or provider errors.
-            handle.write(f"{timestamp} [diagnostic event]\n")
+        with _RUNTIME_LOG_FILE_LOCK:
+            with RUNTIME_LOG.open("a", encoding="utf-8") as handle:
+                handle.write(f"{timestamp} [diagnostic event]\n")
     except OSError:
         pass
+
 
 ensure_runtime_dirs()
 
@@ -4193,10 +4195,11 @@ class Engine:
             post_copy = dict(post_copy)
             post_copy["provider"] = "built-in fallback"
             post_copy["needs_review"] = True
-        # Only complete provider-generated copy is AI-ready. Fallback copy is
-        # still saved with the video, but is routed to Manual Review.
+        # Validated provider copy and the explicit Gemini highlight-word fallback
+        # are publish-ready. Conservative transcript/built-in fallbacks remain in
+        # Manual Review, as do clips without sufficient transcript context.
         provider_name = str(post_copy.get("provider", "")).strip().lower()
-        generated_by_provider = bool(
+        copy_publish_ready = bool(
             ai_generation_succeeded
             and post_copy.get("title", "").strip()
             and post_copy.get("description", "").strip()
@@ -4204,7 +4207,7 @@ class Engine:
             and not provider_name.startswith("built-in")
             and provider_name not in {"transcript fallback", "fallback"}
         )
-        needs_review = not generated_by_provider
+        needs_review = not copy_publish_ready
         post_copy["needs_review"] = needs_review
         if needs_review:
             self.log(
@@ -6001,6 +6004,25 @@ class Core:
             append_runtime_log(timestamp, message)
             if len(self.logs) > 800:
                 del self.logs[:200]
+
+    def export_logs(self):
+        """Return the current redacted Activity history in display order."""
+        with self.lock:
+            return "".join(
+                f"[{timestamp}] {message}\n"
+                for _log_id, timestamp, message, _file_lock in self.logs
+            )
+
+    def clear_logs(self):
+        """Clear Activity history and timestamp-only runtime diagnostics, never user media."""
+        with self.lock:
+            self.logs.clear()
+            self.log_id = 0
+            with _RUNTIME_LOG_FILE_LOCK:
+                RUNTIME_LOG.parent.mkdir(parents=True, exist_ok=True)
+                RUNTIME_LOG.write_text("", encoding="utf-8")
+        return {"ok": True, "last_id": 0}
+
 
     def emit(self, kind, payload):
         if kind == "log":
@@ -7905,10 +7927,10 @@ class AppRoutes:
                     since, clip_offset, clip_tab, include_clips, clip_limit
                 ))
             if path == "/api/log/download":
-                if not RUNTIME_LOG.is_file():
-                    return self._send(200, b"", "text/plain; charset=utf-8")
-                return self._send(200, RUNTIME_LOG.read_bytes(), "text/plain; charset=utf-8",
-                                  extra_headers={"Content-Disposition": 'attachment; filename="streamsnip.log"'})
+                content = CORE.export_logs()
+                return self._send(200, content.encode("utf-8"), "text/plain; charset=utf-8",
+                                  extra_headers={"Content-Disposition": 'attachment; filename="streamsnip.log"',
+                                                 "Cache-Control": "private, no-store"})
             if path == "/api/words":
                 return self._send(200, {"text": read_custom_text(), "words": sorted(HYPE_WORDS), "phrases": sorted(HYPE_PHRASES)})
             if path in ("/assets/brand-logo.png", "/assets/app-icon.png"):
@@ -7972,6 +7994,8 @@ class AppRoutes:
                 return self._send(400, {"error": str(exc)})
             path = urllib.parse.urlparse(self.path).path
             try:
+                if path == "/api/log/clear":
+                    return self._send(200, CORE.clear_logs())
                 if path == "/api/client-log":
                     level = str(body.get("level", "info")).lower()
                     if level not in {"info", "error"}:

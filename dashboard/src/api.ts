@@ -229,6 +229,24 @@ export async function apiGet<T>(path: string): Promise<T> {
   return payload as T;
 }
 
+export async function apiGetText(path: string): Promise<string> {
+  let token = await getToken();
+  const send = (sessionToken: string) => fetch(path, {
+    cache: "no-store",
+    headers: { "X-Token": sessionToken },
+  });
+  let response = await send(token);
+  if (response.status === 403) {
+    token = await refreshSessionToken(token);
+    response = await send(token);
+  }
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(detail || ("Request failed (" + response.status + ")"));
+  }
+  return response.text();
+}
+
 type AppToastTone = "success" | "error" | "info";
 type AppToastDetail = { tone: AppToastTone; title: string; message?: string };
 
@@ -295,6 +313,7 @@ const actionLabels: Record<string, string> = {
 const quietSuccessPaths = new Set([
   "/api/settings", // Debounced autosave: keep the UI quiet unless it fails.
   "/api/client-log",
+  "/api/log/clear",
   "/api/quit", // The shutdown overlay is the success feedback for this action.
   "/api/window/open",
   "/api/window/closing",

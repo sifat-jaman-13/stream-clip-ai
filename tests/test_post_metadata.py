@@ -25,6 +25,62 @@ class PostMetadataTests(unittest.TestCase):
             ]}}]
         }
 
+    def test_copy_prompt_requires_transcript_name_or_streamer_handle_instead_of_generic_player(self):
+        prompt = post_metadata.build_copy_prompt(
+            "The player thought the car was safe, then it rolled down the hill.",
+            "@ohnepixel",
+        )
+        self.assertIn("Never call the streamer 'the player'", prompt)
+        self.assertIn("use the creator's name only when the transcript explicitly identifies it", prompt)
+        self.assertIn("@ohnepixel", prompt)
+
+    def test_gemini_failure_ships_transcript_title_with_default_description(self):
+        error = post_metadata.AIProviderError("HTTP 429 quota exceeded", quota=True)
+        transcript = (
+            "I'll spare you, bro. I'll spare you. Psych! Get that thought out of your head, "
+            "bro. Well, you're not running away, bro, huh? Everyone is laughing at the fake-out."
+        )
+        with patch.object(post_metadata, "_generate_valid_copy", side_effect=error), \
+             patch.object(post_metadata, "_provider_response", side_effect=error):
+            result = post_metadata.generate_social_copy(
+                transcript, "@ohnepixel",
+                {"provider": "gemini", "gemini_api_key": "test", "gemini_model": "gemini-3.1-flash-lite"},
+            )
+        self.assertTrue(result["title"])
+        self.assertEqual(result["description"], "#clip #reels #shorts")
+        self.assertFalse(result["needs_review"])
+
+    def test_gemini_uses_three_full_attempts_then_title_only_and_default_description(self):
+        temporary = post_metadata.AIProviderError("temporary Gemini service error", retryable=True)
+        title_response = {"title": "The Car Rolls Down the Hill"}
+        with patch.object(
+            post_metadata, "_provider_response",
+            side_effect=[temporary, temporary, temporary, title_response],
+        ) as request:
+            result = post_metadata.generate_social_copy(
+                self.transcript, "@ohnepixel",
+                {"provider": "gemini", "gemini_api_key": "test", "gemini_model": "gemini-3.1-flash-lite"},
+            )
+        self.assertEqual(request.call_count, 4)
+        self.assertIn("DESCRIPTION AND HASHTAGS ARE NOT REQUIRED", request.call_args.args[0])
+        self.assertEqual(result["title"], title_response["title"])
+        self.assertEqual(result["description"], "#clip #reels #shorts")
+        self.assertFalse(result["needs_review"])
+
+    def test_generic_player_reference_uses_transcript_name_or_creator_handle(self):
+        self.assertEqual(
+            post_metadata._replace_generic_player_reference(
+                "The player makes a risky move.", "The player", "Peter", "@ohnepixel"
+            ),
+            "Peter makes a risky move.",
+        )
+        self.assertEqual(
+            post_metadata._replace_generic_player_reference(
+                "The player makes a risky move.", "The player", "", "@ohnepixel"
+            ),
+            "ohnepixel makes a risky move.",
+        )
+
     def test_copy_prompt_separates_selected_clip_from_five_minute_context(self):
         prompt = post_metadata.build_copy_prompt(
             "Crow should not be your mod.",
@@ -164,16 +220,17 @@ class PostMetadataTests(unittest.TestCase):
             "I'll spare you, bro. I'll spare you. Psych! Get that thought out of your head, "
             "bro. Well, you're not running away, bro, huh? Everyone is laughing at the fake-out."
         )
-        with patch.object(post_metadata, "_generate_valid_copy", side_effect=primary) as generate:
+        with patch.object(post_metadata, "_generate_valid_copy", side_effect=primary) as generate, \
+             patch.object(post_metadata, "_provider_response", side_effect=primary):
             result = post_metadata.generate_social_copy(
                 transcript, "@creator",
                 {"provider": "gemini", "gemini_api_key": "test", "gemini_model": "gemini-3.1-flash-lite"},
             )
         self.assertEqual(generate.call_count, 1)
-        self.assertEqual(result["provider"], "transcript fallback")
-        self.assertTrue(result["needs_review"])
+        self.assertEqual(result["provider"], "highlight-word fallback")
+        self.assertFalse(result["needs_review"])
         self.assertIn("Psych", result["title"])
-        self.assertTrue(result["description"])
+        self.assertEqual(result["description"], "#clip #reels #shorts")
         self.assertNotEqual(result["title"], "A Stream Moment Needs Review")
 
     def test_gemini_uses_exact_model_selected_in_settings(self):
@@ -386,11 +443,11 @@ class PostMetadataTests(unittest.TestCase):
         temporary = post_metadata.AIProviderError("Gemini model rotation failed after all available models", retryable=True)
         with patch.object(post_metadata, "_provider_response", side_effect=temporary) as request:
             result = post_metadata.generate_social_copy(self.transcript, "", config)
-        self.assertEqual(result["provider"], "transcript fallback")
-        self.assertTrue(result["needs_review"])
+        self.assertEqual(result["provider"], "highlight-word fallback")
+        self.assertFalse(result["needs_review"])
         self.assertTrue(result["title"])
-        self.assertTrue(result["description"])
-        self.assertEqual(request.call_count, 1)
+        self.assertEqual(result["description"], "#clip #reels #shorts")
+        self.assertEqual(request.call_count, 5)
         self.assertEqual(request.call_args.args[1].get("provider"), "gemini")
 
     def test_ollama_uses_selected_installed_model_and_json_mode(self):
@@ -708,13 +765,14 @@ class PostMetadataTests(unittest.TestCase):
         )
         failures = [post_metadata.AIProviderError("Gemini unavailable"),
                    post_metadata.AIProviderError("Ollama offline")]
-        with patch.object(post_metadata, "_generate_valid_copy", side_effect=failures):
+        with patch.object(post_metadata, "_generate_valid_copy", side_effect=failures), \
+             patch.object(post_metadata, "_provider_response", side_effect=failures[0]):
             result = post_metadata.generate_social_copy(
                 transcript, "@ohnepixel", {"provider": "gemini"}, highlight_reason=reason
             )
         self.assertEqual(result["title"], "This Vehicle Cannot Stash Outfits Like a Car")
-        self.assertIn("stash outfits", result["description"].lower())
-        self.assertTrue(result["needs_review"])
+        self.assertEqual(result["description"], "#clip #reels #shorts")
+        self.assertFalse(result["needs_review"])
 
     def test_highlight_reason_fallback_is_specific_and_publish_ready(self):
         transcript = (

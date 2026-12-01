@@ -1,3 +1,23 @@
+## [4.3.26] - 2026-12-02
+
+### Gemini metadata fallback
+- Retry full Gemini title-and-description generation up to three times, then request a grounded title-only result up to two times.
+- If Gemini cannot provide usable copy, use selected-highlight words as the title and #clip #reels #shorts as the description. A metadata-generation failure alone no longer sends an otherwise selected clip to Manual Review.
+- Tell Gemini not to call the streamer “the player”; use a person’s name only when the transcript explicitly identifies it, otherwise use the configured streamer handle.
+- Keep non-Gemini provider failures and clips with missing/insufficient transcript context in Manual Review.
+
+### Activity and diagnostics
+- Add Copy log, Download log, and confirmation-protected Clear logs controls to Activity.
+- Copy and Download export the actual redacted Activity entries. Clear logs resets the in-memory Activity history and timestamp-only diagnostic file without touching clips, source recordings, saved creators, or credentials.
+- Protect log clearing with the local app session token and prevent stale polling responses from restoring cleared entries.
+
+### Speech runtime
+- Include the CPU onnxruntime package for supported Python versions so Faster-Whisper can enable its optional VAD filter. This is independent of CUDA/RTX support; Python 3.15 continues to omit the optional ONNX package where no supported wheel is available.
+
+### Verification
+- Python suite: **577 passed, 38 subtests passed**.
+- Dashboard: **34 tests passed**, lint **0 warnings / 0 errors**, TypeScript production build passed.
+
 ## [4.3.25] - 2026-12-02
 
 ### Zernio internet-time scheduling

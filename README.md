@@ -22,13 +22,14 @@ StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.25** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+**Current release: 4.3.26** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
 
-### What's new in 4.3.25
+### What's new in 4.3.26
 
-- **Dashboard live state:** independent Live Studio creator captures keep the Dashboard active and update elapsed time plus aggregate in-session clip/chunk totals. Capturing creators appear before idle saved profiles in Creator activity.
-- **Restore a saved channel setup:** select the same Twitch or YouTube channel again and Live Studio reloads that channel's saved facecam/game framing, crop, output ratio, and caption settings. The normalized channel URL identifies the profile, so an equivalent URL or a stale remembered creator ID does not silently load another creator's setup.
-- **Schedule from current internet time:** **Schedule** and **Auto schedule** read the current UTC time from Cloudflare and Google HTTPS `Date` headers, add the queue interval once, and send Zernio the resulting local wall-clock time plus the device's IANA timezone. If both sources respond, they must agree within five seconds; one verified source is accepted if the other is unavailable. If neither is available or both disagree, scheduling stops rather than using an unreliable PC clock. All destinations for one clip and safe retries keep the same scheduled instant. Immediate **Post** is unchanged.
+- **Gemini fallback no longer blocks selected clips for missing descriptions:** retry full copy three times, then title-only twice. If both fail, use selected-highlight words as the title and #clip #reels #shorts as the description. A metadata outage alone does not force Manual Review.
+- **Creator-aware wording:** Gemini is told not to call the streamer “the player”; it uses an explicitly identified transcript name or the configured streamer handle.
+- **Activity log controls:** copy the complete redacted Activity log, download it, or clear it after confirmation. Clearing logs does not delete clips, source recordings, creator profiles, or credentials.
+- **Optional speech VAD dependency:** supported Python runtimes now install CPU ONNX Runtime so Faster-Whisper can use its optional VAD filter. This is separate from CUDA and does not replace the GPU transcription runtime.
 
 The native desktop shell runs as a single app instance, opens one embedded WebView2 window (not a separate browser), and uses the same local `Library` database for saved creators, clips, accounts, and schedules. Launching it again focuses the existing window. The WebView bridge exposes only its close action; **Quit** (without a blocking confirmation dialog) and the Windows **X** request backend shutdown asynchronously. The shell exits when the backend stops and force-terminates its process tree after a bounded grace period if cleanup hangs.
 

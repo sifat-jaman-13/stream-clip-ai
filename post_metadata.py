@@ -29,8 +29,12 @@ def build_copy_prompt(transcript, creator_credit="", correction="", viral_score=
     credit = str(creator_credit or "").strip()
     creator_note = (
         f"Known creator credit: {credit}. The app adds this credit separately; do not repeat it. "
-        "Do not invent any other names.\n"
-        if credit else ""
+        "Never call the streamer 'the player'. use the creator's name only when the transcript explicitly identifies it; "
+        f"otherwise use the streamer handle {credit.lstrip('@')!r}. Do not invent any other names.\n"
+        if credit else (
+            "Never call the streamer 'the player'. Use a person's name only when the transcript explicitly identifies it; "
+            "otherwise use a neutral reference. Do not invent names.\n"
+        )
     )
     correction_note = (
         "\nCORRECTION REQUIRED FROM YOUR PREVIOUS RESPONSE: " + str(correction).strip() +
@@ -797,6 +801,93 @@ def social_copy_provider_configured(config):
     return False
 
 
+def _replace_generic_player_reference(value, generic_reference="the player", transcript_name="", creator_handle=""):
+    """Replace a generic streamer label only with an explicit transcript name or configured handle."""
+    text = str(value or "")
+    replacement = str(transcript_name or "").strip()
+    if not replacement:
+        replacement = str(creator_handle or "").strip().lstrip("@")
+    if not replacement:
+        return text
+    pattern = re.compile(re.escape(str(generic_reference or "the player").strip()), re.I)
+    return pattern.sub(replacement, text)
+
+
+def _transcript_person_name(transcript):
+    """Recognize only explicit self-identification; avoid guessing from arbitrary capitalized words."""
+    source = str(transcript or "")
+    patterns = (
+        r"\bmy name is\s+([A-Z][a-z]{1,20})\b",
+        r"\bI am\s+([A-Z][a-z]{1,20})\b",
+        r"\bI\'m\s+([A-Z][a-z]{1,20})\b",
+        r"\bcall me\s+([A-Z][a-z]{1,20})\b",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, source)
+        if match:
+            name = match.group(1)
+            if name.casefold() not in {"here", "going", "trying", "just", "not", "the", "so"}:
+                return name
+    return ""
+
+
+def _highlight_words_title(transcript, creator_credit="", highlight_reason=""):
+    """Build a concise fallback headline from selected-beat evidence, never invented story copy."""
+    reason_copy = _highlight_reason_review_copy(transcript, creator_credit, highlight_reason)
+    if reason_copy and reason_copy.get("title"):
+        return _clean_title(reason_copy["title"])
+    fallback = build_transcript_fallback(transcript, creator_credit, highlight_reason)
+    title = _clean_title(fallback.get("title", ""))
+    if title and title.casefold() not in {"a moment from the stream", "a moment from the streamer stream"}:
+        return title
+    anchors = _grounded_title_anchor_phrases(transcript, highlight_reason)
+    if anchors:
+        candidate = _fallback_title_case(anchors[0])
+        if len(candidate) >= 12:
+            return candidate[:95].rstrip(" .,:;!?-")
+    if title and title.casefold() not in {"a moment from the stream", "a moment from the streamer stream"}:
+        return title
+    handle = str(creator_credit or "").strip().lstrip("@")
+    return (handle + " Highlight") if handle else "Stream Highlight"
+
+
+def _generate_title_only(transcript, creator_credit, config, log, viral_score=None,
+                         highlight_reason="", context_transcript=""):
+    """Try two title-only generations after full title/description generation fails."""
+    provider = str(config.get("provider", "gemini")).strip().lower()
+    if provider != "gemini":
+        return ""
+    evidence = (str(context_transcript or "") + " " + str(transcript or "")).strip()
+    prompt = build_copy_prompt(
+        transcript, creator_credit, viral_score=viral_score,
+        highlight_reason=highlight_reason, context_transcript=context_transcript,
+    ) + (
+        "\nDESCRIPTION AND HASHTAGS ARE NOT REQUIRED. Return a title only. "
+        'Return ONLY JSON with this exact shape: {"title":"..."}. '
+        "The title must be grounded in the selected clip transcript, 12–100 characters, "
+        "and must not call the streamer \'the player\'.\n"
+    )
+    for attempt in range(1, 3):
+        try:
+            if callable(log):
+                log(f"Gemini title-only fallback (attempt {attempt}/2).")
+            response = _provider_response(prompt, config, log=log)
+            title = _clean_title(response.get("title") if isinstance(response, dict) else "")
+            if len(title) < 12:
+                raise AIProviderError("Gemini title-only response was too short.")
+            anchors = _grounding_tokens(evidence)
+            title_tokens = _grounding_tokens(title)
+            if not title_tokens.intersection(anchors):
+                raise AIProviderError("Gemini title-only response was not grounded in the selected transcript.")
+            name = _transcript_person_name(evidence)
+            title = _replace_generic_player_reference(title, "the player", name, creator_credit)
+            return title
+        except AIProviderError as exc:
+            if callable(log):
+                log(f"Gemini title-only attempt {attempt}/2 failed: {str(exc)[:140]}.")
+    return ""
+
+
 def _generate_valid_copy(transcript, creator_credit, config, log, provider_label,
                          viral_score=None, highlight_reason="", context_transcript=""):
     correction = ""
@@ -814,7 +905,20 @@ def _generate_valid_copy(transcript, creator_credit, config, log, provider_label
             viral_score=viral_score, highlight_reason=highlight_reason,
             context_transcript=context_transcript,
         )
-        response = _provider_response(prompt, config, log=log)
+        try:
+            response = _provider_response(prompt, config, log=log)
+        except AIProviderError as exc:
+            last_error = exc
+            if provider != "gemini" or generation_attempt + 1 >= max_generations:
+                raise
+            correction = str(exc)
+            generation_attempt += 1
+            if callable(log):
+                log(
+                    f"Gemini title-and-description request failed; retrying complete metadata "
+                    f"generation {generation_attempt + 1}/{max_generations} ({str(exc)[:120]})."
+                )
+            continue
         if not isinstance(response, dict):
             raise AIProviderError("AI social-copy response was not a JSON object.")
         gemini_model_used = str(response.get("_gemini_model", "")).strip()
@@ -824,6 +928,9 @@ def _generate_valid_copy(transcript, creator_credit, config, log, provider_label
             )
         title = _clean_title(response.get("title"))
         description = _clean_description(response.get("description"))
+        transcript_name = _transcript_person_name((context_transcript + " " + transcript).strip())
+        title = _replace_generic_player_reference(title, "the player", transcript_name, creator_credit)
+        description = _replace_generic_player_reference(description, "the player", transcript_name, creator_credit)
         hashtags = _ground_hashtags(_clean_hashtags(response.get("hashtags")), (context_transcript + " " + transcript).strip())
         try:
             if len(title) < 12:
@@ -934,32 +1041,65 @@ def generate_social_copy(transcript, creator_credit, config, log=lambda _message
             context_transcript=context_transcript,
         )
     except AIProviderError as primary_error:
-        # Gemini is the configured metadata provider. Its own complete model
-        # rotation must finish before we fall back to conservative review copy;
-        # do not silently switch to Ollama or another provider.
-        if provider == "gemini" and callable(log):
-            log(
-                f"Gemini title/description generation failed after trying its available text models "
-                f"({str(primary_error)[:180]}). Keeping this clip in Manual Review."
-            )
+        if provider != "gemini":
+            try:
+                review_copy = build_transcript_fallback(transcript, creator_credit, highlight_reason)
+            except Exception:
+                review_copy = build_metadata_failure_copy(creator_credit)
+            review_copy = dict(review_copy)
+            review_copy["provider"] = "transcript fallback"
+            review_copy["needs_review"] = True
+            if callable(log):
+                log(
+                    f"Primary {provider or 'AI'} metadata provider failed ({str(primary_error)[:140]}). "
+                    "Created transcript-grounded review copy; manual review is still required."
+                )
+            return review_copy
 
-        # Always produce a concrete transcript-based title and description if
-        # every AI provider is unavailable. Mark it for human review so it can
-        # never be mistaken for approved AI copy or sent to Zernio automatically.
-        try:
-            review_copy = build_transcript_fallback(transcript, creator_credit, highlight_reason)
-        except Exception:
-            review_copy = build_metadata_failure_copy(creator_credit)
-        review_copy = dict(review_copy)
-        review_copy["provider"] = "transcript fallback"
-        review_copy["needs_review"] = True
-        if callable(log):
-            detail = f"Primary provider failed: {str(primary_error)[:140]}."
-            log(
-                detail + " Created transcript-grounded review copy so title/description are present; "
-                "manual review is required before publishing."
+        # Once all three full-copy attempts fail, make two title-only attempts.
+        title_only = ""
+        if provider == "gemini":
+            title_only = _generate_title_only(
+                transcript, creator_credit, config, log,
+                viral_score=viral_score, highlight_reason=highlight_reason,
+                context_transcript=context_transcript,
             )
-        return review_copy
+        if title_only:
+            result = {
+                "title": title_only,
+                "description": "#clip #reels #shorts",
+                "hashtags": [],
+                "provider": "Gemini title-only fallback",
+                "needs_review": False,
+            }
+            if creator_credit:
+                result["creator_credit"] = str(creator_credit)
+            if callable(log):
+                log("Gemini supplied a grounded title without a description; using the default hashtags description.")
+            return result
+
+        # When metadata generation is unavailable, use detected highlight words as
+        # the headline and a stable platform-neutral description. A metadata outage
+        # alone must not send a valid, already-selected clip to Manual Review.
+        title = _highlight_words_title(transcript, creator_credit, highlight_reason)
+        transcript_name = _transcript_person_name(evidence_transcript)
+        title = _replace_generic_player_reference(title, "the player", transcript_name, creator_credit)
+        result = {
+            "title": title,
+            "description": "#clip #reels #shorts",
+            "hashtags": [],
+            "provider": "highlight-word fallback",
+            "needs_review": False,
+        }
+        if creator_credit:
+            result["creator_credit"] = str(creator_credit)
+        if callable(log):
+            log(
+                f"Gemini title/description generation failed ({str(primary_error)[:140]}). "
+                "Using selected-highlight words as the title and #clip #reels #shorts as the description; "
+                "metadata failure alone will not block publishing."
+            )
+        return result
 
 
 def build_metadata_failure_copy(creator_credit=""):

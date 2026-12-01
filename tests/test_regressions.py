@@ -1211,6 +1211,22 @@ class RegressionTests(unittest.TestCase):
                 self.assertNotIn(secret, engine.logs[0][2])
                 self.assertNotIn(secret, autoclip.RUNTIME_LOG.read_text(encoding="utf-8"))
 
+    def test_activity_clear_logs_resets_memory_and_truncates_runtime_log(self):
+        engine = object.__new__(autoclip.Core)
+        engine.lock = threading.RLock()
+        engine.logs = [(7, "12:34:56", "old activity", None)]
+        engine.log_id = 7
+        self.assertIn("old activity", engine.export_logs())
+        with tempfile.TemporaryDirectory() as directory:
+            log_path = Path(directory) / "streamsnip.log"
+            log_path.write_text("old diagnostic line\\n", encoding="utf-8")
+            with patch.object(autoclip, "RUNTIME_LOG", log_path):
+                result = engine.clear_logs()
+                self.assertEqual(result, {"ok": True, "last_id": 0})
+                self.assertEqual(engine.logs, [])
+                self.assertEqual(engine.log_id, 0)
+                self.assertEqual(log_path.read_text(encoding="utf-8"), "")
+
     def test_gemini_cache_identifier_is_random_and_not_derived_from_the_api_key(self):
         secret = "gemini-provider-private-key"
         with patch.dict(ai_highlights._GEMINI_CACHE_IDS, clear=True):

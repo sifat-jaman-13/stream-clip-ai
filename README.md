@@ -24,6 +24,12 @@ The goal is not to promise viral results or publish everything automatically. Th
 
 **Current release: 4.3.25** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
 
+### What's new in 4.3.25
+
+- **Dashboard live state:** independent Live Studio creator captures keep the Dashboard active and update elapsed time plus aggregate in-session clip/chunk totals. Capturing creators appear before idle saved profiles in Creator activity.
+- **Restore a saved channel setup:** select the same Twitch or YouTube channel again and Live Studio reloads that channel's saved facecam/game framing, crop, output ratio, and caption settings. The normalized channel URL identifies the profile, so an equivalent URL or a stale remembered creator ID does not silently load another creator's setup.
+- **Schedule from current internet time:** **Schedule** and **Auto schedule** read the current UTC time from Cloudflare and Google HTTPS `Date` headers, add the queue interval once, and send Zernio the resulting local wall-clock time plus the device's IANA timezone. If both sources respond, they must agree within five seconds; one verified source is accepted if the other is unavailable. If neither is available or both disagree, scheduling stops rather than using an unreliable PC clock. All destinations for one clip and safe retries keep the same scheduled instant. Immediate **Post** is unchanged.
+
 The native desktop shell runs as a single app instance, opens one embedded WebView2 window (not a separate browser), and uses the same local `Library` database for saved creators, clips, accounts, and schedules. Launching it again focuses the existing window. The WebView bridge exposes only its close action; **Quit** (without a blocking confirmation dialog) and the Windows **X** request backend shutdown asynchronously. The shell exits when the backend stops and force-terminates its process tree after a bounded grace period if cleanup hangs.
 
 ## Screenshots

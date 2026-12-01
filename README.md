@@ -22,7 +22,7 @@ StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.24** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+**Current release: 4.3.25** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
 
 The native desktop shell runs as a single app instance, opens one embedded WebView2 window (not a separate browser), and uses the same local `Library` database for saved creators, clips, accounts, and schedules. Launching it again focuses the existing window. The WebView bridge exposes only its close action; **Quit** (without a blocking confirmation dialog) and the Windows **X** request backend shutdown asynchronously. The shell exits when the backend stops and force-terminates its process tree after a bounded grace period if cleanup hangs.
 
@@ -75,7 +75,7 @@ The scoring model reads transcript text; it does **not** inspect the video frame
 | Captions | Configure subtitle mode, animation, font, colour, placement, creator credit, and tag per creator |
 | Clip Library | Preview, inspect, edit metadata, download, open the shared output folder, and bulk-manage rendered clips |
 | Scheduled | Track Zernio-confirmed scheduled posts and completed publishing history, displayed in the device's local time |
-| Publisher | Connect up to five Zernio API-key slots, discover accounts, choose publishing destinations, and schedule using the PC clock plus its regional timezone |
+| Publisher | Connect up to five Zernio API-key slots, discover accounts, choose publishing destinations, and schedule from verified internet time in the PC's regional timezone |
 | Settings | Manage workspace appearance, shared media folders, and general application housekeeping. AI and transcription setup live in Live Studio. |
 | Hype words | Edit local scoring phrases; these phrases affect ranking only and are not inserted into captions or post copy |
 | Activity and Help | Review engine events and use the in-app setup/troubleshooting guide |
@@ -173,7 +173,7 @@ StreamSnip AI uses your own Zernio integration for social publishing. The curren
 
 **TikTok is not a supported destination in the current Zernio integration.** Do not assume that connecting a Zernio account enables every platform.
 
-You can publish a ready clip immediately with **Post**, schedule it with **Schedule**, or use **Auto schedule** for the ready queue. Scheduled times are calculated from the PC's current system clock plus the configured queue interval and sent to Zernio as local wall time with the device's IANA regional timezone (for example, `Asia/Dhaka`). All selected accounts for one clip receive the same instant; a safe retry preserves the original time and timezone. Keep Windows date/time and regional settings correct for accurate scheduling. Optional auto-posting can submit eligible clips after processing when enabled. Review-marked clips are blocked until their metadata is approved.
+You can publish a ready clip immediately with **Post**, schedule it with **Schedule**, or use **Auto schedule** for the ready queue. Scheduled times start from internet time read from two independent HTTPS Date headers (Cloudflare and Google), then add the configured queue interval. The result is sent to Zernio as local wall time with the device's IANA regional timezone (for example, `Asia/Dhaka`). If only one time source responds, it is used; if neither responds or both differ by more than five seconds, scheduling stops with an error rather than silently using an inaccurate PC clock. All selected accounts for one clip receive the same instant; a safe retry preserves the original time and timezone. Keep Windows regional settings correct. Optional auto-posting can submit eligible clips after processing when enabled. Review-marked clips are blocked until their metadata is approved.
 
 A clip moves to **Scheduled** only after Zernio confirms that a destination accepted the scheduled post. Completed posts are shown with **Posted** status. Failed or pending submissions are not reported as successful. Account availability, upload limits, API quotas, and delivery errors are controlled by Zernio and the destination platforms. Five API-key slots do not necessarily mean five separate quotas or workspaces.
 

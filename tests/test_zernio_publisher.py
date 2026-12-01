@@ -554,6 +554,89 @@ def test_scheduled_request_uses_device_clock_plus_queue_interval_in_iana_region(
     assert "+00:00" not in requests[0]["scheduledFor"]
 
 
+def test_utc_now_uses_agreed_https_date_headers_from_independent_time_sources(monkeypatch):
+    dates = iter([
+        "Tue, 01 Dec 2026 19:37:24 GMT",
+        "Tue, 01 Dec 2026 19:37:26 GMT",
+    ])
+    requests = []
+
+    class Response:
+        def __init__(self, date):
+            self.headers = {"Date": date}
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def info(self):
+            return self
+
+    def fake_safe_urlopen(request, timeout):
+        requests.append((request.full_url, request.get_method(), timeout))
+        return Response(next(dates))
+
+    monkeypatch.setattr(zernio_poster, "safe_urlopen", fake_safe_urlopen)
+    now = zernio_poster._utc_now()
+
+    assert now == dt.datetime(2026, 12, 1, 19, 37, 25, tzinfo=dt.timezone.utc)
+    assert requests == [
+        ("https://www.cloudflare.com/", "HEAD", 3),
+        ("https://www.google.com/generate_204", "HEAD", 3),
+    ]
+
+
+def test_utc_now_accepts_one_verified_https_clock_when_the_other_is_unavailable(monkeypatch):
+    class Response:
+        headers = {"Date": "Tue, 01 Dec 2026 19:37:24 GMT"}
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def info(self):
+            return self
+
+    def fake_safe_urlopen(request, timeout):
+        if request.full_url == "https://www.cloudflare.com/":
+            return Response()
+        raise OSError("network path unavailable")
+
+    monkeypatch.setattr(zernio_poster, "safe_urlopen", fake_safe_urlopen)
+    assert zernio_poster._utc_now() == dt.datetime(
+        2026, 12, 1, 19, 37, 24, tzinfo=dt.timezone.utc,
+    )
+
+
+def test_utc_now_rejects_missing_or_disagreeing_internet_time(monkeypatch):
+    monkeypatch.setattr(
+        zernio_poster, "safe_urlopen",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("offline")),
+    )
+    with pytest.raises(RuntimeError, match="current internet time"):
+        zernio_poster._utc_now()
+
+    dates = iter([
+        "Tue, 01 Dec 2026 19:37:24 GMT",
+        "Tue, 01 Dec 2026 19:37:40 GMT",
+    ])
+
+    class Response:
+        def __init__(self, date):
+            self.headers = {"Date": date}
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def info(self):
+            return self
+
+    monkeypatch.setattr(
+        zernio_poster, "safe_urlopen",
+        lambda *_args, **_kwargs: Response(next(dates)),
+    )
+    with pytest.raises(RuntimeError, match="disagree"):
+        zernio_poster._utc_now()
+
+
 def test_persistent_idempotency_reuses_uuid_schedule_and_uploaded_media(monkeypatch, tmp_path):
     video = tmp_path / "clip.mp4"
     video.write_bytes(b"video")

@@ -1505,7 +1505,7 @@ function ClipLibraryPage({ workspace, published, navigate, query, setQuery, sele
       </div>
     </div> : null}
     {confirmAutoSchedule && !published ? <div className="inline-confirm" role="alert">
-      <span>Schedule all {quantity(workspace.state.ready_total ?? workspace.state.clip_total, "ready clip")} through the enabled Zernio accounts? The default spacing is 5 minutes when no interval is configured. Times use this device's current clock and {DEVICE_TIME_ZONE}. Clips move here only after Zernio confirms acceptance.</span>
+      <span>Schedule all {quantity(workspace.state.ready_total ?? workspace.state.clip_total, "ready clip")} through the enabled Zernio accounts? The default spacing is 5 minutes when no interval is configured. Times use verified internet time and {DEVICE_TIME_ZONE}. Clips move here only after Zernio confirms acceptance.</span>
       <Button kind="primary" size="small" onClick={() => void autoSchedule()} disabled={postingBlocked}>Schedule all</Button>
       <Button size="small" onClick={() => setConfirmAutoSchedule(false)}>Cancel</Button>
     </div> : null}
@@ -1558,12 +1558,12 @@ function PublishingPage({ workspace, clip, bulkNames, busy, post, openLibrary }:
     else if (clip) await post("publish-one", "/api/publishing/publish-one", { name: clip.name, title, description, account_refs: accountRefs });
   };
   return <div className="page-stack">
-    <PageHeading title="Publisher" description={"Manage Zernio connections and schedule posts using this device's current clock and " + DEVICE_TIME_ZONE + "."} actions={<Button onClick={() => void workspace.refreshPublishing()}><RefreshCw size={15} />Refresh status</Button>} />
+    <PageHeading title="Publisher" description={"Manage Zernio connections and schedule posts from internet time in " + DEVICE_TIME_ZONE + "."} actions={<Button onClick={() => void workspace.refreshPublishing()}><RefreshCw size={15} />Refresh status</Button>} />
     <div className="publishing-layout">
       <div className="publishing-main">
         <MultiZernioConnections workspace={workspace} />
         <Panel title="Publisher defaults" description="These options apply to Zernio jobs.">
-          <div className="settings-grid"><Field label="YouTube visibility"><select value={visibility} onChange={(event) => setVisibility(event.target.value)}><option value="public">Public</option><option value="unlisted">Unlisted</option><option value="private">Private</option></select></Field><Field label="Queue interval (minutes)" hint={`Scheduled jobs use this device's current clock and regional timezone (${DEVICE_TIME_ZONE}) plus this interval. When set to 0, Auto schedule uses 5 minutes; per-video Publish sends immediately. Zernio controls account and workspace limits.`}><input type="number" min="0" step="1" value={schedule} onChange={(event) => setSchedule(event.target.value)} onBlur={() => setSchedule(String(Math.round(Math.max(0, Number(schedule) || 0))))} /></Field></div>
+          <div className="settings-grid"><Field label="YouTube visibility"><select value={visibility} onChange={(event) => setVisibility(event.target.value)}><option value="public">Public</option><option value="unlisted">Unlisted</option><option value="private">Private</option></select></Field><Field label="Queue interval (minutes)" hint={`Scheduled jobs use verified internet time plus this interval, displayed in the device's regional timezone (${DEVICE_TIME_ZONE}). If internet time cannot be confirmed, scheduling stops instead of using an inaccurate clock. When set to 0, Auto schedule uses 5 minutes; per-video Publish sends immediately.`}><input type="number" min="0" step="1" value={schedule} onChange={(event) => setSchedule(event.target.value)} onBlur={() => setSchedule(String(Math.round(Math.max(0, Number(schedule) || 0))))} /></Field></div>
           <Toggle checked={autoPost} onChange={(value) => setAutoPostDraft({ value, base: Boolean(pub.auto_post) })} label="Automatically submit finished clips" description="When enabled, every new finished clip is sent to each account enabled above. The saved title and description go with the same video through each selected connection's own API key." />
           <div className="form-actions"><Button kind="primary" onClick={() => void saveSettings()} disabled={!!busy}><Check size={15} />Save Publisher defaults</Button></div>
         </Panel>

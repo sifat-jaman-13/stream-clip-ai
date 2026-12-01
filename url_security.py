@@ -109,7 +109,7 @@ def resolve_url_addresses(
     parsed_addresses = [ipaddress.ip_address(address) for address in addresses]
     if local_http:
         if any(
-            address.is_global
+            not (address.is_private or address.is_loopback)
             or address.is_multicast
             or address.is_unspecified
             or address.is_reserved
@@ -117,7 +117,7 @@ def resolve_url_addresses(
             for address in parsed_addresses
         ):
             raise SafeURLValidationError(
-                "The local provider hostname resolved outside an allowed private network (link-local targets are blocked)."
+                "The local provider hostname must resolve only to private or loopback addresses (link-local targets are blocked)."
             )
     elif any(not address.is_global for address in parsed_addresses):
         raise SafeURLValidationError("The endpoint must resolve exclusively to public IP addresses.")
@@ -232,6 +232,15 @@ class _PinnedHTTPConnection(http.client.HTTPConnection):
         )
 
 
+def _create_secure_ssl_context() -> ssl.SSLContext:
+    """Create a certificate-verifying TLS context that cannot negotiate pre-TLS-1.2."""
+    context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.verify_mode = ssl.CERT_REQUIRED
+    context.check_hostname = True
+    return context
+
+
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
     def __init__(self, host, *args, pinned_addresses=(), **kwargs):
         self._pinned_addresses = tuple(pinned_addresses)
@@ -240,7 +249,12 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
     def connect(self):
         if self._tunnel_host:
             raise SafeURLValidationError("Proxy tunnels are not permitted for protected requests.")
-        context = self._context or ssl.create_default_context()
+        context = self._context or _create_secure_ssl_context()
+        # Also harden any context injected through urllib's HTTPS handler.
+        if context.minimum_version < ssl.TLSVersion.TLSv1_2:
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.verify_mode = ssl.CERT_REQUIRED
+        context.check_hostname = True
         self.sock = _connect_pinned(
             host=self.host,
             port=self.port,

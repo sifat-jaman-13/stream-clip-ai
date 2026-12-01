@@ -143,6 +143,16 @@ class ServiceRequestAdapter:
 MAX_REQUEST_BODY_BYTES = 400_000
 
 
+def constant_time_equal(supplied, expected) -> bool:
+    """Compare arbitrary header strings as UTF-8 bytes; non-ASCII input is a safe mismatch."""
+    try:
+        supplied_bytes = str(supplied or "").encode("utf-8", errors="strict")
+        expected_bytes = str(expected or "").encode("utf-8", errors="strict")
+    except (UnicodeError, TypeError, ValueError):
+        return False
+    return secrets.compare_digest(supplied_bytes, expected_bytes)
+
+
 async def read_request_body_limited(request: Request, limit: int = MAX_REQUEST_BODY_BYTES):
     """Read a request body without buffering more than the configured limit.
 
@@ -180,14 +190,21 @@ def create_app(
     clip_regex: Pattern[str],
     product_name: str,
     version: str,
+    session_bootstrap_secret: str = "",
+    native_host: bool | None = None,
 ) -> FastAPI:
     """Build the local-only ASGI application around StreamSnip's app services."""
+    session_bootstrap_secret = str(
+        session_bootstrap_secret or os.environ.get("STREAMSNIP_SESSION_BOOTSTRAP_SECRET", "")
+    )
+    if native_host is None:
+        native_host = os.environ.get("STREAMSNIP_NATIVE_HOST", "").strip() == "1"
     app = FastAPI(
         title=f"{product_name} local API",
         version=version,
-        docs_url="/api/docs",
+        docs_url=None,
         redoc_url=None,
-        openapi_url="/api/openapi.json",
+        openapi_url=None,
     )
 
     @app.middleware("http")
@@ -212,19 +229,29 @@ def create_app(
 
         path = request.url.path
         if path == "/api/session":
-            # WebView2 may omit Fetch Metadata for loopback requests. Require
-            # same-origin metadata or the app-only marker; reject cross-site.
-            fetch_site = request.headers.get("sec-fetch-site", "").strip().lower()
-            app_marker = request.headers.get("x-requested-with", "").strip() == "StreamSnipAI"
-            if (
-                request.method != "GET"
-                or fetch_site == "cross-site"
-                or (fetch_site not in {"same-origin", "none", ""} and not app_marker)
-                or (fetch_site in {"none", ""} and not app_marker)
-            ):
-                return JSONResponse(status_code=403, content={"error": "Same-origin app session required."})
-            origin = request.headers.get("origin", "").strip()
-            if origin:
+            if request.method != "GET":
+                return JSONResponse(status_code=403, content={"error": "Session bootstrap is GET-only."})
+            bootstrap = request.headers.get("x-streamsnip-bootstrap", "")
+            if native_host:
+                # The native shell owns this one-time bootstrap secret. Browser
+                # fetch metadata and caller-controlled marker headers are not
+                # authentication and must never release the process token.
+                if not session_bootstrap_secret or not constant_time_equal(
+                    bootstrap, session_bootstrap_secret
+                ):
+                    return JSONResponse(status_code=403, content={"error": "Native app bootstrap required."})
+            elif os.name == "nt":
+                # Windows desktop builds require the native shell. A local HTTP
+                # process can spoof Origin/Sec-Fetch headers, so browser-only
+                # bootstrap is not a safe cross-user boundary on shared PCs.
+                return JSONResponse(status_code=403, content={"error": "Native desktop session required."})
+            else:
+                fetch_site = request.headers.get("sec-fetch-site", "").strip().lower()
+                if fetch_site != "same-origin":
+                    return JSONResponse(status_code=403, content={"error": "Same-origin app session required."})
+                origin = request.headers.get("origin", "").strip()
+                if not origin:
+                    return JSONResponse(status_code=403, content={"error": "Same-origin app session required."})
                 try:
                     parsed_origin = urlsplit(origin)
                 except ValueError:
@@ -236,13 +263,13 @@ def create_app(
                     return JSONResponse(status_code=403, content={"error": "Same-origin app session required."})
         elif path.startswith("/api/") and path != "/api/health" and request.method == "GET":
             supplied_token = request.headers.get("x-token", "")
-            if not secrets.compare_digest(supplied_token, token):
+            if not constant_time_equal(supplied_token, token):
                 return JSONResponse(status_code=403, content={"error": "Forbidden."})
 
         response = await call_next(request)
         response.headers.setdefault(
             "Content-Security-Policy",
-            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; "
             "font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
         )
@@ -256,7 +283,7 @@ def create_app(
 
     @app.get("/api/window/lease", include_in_schema=False)
     async def window_lease(request: Request):
-        if not secrets.compare_digest(request.headers.get("x-token", ""), token):
+        if not constant_time_equal(request.headers.get("x-token", ""), token):
             raise HTTPException(status_code=403, detail="forbidden")
 
         async def stream():

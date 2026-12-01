@@ -37,7 +37,7 @@ class DesktopShellInstallerTests(unittest.TestCase):
         app = (ROOT / "autoclip.py").read_text(encoding="utf-8")
         api = (ROOT / "api_server.py").read_text(encoding="utf-8")
         self.assertIn('"autoclip.py"', shell)
-        self.assertIn('self.base_url + "dashboard/"', shell)
+        self.assertIn('self.base_url + "dashboard/?native=1"', shell)
         self.assertIn('gui="edgechromium"', shell)
         self.assertIn('private_mode=False', shell)
         self.assertIn('storage_path=str(LOCAL_ROOT / "WebView2" / "NativeShellProfile-v2")', shell)

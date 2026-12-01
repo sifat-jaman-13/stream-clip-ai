@@ -1,3 +1,16 @@
+## [4.3.18] - 2026-12-01
+
+- Process long local VODs in temporary FFmpeg stream-copy checkpoints. Each chunk is transcribed, analyzed, and rendered before continuing; completed clips survive a later chunk failure, source offsets remain tied to the original VOD, and the original file is preserved.
+- Honor the Faster-Whisper language setting and automatic detection. Retry transcription once, recover to CPU INT8 when CUDA fails at load or runtime, and use software decode/x264 when hardware rendering fails.
+- Extend Facecam + game rendering to 16:9, 1:1, and 4:5 with a saved facecam overlay; keep the portrait stack for 9:16.
+- Commit the manual-review marker before a clip becomes visible, remove failed output artifacts, and keep fallback-generated metadata in Manual Review.
+- Stop Gemini model rotation immediately on quota errors; keep transcript grounding generic and evidence-based instead of applying creator/game-specific banned-word rules.
+- Stream verified installer downloads to disk, improve offline update diagnostics, use an in-app update confirmation, and restrict release links to the official repository.
+- Reduce clip-index scans with a bounded cache, cache review-marker state, support the Review tab in clip-name operations, make custom-word saves atomic, and return retryable pending-thumbnail responses.
+- Add regressions for language handling, VOD checkpoint offsets, CUDA/NVENC fallback, review gating, clip-index caching, and retryable API/UI states.
+- Native Quit avoids the WebView2 bridge teardown deadlock; the shell exits after backend shutdown completes, and single-instance launch protection remains active.
+- Pause the VOD stream-copy segmenter while each checkpoint is transcribed/rendered and check temporary-disk reserve during chunking, preventing an AI backlog from silently filling the temp drive.
+
 ## [4.3.17] - 2026-12-01
 
 ### Fixed

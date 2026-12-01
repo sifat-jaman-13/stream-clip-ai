@@ -120,6 +120,8 @@ Open **Live Studio**.
 
 Each saved creator runs in its own capture worker and retains its own framing, layout, and caption appearance. AI provider and transcription settings stay shared across all sources. The preview is a still-frame check; it does not start capture. Supported local video extensions in the file picker include MP4, MKV, MOV, WEBM, AVI, and TS.
 
+Long local VODs are split into temporary stream-copy MKV checkpoints using the configured 5-15 minute chunk length. Each closed chunk is transcribed, analyzed, and rendered before the next checkpoint is committed. If a later chunk fails or processing is stopped, clips already completed remain in the Library. Temporary chunks are cleaned up, and the original VOD is never moved, deleted, or re-encoded.
+
 ### 3. Configure Capture
 
 In Live Studio, open the **Capture** tab. These settings apply to the next capture; they do not change clips already rendered.
@@ -158,10 +160,10 @@ The model returns a 0-100 score using hook, cold-viewer clarity, entertainment, 
 Open **Settings > Transcriber model**. Transcription settings are shared by every creator and local video.
 
 - Choose a Faster-Whisper model. Larger models can improve recognition but usually require more RAM, VRAM, and processing time.
-- Set the transcription language, or leave it as `auto` to detect the spoken language.
-- Choose CPU threads for CPU transcription. Compatible NVIDIA GPU acceleration may be used when available.
+- Set the transcription language to `auto` or a 2-3 letter Whisper language code such as `en`, `bn`, `hi`, or `ur`. Custom-command transcribers may use locale tags such as `en-US`.
+- Choose CPU threads for CPU transcription. Compatible NVIDIA CUDA acceleration is preferred when it works; if CUDA initialization or transcription fails, Faster-Whisper retries on CPU INT8.
 
-Faster-Whisper transcription and media processing run locally. The first run may download model files, so allow time and disk space.
+Faster-Whisper transcription and media processing run locally. The first run may download model files, so allow time and disk space. Long VODs are processed in temporary checkpoints to limit the audio decode size and retain completed clips after a later failure.
 
 ### 6. Configure creator-specific framing and captions
 

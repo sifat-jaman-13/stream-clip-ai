@@ -1069,7 +1069,7 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(result, [])
         self.assertEqual(backend.call_count, 3)
         self.assertNotIn("_ai_window", config)
-        self.assertEqual(backend.call_args_list[-1].args[1]["_ai_window"], (360, 400))
+        self.assertEqual(backend.call_args_list[-1].args[1]["_ai_window"], (330, 400.0))
 
     def test_openai_highlight_provider_uses_the_selected_chatgpt_model(self):
         config = {
@@ -1224,13 +1224,13 @@ class RegressionTests(unittest.TestCase):
         self.assertNotEqual(first, rotated)
         self.assertNotIn(secret, first)
 
-    def test_ai_settings_migrate_legacy_hook_scoring_to_gemini(self):
+    def test_ai_settings_preserve_builtin_hook_provider(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "ai_settings.json"
             path.write_text(json.dumps({"provider": "hooks"}), encoding="utf-8")
             with patch.object(autoclip, "AI_SETTINGS_FILE", path):
                 settings = autoclip.load_ai_settings()
-        self.assertEqual(settings["provider"], "gemini")
+        self.assertEqual(settings["provider"], "hooks")
 
     def test_ai_settings_store_openai_and_anthropic_keys_as_private_credentials(self):
         class MemoryCredentialStore:
@@ -1271,8 +1271,9 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(store.get("ai", "openai_api_key"), "openai-private-key")
         self.assertEqual(store.get("ai", "anthropic_api_key"), "anthropic-private-key")
 
-    def test_metadata_retry_uses_large_v3_and_disables_optional_vad_when_unavailable(self):
+    def test_metadata_retry_reuses_cached_speech_model_and_disables_optional_vad_when_unavailable(self):
         engine = object.__new__(autoclip.Engine)
+        engine.cfg = autoclip.clean_cfg({"transcriber_language": "auto"})
         engine.load_audio = MagicMock(return_value=autoclip.np.ones(32000, dtype=autoclip.np.float32))
         engine.log = MagicMock()
         model = MagicMock()
@@ -1289,7 +1290,7 @@ class RegressionTests(unittest.TestCase):
             transcript,
             "I'll spare you. Psych! Get that thought out of your head.",
         )
-        engine.get_model.assert_called_once_with("large-v3")
+        engine.get_model.assert_called_once_with("distil-large-v3")
         self.assertFalse(model.transcribe.call_args.kwargs["vad_filter"])
         self.assertEqual(model.transcribe.call_args.kwargs["beam_size"], 5)
 
@@ -3115,7 +3116,7 @@ class RegressionTests(unittest.TestCase):
             self.assertEqual(uploaded["header"], "10")
             self.assertEqual(uploaded["reader"], b"video-data")
 
-    def test_gpu_failure_does_not_silently_fall_back_to_cpu(self):
+    def test_cuda_model_failure_retries_on_cpu_int8(self):
         attempts = []
 
         def fake_model(name, device, compute_type):
@@ -3131,9 +3132,11 @@ class RegressionTests(unittest.TestCase):
             with patch.object(autoclip, "preferred_speech_device", return_value="cuda"), \
                  patch.object(autoclip, "download_whisper_model", return_value="C:/models/distil-large-v3"), \
                  patch.dict(sys.modules, {"faster_whisper": types.SimpleNamespace(WhisperModel=fake_model)}):
-                with self.assertRaisesRegex(RuntimeError, "CPU fallback is disabled"):
-                    engine.get_model("distil-large-v3")
-            self.assertEqual([device for _, device, _ in attempts], ["cuda", "cuda"])
+                model = engine.get_model("distil-large-v3")
+            self.assertIsNotNone(model)
+            self.assertEqual([device for _, device, _ in attempts], ["cuda", "cuda", "cpu"])
+            self.assertEqual(attempts[-1][2], "int8")
+            self.assertEqual(autoclip._model_key, ("distil-large-v3", "cpu"))
         finally:
             autoclip._model, autoclip._model_key = old_model, old_key
 
@@ -3353,7 +3356,10 @@ class RegressionTests(unittest.TestCase):
             with patch.object(autoclip.platform, "system", return_value="Windows"), \
                  patch.object(autoclip.subprocess, "Popen") as popen:
                 autoclip.reveal(clip)
-            self.assertEqual(popen.call_args.args[0], ["explorer.exe", str(Path(directory).resolve())])
+            self.assertEqual(
+                popen.call_args.args[0],
+                ["explorer.exe", f"/select,{clip.resolve()}"],
+            )
 
     def test_publishing_save_without_account_fields_preserves_channel_ids(self):
         core = object.__new__(autoclip.Core)
@@ -3579,7 +3585,7 @@ class RegressionTests(unittest.TestCase):
         self.assertTrue(any("gemini-backup-flash:generateContent" in url for url in calls))
         self.assertEqual(sum("gemini-3.8-flash:generateContent" in url for url in calls), 3)
 
-    def test_gemini_quota_error_rotates_without_repeating_same_model(self):
+    def test_gemini_quota_error_stops_model_rotation_immediately(self):
         calls = []
         def fake_request(url, payload=None, headers=None, timeout=90):
             if "/models?" in url:
@@ -3588,17 +3594,15 @@ class RegressionTests(unittest.TestCase):
                     {"name": "models/gemini-backup-flash", "supportedGenerationMethods": ["generateContent"]},
                 ]}
             calls.append(url)
-            if "gemini-3.8-flash" in url:
-                raise ai_highlights.AIProviderError("HTTP 429 quota", quota=True, retryable=True)
-            return {"candidates": [{"content": {"parts": [{"text": '{"moments": []}'}]}}]}
+            raise ai_highlights.AIProviderError("HTTP 429 quota", quota=True, retryable=True)
 
         with patch.object(ai_highlights, "_json_request", side_effect=fake_request):
-            result = ai_highlights._gemini("transcript", {
-                "gemini_api_key": "test-key", "gemini_model": "gemini-3.8-flash",
-            })
-        self.assertEqual(result, {"moments": []})
-        self.assertEqual(sum("gemini-3.8-flash" in url for url in calls), 3)
-        self.assertEqual(sum("gemini-backup-flash" in url for url in calls), 1)
+            with self.assertRaisesRegex(ai_highlights.AIProviderError, "quota"):
+                ai_highlights._gemini("transcript", {
+                    "gemini_api_key": "test-key", "gemini_model": "gemini-3.8-flash",
+                })
+        self.assertEqual(len(calls), 1)
+        self.assertIn("gemini-3.8-flash", calls[0])
 
     def test_gemini_exhausts_three_attempts_for_every_model_before_fallback(self):
         generation_urls = []
@@ -3782,7 +3786,7 @@ class RegressionTests(unittest.TestCase):
         words = [(time, time + 1, "highlight") for time in (10, 305, 610)]
         with patch.object(ai_highlights, "_ollama", side_effect=fake_ollama):
             moments = ai_highlights.select_moments("ollama", words, 611, {})
-        self.assertEqual(moments, [(10, 80.0), (310, 80.0), (610, 80.0)])
+        self.assertEqual(moments, [(10, 80.0), (295, 80.0), (580, 80.0)])
         self.assertEqual(len(prompts), 3)
 
     def test_zero_score_threshold_does_not_turn_empty_ai_seconds_into_clips(self):
@@ -3905,8 +3909,8 @@ class RegressionTests(unittest.TestCase):
         finally:
             timer.cancel()
 
-    def test_ollama_detection_rejects_nonlocal_hosts(self):
-        with self.assertRaisesRegex(ai_highlights.AIProviderError, "localhost"):
+    def test_ollama_detection_rejects_public_plain_http_hosts(self):
+        with self.assertRaisesRegex(ai_highlights.AIProviderError, "HTTPS"):
             ai_highlights.ollama_models("http://example.com:11434")
 
     def test_ai_provider_json_requests_send_json_content_type(self):
@@ -4129,7 +4133,7 @@ class RegressionTests(unittest.TestCase):
         digest = __import__("hashlib").sha256(payload).hexdigest()
         with tempfile.TemporaryDirectory() as directory:
             response = MagicMock()
-            response.__enter__.return_value.read.return_value = payload
+            response.__enter__.return_value.read.side_effect = [payload, b""]
             release = {
                 "current": "4.0.6",
                 "latest": "4.0.10",
@@ -4172,7 +4176,7 @@ class RegressionTests(unittest.TestCase):
         payload = b"tampered-installer"
         with tempfile.TemporaryDirectory() as directory:
             response = MagicMock()
-            response.__enter__.return_value.read.return_value = payload
+            response.__enter__.return_value.read.side_effect = [payload, b""]
             release = {
                 "current": "4.0.6",
                 "latest": "4.0.10",
@@ -4759,7 +4763,6 @@ class RegressionTests(unittest.TestCase):
             "file:///C:/Windows/win.ini",
             "ftp://api.example/v1/chat",
             "http://api.example/v1/chat",
-            "http://host.docker.internal:11434/api/tags",
         )
         for url in unsafe_urls:
             with self.subTest(url=url):
@@ -4768,9 +4771,10 @@ class RegressionTests(unittest.TestCase):
                         ai_highlights._json_request(url)
                     opener.assert_not_called()
 
-    def test_ollama_rejects_retired_container_host_alias(self):
-        with self.assertRaisesRegex(ai_highlights.AIProviderError, "loopback"):
-            ai_highlights.ollama_models("http://host.docker.internal:11434")
+    def test_ollama_accepts_docker_host_alias(self):
+        with patch.object(ai_highlights, "_json_request", return_value={"models": []}) as request:
+            self.assertEqual(ai_highlights.ollama_models("http://host.docker.internal:11434"), [])
+        request.assert_called_once()
 
     def test_ai_provider_requests_allow_local_ollama_http(self):
         class Response:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import tempfile
 import threading
@@ -112,7 +113,7 @@ class APIServerTests(unittest.TestCase):
         finally:
             release.set()
 
-    def create_app(self, find_clip_path=lambda _name: None):
+    def create_app(self, find_clip_path=lambda _name: None, *, native_host=False, bootstrap_secret=""):
         return create_app(
             FakeLegacyHandler,
             token="test-token",
@@ -123,15 +124,45 @@ class APIServerTests(unittest.TestCase):
             clip_regex=re.compile(r"[A-Za-z0-9_-]+\.mp4"),
             product_name="StreamSnip Test",
             version="test",
+            native_host=native_host,
+            session_bootstrap_secret=bootstrap_secret,
         )
 
-    def test_native_webview_session_accepts_explicit_app_request_marker(self):
+    def test_same_origin_browser_session_requires_fetch_metadata_and_origin(self):
         app = self.create_app()
-        status, _headers, body = asyncio.run(asgi_request(
+        with patch("api_server.os.name", "posix"):
+            status, _headers, body = asyncio.run(asgi_request(
+                app, path="/api/session", headers={
+                    "Sec-Fetch-Site": "same-origin",
+                    "Origin": "http://127.0.0.1:8765",
+                }
+            ))
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"legacy": "get", "path": "/api/session"})
+
+    def test_native_session_requires_private_bootstrap_secret_not_spoofable_marker(self):
+        app = self.create_app(native_host=True, bootstrap_secret="private-native-secret")
+        status, _headers, _body = asyncio.run(asgi_request(
             app, path="/api/session", headers={"X-Requested-With": "StreamSnipAI"}
         ))
+        self.assertEqual(status, 403)
+        status, _headers, body = asyncio.run(asgi_request(
+            app, path="/api/session", headers={"X-StreamSnip-Bootstrap": "private-native-secret"}
+        ))
         self.assertEqual(status, 200)
-        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"legacy": "get", "path": "/api/session"})
+
+    def test_non_ascii_token_header_is_a_safe_forbidden_response(self):
+        app = self.create_app()
+        status, _headers, _body = asyncio.run(asgi_request(
+            app, method="GET", path="/api/legacy", headers={"X-Token": "?"}
+        ))
+        self.assertEqual(status, 403)
+
+    def test_openapi_docs_are_disabled_for_local_authenticated_api(self):
+        app = self.create_app()
+        self.assertIsNone(app.openapi_url)
+        self.assertIsNone(app.docs_url)
 
     def test_session_rejects_cross_site_even_with_app_request_marker(self):
         app = self.create_app()
@@ -143,7 +174,7 @@ class APIServerTests(unittest.TestCase):
         ))
         self.assertEqual(status, 403)
 
-    def test_real_streamsnip_handler_is_compatible_with_fastapi_adapter(self):
+    def test_real_post_handler_rejects_non_ascii_token_with_forbidden_not_server_error(self):
         app = create_app(
             autoclip.AppRoutes,
             token=autoclip.TOKEN,
@@ -156,8 +187,39 @@ class APIServerTests(unittest.TestCase):
             version=autoclip.APP_VERSION,
         )
         status, _headers, body = asyncio.run(asgi_request(
-            app, path="/api/session", headers={"Sec-Fetch-Site": "same-origin"}
+            app,
+            method="POST",
+            path="/api/quit",
+            headers={"X-Token": "caf\u00e9", "Content-Type": "application/json"},
+            body=b"{}",
         ))
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(body), {"error": "forbidden"})
+
+    def test_real_streamsnip_handler_bootstraps_session_through_native_secret(self):
+        bootstrap_secret = "test-native-bootstrap"
+        app = create_app(
+            autoclip.AppRoutes,
+            token=autoclip.TOKEN,
+            quit_event=autoclip.QUIT,
+            begin_window_lease=autoclip.begin_window_lease,
+            end_window_lease=autoclip.end_window_lease,
+            find_clip_path=autoclip.find_clip_path,
+            clip_regex=autoclip.CLIP_RE,
+            product_name=autoclip.PRODUCT_NAME,
+            version=autoclip.APP_VERSION,
+            native_host=True,
+            session_bootstrap_secret=bootstrap_secret,
+        )
+        with patch.dict(os.environ, {
+            "STREAMSNIP_NATIVE_HOST": "1",
+            "STREAMSNIP_SESSION_BOOTSTRAP_SECRET": bootstrap_secret,
+        }), patch.object(autoclip, "SESSION_BOOTSTRAP_SECRET", bootstrap_secret):
+            status, _headers, body = asyncio.run(asgi_request(
+                app, path="/api/session", headers={
+                    "X-StreamSnip-Bootstrap": bootstrap_secret,
+                }
+            ))
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["token"], autoclip.TOKEN)
 

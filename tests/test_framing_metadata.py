@@ -9,6 +9,54 @@ import post_metadata
 
 
 class FramingAndMetadataTests(unittest.TestCase):
+    def test_malformed_unhashable_enum_settings_fall_back_to_safe_defaults(self):
+        for bad_value in ([], {}, ["not-a-provider-option"], {"bad": True}):
+            with self.subTest(value=bad_value):
+                cfg = autoclip.clean_cfg({
+                    "color": bad_value,
+                    "position": bad_value,
+                    "layout": bad_value,
+                    "output_format": bad_value,
+                    "model": bad_value,
+                    "subtitle_mode": bad_value,
+                    "subtitle_style": bad_value,
+                    "subtitle_animation": bad_value,
+                    "subtitle_position": bad_value,
+                    "subtitle_alignment": bad_value,
+                })
+                self.assertIn(cfg["layout"], autoclip.LAYOUTS)
+                self.assertIn(cfg["output_format"], autoclip.OUTPUT_FORMATS)
+                self.assertIn(cfg["model"], autoclip.MODELS)
+                self.assertIn(cfg["subtitle_mode"], autoclip.SUBTITLE_MODES)
+                self.assertIn(cfg["subtitle_style"], autoclip.SUBTITLE_STYLES)
+                self.assertIn(cfg["subtitle_animation"], autoclip.SUBTITLE_ANIMATIONS)
+                self.assertIn(cfg["subtitle_position"], autoclip.SUBTITLE_POSITIONS)
+                self.assertIn(cfg["subtitle_alignment"], autoclip.SUBTITLE_ALIGNMENTS)
+
+    def test_ai_clip_selection_never_emits_overlapping_clip_windows(self):
+        import threading
+        import numpy as np
+        from unittest.mock import patch
+
+        engine = object.__new__(autoclip.Engine)
+        engine.cfg = autoclip.clean_cfg({
+            "mode": "file", "clip_duration": 60, "pre": 20, "post": 15,
+            "clips_per_chunk": 0, "min_score": 70, "chunk_min": 5,
+        })
+        engine.ai_cfg_for_render = {"provider": "gemini", "ai_window_minutes": 5}
+        engine.ai_cancel = threading.Event()
+        engine.seg_seconds = 300
+        engine.log = lambda _message: None
+        engine.status = lambda *_args: None
+        engine.rms_per_second = lambda _path: np.full(201, 0.01, dtype=float)
+        candidates = [(50, 95.0), (100, 94.0), (150, 93.0)]
+        with patch.object(autoclip, "load_custom", return_value={}), \
+             patch.object(autoclip, "select_moments", return_value=candidates):
+            picks, _duration = engine.find_peaks("synthetic-source.wav", [])
+        times = [second for second, _score in picks]
+        for first, second in zip(times, times[1:]):
+            self.assertGreaterEqual(second - first, 60)
+
     def test_new_default_viral_score_floor_is_80(self):
         self.assertEqual(autoclip.clean_cfg({})["min_score"], 80)
 
@@ -30,6 +78,21 @@ class FramingAndMetadataTests(unittest.TestCase):
         filt = autoclip.facecam_game_crop_filter(cfg)
         self.assertIn("crop=iw*0.6000:ih*0.8000:iw*0.2000:ih*0.1000", filt)
         self.assertIn("scale=1080:1152", filt)
+
+    def test_facecam_layout_uses_facecam_and_game_overlay_for_nonportrait_formats(self):
+        for output_format in ("16:9", "1:1", "4:5"):
+            with self.subTest(output_format=output_format):
+                cfg = autoclip.clean_cfg({
+                    "layout": "Facecam + game (Twitch)", "output_format": output_format,
+                    "cam_x": 70, "cam_y": 10, "cam_w": 25, "cam_h": 30,
+                    "game_area_x": 0, "game_area_y": 0,
+                    "game_area_w": 100, "game_area_h": 100,
+                })
+                filt = autoclip.render_video_filter(cfg, "captions.ass")
+                self.assertIn("[cam]", filt)
+                self.assertIn("[game]", filt)
+                self.assertIn("overlay=", filt)
+                self.assertIn("subtitles=captions.ass", filt)
 
     def test_caption_positions_have_five_presets_and_render_top_aligned(self):
         self.assertEqual(set(autoclip.CAPTION_POS), {"Top", "Upper third", "Middle", "Lower third", "Bottom"})

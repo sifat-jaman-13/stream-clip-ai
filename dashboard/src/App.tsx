@@ -16,12 +16,6 @@ import { creatorInitial, quantity } from "./uiText";
 import { creatorTargetKey } from "./creatorTarget";
 import "./App.css";
 
-declare global {
-  interface Window {
-    pywebview?: { api?: { close_window?: () => Promise<boolean> } };
-  }
-}
-
 type PageId = "overview" | "live" | "creators" | "clips" | "published" | "publishing" | "words" | "activity" | "settings" | "help" | "about";
 type ThemeId = "studio-dark" | "studio-light" | "solarized";
 type FontId = "jetbrains-mono" | "manrope" | "inter" | "segoe-ui" | "aptos" | "arial" | "tahoma" | "verdana" | "trebuchet-ms" | "consolas" | "georgia" | "times-new-roman";
@@ -1579,7 +1573,7 @@ function HypeWordsPage({ workspace }: { workspace: Workspace }) {
   const parsed = lines.map((line) => {
     const parts = line.split("|");
     const phrase = parts[0].trim();
-    const score = Number(parts.length > 1 ? parts[1].trim() : "1");
+    const score = Number(parts.length > 1 ? parts[1].trim() : "2");
     return { raw: line, phrase, score, valid: !!phrase && parts.length <= 2 && Number.isFinite(score) && score >= 0.1 && score <= 10 };
   });
   const validEntries = parsed.filter((entry) => entry.valid);
@@ -1680,6 +1674,7 @@ function GeneralSettings({ workspace, busy, post }: { workspace: Workspace; busy
   const [appUpdateBusy, setAppUpdateBusy] = useState(false);
   const [appUpdateError, setAppUpdateError] = useState("");
   const [appUpdateStatus, setAppUpdateStatus] = useState("");
+  const [updateConfirmation, setUpdateConfirmation] = useState<null | { kind: "install" | "release"; current: string; latest: string; url: string }>(null);
   const checkAndInstallAppUpdate = async () => {
     setAppUpdateBusy(true);
     setAppUpdateError("");
@@ -1692,27 +1687,36 @@ function GeneralSettings({ workspace, busy, post }: { workspace: Workspace; busy
         setAppUpdateStatus("StreamSnip AI is up to date (v" + current + ").");
         return;
       }
+      const releaseUrl = String(release.url || "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest");
       if (!release.can_install) {
         setAppUpdateStatus("v" + latest + " is available, but this installation cannot perform a verified in-app update. Open the GitHub release to review the installer.");
-        const releaseUrl = String(release.url || "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest");
-        if (window.confirm("StreamSnip AI v" + latest + " is available. Open the official GitHub release page?")) {
-          window.open(releaseUrl, "_blank", "noopener,noreferrer");
-        }
+        setUpdateConfirmation({ kind: "release", current, latest, url: releaseUrl });
         return;
       }
-      if (!window.confirm(
-        "StreamSnip AI v" + latest + " is available (you have v" + current + ").\n\n" +
-        "The app will download the official Windows installer, verify its SHA-256 checksum, close, install the update, and reopen automatically.\n\nInstall now?"
-      )) return;
-
+      setUpdateConfirmation({ kind: "install", current, latest, url: releaseUrl });
+    } catch (error) {
+      setAppUpdateError(error instanceof Error ? error.message : "The app update could not be completed.");
+    } finally {
+      setAppUpdateBusy(false);
+    }
+  };
+  const confirmUpdateAction = async () => {
+    const pending = updateConfirmation;
+    if (!pending) return;
+    setUpdateConfirmation(null);
+    if (pending.kind === "release") {
+      const safeUrl = pending.url.startsWith("https://github.com/sifat-jaman-13/stream-clip-ai/releases/")
+        ? pending.url
+        : "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest";
+      window.open(safeUrl, "_blank", "noopener,noreferrer");
+      return;
+    }
+    setAppUpdateBusy(true);
+    setAppUpdateError("");
+    try {
       const update = await apiPost<RecordLike>("/api/install_app_update", {});
-      if (!update.pending_restart) {
-        throw new Error("The verified installer could not be prepared for restart.");
-      }
-      setAppUpdateStatus("Installer downloaded and verified. Closing StreamSnip AI to install v" + latest + "…");
-      // The native shell watches the engine process and closes its window when
-      // /api/quit stops the backend. The updater helper waits for that shell to
-      // exit before running Setup, then launches the updated executable.
+      if (!update.pending_restart) throw new Error("The verified installer could not be prepared for restart.");
+      setAppUpdateStatus("Installer downloaded and verified. Closing StreamSnip AI to install v" + pending.latest + "?");
       await apiPost("/api/quit", {});
     } catch (error) {
       setAppUpdateError(error instanceof Error ? error.message : "The app update could not be completed.");
@@ -1731,6 +1735,7 @@ function GeneralSettings({ workspace, busy, post }: { workspace: Workspace; busy
       <div className="update-actions"><Button onClick={() => void checkAndInstallAppUpdate()} disabled={!!busy || appUpdateBusy}>{appUpdateBusy ? <><RefreshCw size={15} />Checking / installing…</> : <><RefreshCw size={15} />Check & install update</>}</Button><Button onClick={() => void checkComponents()} disabled={componentCheckBusy || !!busy}><RefreshCw size={15} />{componentCheckBusy ? "Checking components…" : "Check components"}</Button><Button onClick={() => void post("update-components", "/api/update_components", {})} disabled={!!busy}><Download size={15} />Update components</Button></div>{componentCheckError ? <div className="inline-error" role="alert">{componentCheckError}</div> : null}{componentCheck ? <div className="component-check-results" role="status"><div className="component-check-heading"><strong>Component check complete</strong><small>{String(componentCheck.checked_at || "")}</small></div>{Array.isArray(componentCheck.items) ? componentCheck.items.map((item: RecordLike) => <div className="component-check-row" key={String(item.name)}><span><strong>{String(item.name)}</strong><small>{String(item.current || "Unknown")} {item.latest && item.latest !== "Unknown" ? "→ " + String(item.latest) : ""}{item.note ? " · " + String(item.note) : ""}</small></span><StatusPill tone={item.update ? "warning" : item.current === "Not installed" || item.current === "Not available" ? "danger" : "success"}>{item.update ? "Update available" : item.current === "Not installed" || item.current === "Not available" ? "Missing" : "Checked"}</StatusPill></div>) : <small>No component details returned.</small>}</div> : null}{appUpdateError ? <div className="inline-error" role="alert">{appUpdateError}</div> : null}{appUpdateStatus ? <div className="save-status" role="status">{appUpdateStatus}</div> : null}
     </Panel>
     <div className="save-status">{workspace.saving ? "Saving…" : workspace.savedAt ? "Saved " + dateLabel(workspace.savedAt / 1000) : "Settings save automatically."}{workspace.saveError ? <span className="danger-text">{workspace.saveError}</span> : null}</div>
+    {updateConfirmation ? <div className="update-confirm-overlay" role="presentation" onClick={() => setUpdateConfirmation(null)}><div className="update-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="update-confirm-title" onClick={(event) => event.stopPropagation()}><h3 id="update-confirm-title">{updateConfirmation.kind === "install" ? "Install StreamSnip AI v" + updateConfirmation.latest + "?" : "Open the official release?"}</h3><p>{updateConfirmation.kind === "install" ? "The verified installer will be downloaded, SHA-256 checked, then StreamSnip AI will close, install the update, and reopen. Your Library and saved settings are preserved." : "This installation cannot run the in-app updater. Open the official GitHub release page to review and download the installer."}</p><div className="update-confirm-actions"><Button onClick={() => setUpdateConfirmation(null)}>Cancel</Button><Button kind="primary" onClick={() => void confirmUpdateAction()} disabled={appUpdateBusy}>{updateConfirmation.kind === "install" ? "Download & install" : "Open release"}</Button></div></div></div> : null}
   </>;
 }
 function CaptureSettings({ workspace }: { workspace: Workspace }) {
@@ -1809,6 +1814,7 @@ function SpeechSettings({ workspace }: { workspace: Workspace }) {
   });
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [languageError, setLanguageError] = useState("");
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- synchronize the app-wide draft after async settings hydration.
     setDraft({
@@ -1820,10 +1826,22 @@ function SpeechSettings({ workspace }: { workspace: Workspace }) {
   }, [settings.transcriber_provider, settings.transcriber_command, settings.transcriber_language, settings.model]);
 
   const save = async () => {
+    const language = draft.transcriber_language.trim().toLowerCase();
+    const validLanguage = language === "auto" || (draft.transcriber_provider === "custom-command"
+      ? /^[a-z]{2,3}(-[a-z]{2,4})?$/.test(language)
+      : /^[a-z]{2,3}$/.test(language));
+    if (!validLanguage) {
+      setLanguageError(draft.transcriber_provider === "custom-command"
+        ? "Enter auto, a language code, or a locale such as en-US."
+        : "Enter auto or a 2?3 letter Whisper language code, such as en or bn.");
+      setSaved(false);
+      return;
+    }
+    setLanguageError("");
     setSaving(true);
     setSaved(false);
     try {
-      await workspace.saveTranscriberSettings(draft);
+      await workspace.saveTranscriberSettings({ ...draft, transcriber_language: language });
       setSaved(true);
       window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
         tone: "success",
@@ -1850,8 +1868,9 @@ function SpeechSettings({ workspace }: { workspace: Workspace }) {
       </Field>
       <div className="settings-grid">
         <Field label="Language">
-          <input value={draft.transcriber_language} onChange={(event) => setDraft((current) => ({ ...current, transcriber_language: event.target.value }))} placeholder="auto" />
-          <small className="field-hint">Use a language code, or auto for detection.</small>
+          <input value={draft.transcriber_language} onChange={(event) => { setDraft((current) => ({ ...current, transcriber_language: event.target.value })); setLanguageError(""); }} placeholder="auto, en, bn, en-US" maxLength={8} pattern="auto|[A-Za-z]{2,3}(-[A-Za-z]{2,4})?" aria-invalid={!!languageError} />
+          <small className="field-hint">Faster-Whisper uses auto or a 2?3 letter code (en, bn, hi, ur); custom commands may use a locale such as en-US.</small>
+          {languageError ? <small className="inline-error" role="alert">{languageError}</small> : null}
         </Field>
         <Field label="Whisper model">
           <select value={draft.model} onChange={(event) => setDraft((current) => ({ ...current, model: event.target.value }))}>
@@ -1862,7 +1881,7 @@ function SpeechSettings({ workspace }: { workspace: Workspace }) {
       {draft.transcriber_provider === "custom-command" ? <Field label="Custom transcription command" hint="Executed by the local engine for every creator.">
         <textarea rows={4} value={draft.transcriber_command} onChange={(event) => setDraft((current) => ({ ...current, transcriber_command: event.target.value }))} />
       </Field> : null}
-      <ToolRow icon={Cpu} title="GPU-first processing" detail="A supported GPU is used first. CPU processing is used only when no supported GPU is available." />
+      <ToolRow icon={Cpu} title="GPU acceleration with CPU fallback" detail="CUDA is used when it works; if GPU initialization or transcription fails, the engine retries on CPU INT8." />
       <div className="form-actions">
         <Button kind="primary" onClick={() => void save()} disabled={saving}><Check size={15} />{saving ? "Saving…" : "Save transcriber settings"}</Button>
         {saved ? <StatusPill tone="success">Saved · app-wide</StatusPill> : null}

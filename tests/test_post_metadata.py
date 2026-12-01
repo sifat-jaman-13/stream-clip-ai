@@ -150,7 +150,7 @@ class PostMetadataTests(unittest.TestCase):
         self.assertIn("35–75 characters preferred", prompt)
         self.assertIn("Do not use vague templates", prompt)
         self.assertIn("copy it VERBATIM and CONTIGUOUSLY", prompt)
-        self.assertIn("8–20 words preferred; 25 words maximum", prompt)
+        self.assertIn("10–25 words total", prompt)
         self.assertIn("ONE short, natural sentence", prompt)
         self.assertIn("not a transcript rewrite", prompt)
         self.assertIn("Known creator credit: @creator", prompt)
@@ -788,23 +788,23 @@ class PostMetadataTests(unittest.TestCase):
         prompt = post_metadata.build_copy_prompt(
             "The player thought the car was safe, then it rolled down the hill. Everyone laughed."
         )
-        self.assertIn("8–20 words preferred; 25 words maximum", prompt)
+        self.assertIn("10–25 words total", prompt)
         self.assertNotIn("20–50 words", prompt)
         post_metadata._validate_description_length(
-            "The car rolls downhill while the streamer reacts."
+            "The car rolls downhill while the streamer reacts and everyone laughs at the sudden change."
         )
 
-        with self.assertRaisesRegex(post_metadata.AIProviderError, "5–25 words"):
+        with self.assertRaisesRegex(post_metadata.AIProviderError, "10–25 words"):
             post_metadata._validate_description_length(
                 "The streamer says the car is safe, then everyone laughs while the whole "
                 "thing turns into a long explanation that keeps going without adding any "
                 "useful detail or context for the selected moment."
             )
 
-    def test_clean_title_corrects_obvious_grand_prix_asr_error(self):
+    def test_clean_title_does_not_apply_creator_specific_asr_rewrites(self):
         self.assertEqual(
             post_metadata._clean_title("Monaco Grompre Slipstream"),
-            "Monaco Grand Prix Slipstream",
+            "Monaco Grompre Slipstream",
         )
 
     def test_highlight_reason_fallback_builds_a_complete_title_for_fragmented_asr(self):
@@ -830,29 +830,37 @@ class PostMetadataTests(unittest.TestCase):
         )
         self.assertTrue(result["title"].startswith("NPCs"))
 
-    def test_title_rejects_unsupported_chaos_claim(self):
-        with self.assertRaisesRegex(post_metadata.AIProviderError, "unsupported detail"):
+    def test_title_rejects_generic_clickbait_without_specific_clip_anchor(self):
+        with self.assertRaisesRegex(post_metadata.AIProviderError, "generic clickbait"):
             post_metadata._validate_transcript_grounding(
-                "Counting to Six Before the Chaos Begins",
+                "What Happened Next",
                 "The streamer counts to six, says they have so many, and reacts when they shoot.",
                 "One, two, three, four, five, six. They got so many. They shoot!",
             )
 
-    def test_title_rejects_reversing_an_upward_count(self):
-        with self.assertRaisesRegex(post_metadata.AIProviderError, "reverses the count"):
-            post_metadata._validate_transcript_grounding(
-                "Counting Down Before the Shoot",
-                "After counting to six and noting that they have so many, the streamer reacts when they shoot.",
-                "One, two, three, four, five, six. They got so many. They shoot!",
-            )
+    def test_title_count_direction_is_not_hardcoded_when_anchors_are_grounded(self):
+        post_metadata._validate_transcript_grounding(
+            "Counting Down Before the Shoot",
+            "After counting to six and noting that they have so many, the streamer reacts when they shoot.",
+            "One, two, three, four, five, six. They got so many. They shoot!",
+        )
 
-    def test_title_rejects_repeated_slipstream_fragment(self):
-        with self.assertRaisesRegex(post_metadata.AIProviderError, "repeats a fragment"):
-            post_metadata._validate_transcript_grounding(
-                "Monaco Slipstream Slip",
-                "The streamer says NPCs are driving into him and says he loves slipstream during the race.",
-                "NPCs driving into me. We love slipstream. Monaco Grand Prix.",
-            )
+    def test_selected_anchor_terms_keep_general_subject_words(self):
+        anchors = post_metadata._selected_anchor_terms(
+            "The car enters the court while the Bulls drive through the slipstream."
+        )
+        self.assertIn("car", anchors)
+        self.assertIn("court", anchors)
+        self.assertIn("Bulls", anchors)
+        self.assertIn("slipstream", anchors)
+
+    def test_title_validation_does_not_apply_creator_specific_slipstream_rule(self):
+        transcript = "Monaco Slipstream Slip. The car reaches the next corner."
+        post_metadata._validate_transcript_grounding(
+            "Monaco Slipstream Slip",
+            "The speaker repeats slipstream slip while talking about the race and the next corner.",
+            transcript,
+        )
 
     def test_description_rejects_story_sentences_with_only_token_sprinkles(self):
         selected = "Crow should not be your mod. Enough cops in the city."
@@ -894,7 +902,7 @@ class PostMetadataTests(unittest.TestCase):
             "we almost made it ourselves though we take the uber bro easy we're here "
             "you let me get that escape vehicle ready if we need it"
         )
-        with self.assertRaisesRegex(post_metadata.AIProviderError, "unsupported"):
+        with self.assertRaisesRegex(post_metadata.AIProviderError, "transcript"):
             post_metadata._validate_transcript_grounding(
                 "We Almost Made It Ourselves",
                 "They had a malfunctioning Uber and recovered just in time.",
@@ -939,7 +947,7 @@ class PostMetadataTests(unittest.TestCase):
         with patch.object(post_metadata, "_json_request") as request:
             result = post_metadata.generate_social_copy(self.transcript, "", {"provider": "hooks"})
         request.assert_not_called()
-        self.assertEqual(result["provider"], "transcript fallback")
+        self.assertEqual(result["provider"], "built-in hook words")
         self.assertTrue(result["needs_review"])
         self.assertTrue(result["title"])
         self.assertTrue(result["description"])

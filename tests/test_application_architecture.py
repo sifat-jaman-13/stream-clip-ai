@@ -7,7 +7,7 @@ def test_single_react_frontend_and_pywebview_host_are_the_packaged_ui():
     app = (ROOT / "dashboard" / "src" / "App.tsx").read_text(encoding="utf-8")
     shell = (ROOT / "desktop_shell.py").read_text(encoding="utf-8")
     installer = (ROOT / "installer" / "StreamSnipAI.iss").read_text(encoding="utf-8")
-    assert 'self.base_url + "dashboard/"' in shell
+    assert 'self.base_url + "dashboard/?native=1"' in shell
     assert 'gui="edgechromium"' in shell
     assert r'Source: "..\dashboard\dist\*"' in installer
     assert r'Source: "..\dist\StreamSnipAI\*"' in installer

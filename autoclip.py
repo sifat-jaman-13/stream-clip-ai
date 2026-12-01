@@ -5,7 +5,8 @@ scoring locally without requiring a cloud AI key. Ollama provides optional
 local AI analysis. Gemini and Hugging Face are optional hosted transcript
 analysis providers, and Zernio is the optional publishing integration.
 
-Windows/source setup:
+Windows/source setup (build the dashboard before launching the local UI):
+    cd dashboard ; npm ci ; npm run build
     winget install Gyan.FFmpeg
     py -3 -m venv .venv ; .\.venv\Scripts\Activate.ps1
     python -m pip install --upgrade pip
@@ -23,7 +24,9 @@ configurable from the local UI.
 import atexit
 import os, re, sys, glob, json, time, queue, shutil, secrets, threading, subprocess, pathlib, platform, base64, uuid, shlex, tempfile, hashlib
 import math
+import functools
 import sqlite3
+import stat as stat_module
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 import mimetypes
@@ -38,7 +41,19 @@ from post_metadata import (
     DEFAULT_GEMINI_COPY_MODEL, build_transcript_fallback, generate_social_copy,
 )
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.3.17"
+
+
+def constant_time_text_equal(supplied, expected):
+    """Constant-time UTF-8 comparison that safely rejects non-ASCII token input."""
+    try:
+        left = str(supplied or "").encode("utf-8", errors="strict")
+        right = str(expected or "").encode("utf-8", errors="strict")
+    except (UnicodeError, TypeError, ValueError):
+        return False
+    return secrets.compare_digest(left, right)
+
+
+APP_VERSION = "4.3.18"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -256,35 +271,25 @@ def nvidia_gpu_present():
 
 
 def preferred_speech_device():
-    """Prefer CUDA; never use CPU when an NVIDIA GPU exists but CUDA is broken."""
-    devices = cuda_device_count()
-    if devices > 0:
-        return "cuda"
-    if nvidia_gpu_present():
-        raise RuntimeError(
-            "An NVIDIA GPU is installed, but CTranslate2 cannot initialize CUDA. "
-            "CPU fallback is disabled while a GPU is available. Repair the NVIDIA CUDA runtime/driver first."
-        )
-    return "cpu"
+    """Prefer CUDA when CTranslate2 can use it; otherwise fall back to CPU."""
+    return "cuda" if cuda_device_count() > 0 else "cpu"
 
 
 def ffmpeg_cuda_decode_args():
-    """Enable NVIDIA hardware decode; do not silently software-decode on an NVIDIA PC."""
+    """Use CUDA decoding when supported; gracefully use FFmpeg's software decoder otherwise."""
     global _cuda_hwaccel_cache
     if not nvidia_gpu_present():
         return []
     if _cuda_hwaccel_cache is None:
-        probe = run([ffmpeg_exe(), "-hide_banner", "-hwaccels"], capture_output=True, text=True, timeout=15)
-        _cuda_hwaccel_cache = (
-            probe.returncode == 0 and
-            any(line.strip().lower() == "cuda" for line in (probe.stdout or "").splitlines())
-        )
-    if not _cuda_hwaccel_cache:
-        raise RuntimeError(
-            "An NVIDIA GPU is installed, but the bundled FFmpeg does not expose CUDA hardware decoding. "
-            "CPU video decoding is disabled while a GPU is available."
-        )
-    return ["-hwaccel", "cuda"]
+        try:
+            probe = run([ffmpeg_exe(), "-hide_banner", "-hwaccels"], capture_output=True, text=True, timeout=15)
+            _cuda_hwaccel_cache = (
+                probe.returncode == 0 and
+                any(line.strip().lower() == "cuda" for line in (probe.stdout or "").splitlines())
+            )
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            _cuda_hwaccel_cache = False
+    return ["-hwaccel", "cuda"] if _cuda_hwaccel_cache else []
 
 def whisper_model_cache_dir(name):
     """Return this model's Hugging Face cache directory, never the whole cache root."""
@@ -377,6 +382,22 @@ def ffprobe_exe():
         "FFprobe is required to preserve the source audio/video timestamp offset. "
         "Install FFprobe beside FFmpeg or add it to PATH."
     )
+
+
+def media_duration_seconds(path):
+    """Return the exact container duration, including the final partial second."""
+    try:
+        result = subprocess.run(
+            [ffprobe_exe(), "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", str(pathlib.Path(path).resolve())],
+            capture_output=True, text=True, timeout=15,
+        )
+        if result.returncode != 0:
+            return None
+        duration = float((result.stdout or "").strip())
+        return duration if math.isfinite(duration) and duration > 0 else None
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+        return None
 
 
 def media_audio_video_start_offset(path):
@@ -570,8 +591,11 @@ def check_app_update():
         "https://api.github.com/repos/sifat-jaman-13/stream-clip-ai/releases/latest",
         headers={"User-Agent": "StreamSnip AI version checker", "Accept": "application/vnd.github+json"},
     )
-    with urllib.request.urlopen(request, timeout=12) as response:  # nosec B310
-        release = json.loads(response.read())
+    try:
+        with urllib.request.urlopen(request, timeout=12) as response:  # nosec B310
+            release = json.loads(response.read())
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as exc:
+        raise RuntimeError(f"Could not check for StreamSnip AI updates. Check your internet connection and try again: {exc}") from exc
     installed = _installed_app_info()
     current = str(installed.get("version") or APP_VERSION)
     latest = str(release.get("tag_name", "")).lstrip("v") or APP_VERSION
@@ -708,16 +732,24 @@ def install_app_update(parent_pid=None):
             installer_url,
             headers={"User-Agent": "StreamSnip AI updater"},
         )
-        with urllib.request.urlopen(request, timeout=180) as response:  # nosec B310
-            payload = response.read()
-        if not payload:
-            raise RuntimeError("The GitHub installer download was empty.")
         expected_size = int(release.get("installer_size") or 0)
-        if expected_size and len(payload) != expected_size:
+        downloaded_size = 0
+        digest = hashlib.sha256()
+        # Stream to disk in bounded chunks; setup files can be hundreds of MB.
+        with urllib.request.urlopen(request, timeout=180) as response, installer_path.open("wb") as output:  # nosec B310
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                output.write(chunk)
+                digest.update(chunk)
+                downloaded_size += len(chunk)
+        if downloaded_size <= 0:
+            raise RuntimeError("The GitHub installer download was empty.")
+        if expected_size and downloaded_size != expected_size:
             raise RuntimeError("Downloaded installer size does not match GitHub release metadata.")
-        if hashlib.sha256(payload).hexdigest().lower() != expected_hash:
+        if digest.hexdigest().lower() != expected_hash:
             raise RuntimeError("Installer SHA-256 verification failed. The downloaded file was not run.")
-        installer_path.write_bytes(payload)
         helper_path.write_text(_UPDATE_INSTALLER_HANDOFF, encoding="utf-8-sig")
         powershell = pathlib.Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
         if not powershell.is_file():
@@ -1339,17 +1371,29 @@ def clean_cfg(raw):
     transcriber = str(raw.get("transcriber_provider", "faster-whisper")).strip().lower()
     c["transcriber_provider"] = transcriber if transcriber in {"faster-whisper", "custom-command"} else "faster-whisper"
     c["transcriber_command"] = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(raw.get("transcriber_command", "")))[:2000]
-    c["transcriber_language"] = re.sub(r"[^A-Za-z0-9_-]", "", str(raw.get("transcriber_language", "auto")))[:20] or "auto"
+    language_raw = str(raw.get("transcriber_language", "auto") or "auto").strip()
+    if c.get("transcriber_provider") == "custom-command":
+        language_code = re.sub(r"[^A-Za-z0-9_-]", "", language_raw)[:20] or "auto"
+        c["transcriber_language"] = language_code
+    else:
+        language_code = re.sub(r"[^A-Za-z]", "", language_raw).lower()
+        c["transcriber_language"] = language_code if language_code == "auto" or re.fullmatch(r"[a-z]{2,3}", language_code) else "auto"
     # Hardware is automatic: CUDA whenever a supported NVIDIA GPU is visible.
     # Keep the setting key for compatibility with existing settings files.
     c["compute_device"] = "gpu"
     for k, opts in (("color", CAPTION_COLORS), ("position", CAPTION_POS), ("layout", LAYOUTS),
                     ("output_format", OUTPUT_FORMATS), ("model", MODELS)):
-        if raw.get(k) in opts: c[k] = raw[k]
+        value = raw.get(k, c[k])
+        # Settings are untrusted JSON; lists/dicts are unhashable and must not
+        # turn a malformed setting into an API 500.
+        if isinstance(value, str) and value in opts:
+            c[k] = value
     for k, opts in (("subtitle_mode", SUBTITLE_MODES), ("subtitle_style", SUBTITLE_STYLES),
                     ("subtitle_animation", SUBTITLE_ANIMATIONS), ("subtitle_position", SUBTITLE_POSITIONS),
                     ("subtitle_alignment", SUBTITLE_ALIGNMENTS)):
-        if raw.get(k) in opts: c[k] = raw[k]
+        value = raw.get(k, c[k])
+        if isinstance(value, str) and value in opts:
+            c[k] = value
     c["subtitle_custom"] = bool(raw.get("subtitle_custom", False))
     c["framing_configured"] = bool(raw.get("framing_configured", False))
     c["captions_configured"] = bool(raw.get("captions_configured", False))
@@ -1554,6 +1598,7 @@ def set_clip_needs_review(clip_path, needs_review):
         marker.write_text("needs_review", encoding="utf-8")
     else:
         marker.unlink(missing_ok=True)
+    invalidate_clip_cache()
     return marker.is_file()
 
 
@@ -1663,7 +1708,7 @@ def delete_all_clip_names(tab, indexed=None, posted=None, scheduled=None):
         name = str(item.get("name") or "")
         if not name or name in posted_names or name in scheduled_names:
             continue
-        is_review = clip_needs_review(pathlib.Path(item.get("_path", "")))
+        is_review = item.get("_needs_review") if "_needs_review" in item else clip_needs_review(pathlib.Path(item.get("_path", "")))
         if (tab == "review" and is_review) or (tab == "clips" and not is_review):
             names.append(name)
     return sorted(set(names))
@@ -1865,7 +1910,7 @@ def _migrate_zernio_secrets(cfg, store):
     legacy_key = str(cfg.get("api_key", "") or "").strip()
     if legacy_key:
         store.set("zernio", "legacy", legacy_key)
-        if not secrets.compare_digest(str(store.get("zernio", "legacy") or ""), legacy_key):
+        if not constant_time_text_equal(str(store.get("zernio", "legacy") or ""), legacy_key):
             raise RuntimeError("Could not verify the encrypted legacy Zernio credential; the plaintext copy was retained.")
         cfg.pop("api_key", None)
         changed = True
@@ -1881,7 +1926,7 @@ def _migrate_zernio_secrets(cfg, store):
             if key and connection_id:
                 credential_name = f"connection:{connection_id}"
                 store.set("zernio", credential_name, key)
-                if not secrets.compare_digest(str(store.get("zernio", credential_name) or ""), key):
+                if not constant_time_text_equal(str(store.get("zernio", credential_name) or ""), key):
                     raise RuntimeError(f"Could not verify the encrypted Zernio credential for connection {connection_id}; the plaintext copy was retained.")
                 connection.pop("api_key", None)
                 changed = True
@@ -2015,7 +2060,7 @@ def save_publishing_settings(cfg):
     if legacy_key:
         _register_runtime_log_secret(legacy_key)
         store.set("zernio", "legacy", legacy_key)
-        if not secrets.compare_digest(str(store.get("zernio", "legacy") or ""), legacy_key):
+        if not constant_time_text_equal(str(store.get("zernio", "legacy") or ""), legacy_key):
             raise RuntimeError("Could not verify the encrypted legacy Zernio credential; saved publishing settings were not changed.")
         keep.add("legacy")
 
@@ -2034,7 +2079,7 @@ def save_publishing_settings(cfg):
                 _register_runtime_log_secret(key)
                 credential_name = f"connection:{connection_id}"
                 store.set("zernio", credential_name, key)
-                if not secrets.compare_digest(str(store.get("zernio", credential_name) or ""), key):
+                if not constant_time_text_equal(str(store.get("zernio", credential_name) or ""), key):
                     raise RuntimeError(f"Could not verify the encrypted Zernio credential for connection {connection_id}; saved publishing settings were not changed.")
             keep.add(f"connection:{connection_id}")
 
@@ -2511,7 +2556,7 @@ def load_ai_settings():
         if legacy_secret:
             store.set("ai", key, legacy_secret)
             secret = str(store.get("ai", key) or "")
-            if not secrets.compare_digest(secret, legacy_secret):
+            if not constant_time_text_equal(secret, legacy_secret):
                 raise RuntimeError(
                     f"Could not verify encrypted AI setting '{key}'. "
                     "The original plaintext settings file was retained."
@@ -2531,9 +2576,7 @@ def load_ai_settings():
     # AI-written titles, descriptions, and tags are the normal workflow. Migrate
     # the old local phrase-score mode to the current Gemini default.
     defaults["metadata_copy_enabled"] = "true"
-    if defaults["provider"] in {"hooks", "huggingface"}:
-        defaults["provider"] = "gemini"
-    if defaults["provider"] not in {"ollama", "gemini", "huggingface", "custom", "openai", "anthropic"}:
+    if defaults["provider"] not in {"hooks", "ollama", "gemini", "huggingface", "custom", "openai", "anthropic"}:
         defaults["provider"] = "gemini"
     if defaults["gemini_model"] in RETIRED_GEMINI_MODELS:
         defaults["gemini_model"] = DEFAULT_GEMINI_COPY_MODEL
@@ -2563,7 +2606,7 @@ def save_ai_settings(body):
     store = _credential_store_for(AI_SETTINGS_FILE)
     previous_huggingface_token = str(cfg.get("huggingface_token", "")).strip()
     provider = str(body.get("provider", cfg["provider"]))
-    if provider not in {"ollama", "gemini", "huggingface", "custom", "openai", "anthropic"}:
+    if provider not in {"hooks", "ollama", "gemini", "huggingface", "custom", "openai", "anthropic"}:
         raise ValueError("Unknown AI provider.")
     cfg["provider"] = provider
     # Retain a true value for compatibility with older settings files and clients.
@@ -2604,7 +2647,7 @@ def test_ai_settings(body):
     body = body if isinstance(body, dict) else {}
     cfg = load_ai_settings()
     provider = str(body.get("provider", cfg["provider"]))
-    if provider not in {"ollama", "gemini", "huggingface", "custom", "openai", "anthropic"}:
+    if provider not in {"hooks", "ollama", "gemini", "huggingface", "custom", "openai", "anthropic"}:
         raise ValueError("Unknown AI provider.")
     cfg["provider"] = provider
     for key in ("ollama_url", "ollama_model", "gemini_model", "huggingface_model",
@@ -2676,6 +2719,24 @@ HYPE_PHRASES = {
 }
 _MAX_PHRASE = max(len(p.split()) for p in HYPE_PHRASES)
 
+
+@functools.lru_cache(maxsize=64)
+def _hype_phrase_trie(custom_items):
+    weighted = {phrase: 1.5 for phrase in HYPE_PHRASES}
+    weighted.update(dict(custom_items))
+    root = {}
+    max_length = 1
+    for phrase, weight in weighted.items():
+        tokens = tuple(str(phrase).split())
+        if not tokens:
+            continue
+        max_length = max(max_length, len(tokens))
+        node = root
+        for token in tokens:
+            node = node.setdefault(token, {})
+        node[None] = float(weight)
+    return root, max_length
+
 DEFAULT_CUSTOM = """# Streamer-specific words / phrases - one per line. Re-read for every chunk, so you can edit while recording.
 #   word or phrase        -> counts as 2.0
 #   word or phrase | 3    -> custom weight (higher = more likely to be clipped)
@@ -2706,15 +2767,20 @@ def read_custom_text():
 
 def parse_custom(text):
     custom = {}
-    for line in text.splitlines():
-        line = line.split("#")[0].strip()
-        if not line:
+    for line in str(text or "").splitlines():
+        line = line.strip()
+        # Match the UI: only a leading # makes a comment. A # inside a phrase
+        # remains literal phrase text and is normalized consistently.
+        if not line or line.startswith("#"):
             continue
         phrase, wt = line, 2.0
         if "|" in line:
-            phrase, w = line.rsplit("|", 1)
-            try: wt = float(w)
-            except ValueError: wt = 2.0
+            phrase, raw_weight = line.rsplit("|", 1)
+            try:
+                parsed_weight = float(raw_weight.strip())
+                wt = min(10.0, max(0.1, parsed_weight)) if math.isfinite(parsed_weight) else 2.0
+            except (TypeError, ValueError):
+                wt = 2.0
         key = " ".join(norm(x) for x in phrase.split() if norm(x))
         if key:
             custom[key] = wt
@@ -2880,15 +2946,38 @@ def _profanity_tokens(value):
     text = re.sub(r"(?<=\w)[*._#-]+(?=\w)", "", text)
     return [match.group(0) for match in _PROFANITY_TOKEN_RE.finditer(text)]
 
+@functools.lru_cache(maxsize=32)
+def _profanity_trie(terms):
+    root = {}
+    for term in terms:
+        if not term:
+            continue
+        node = root
+        for token in term:
+            node = node.setdefault(token, {})
+        node[None] = True
+    return root, max((len(term) for term in terms), default=0)
+
+
 def _profanity_matches(tokens, terms):
+    """Match profanity phrases with a cached trie instead of testing every term at every token."""
+    if not tokens or not terms:
+        return set()
+    trie, max_length = _profanity_trie(tuple(terms))
     matched = set()
-    for start in range(len(tokens)):
-        for term in terms:
-            stop = start + len(term)
-            if stop <= len(tokens) and tuple(tokens[start:stop]) == term:
-                matched.update(range(start, stop))
+    token_count = len(tokens)
+    for start in range(token_count):
+        node = trie
+        stop_limit = min(token_count, start + max_length)
+        for stop in range(start, stop_limit):
+            node = node.get(tokens[stop])
+            if node is None:
+                break
+            if None in node:
+                matched.update(range(start, stop + 1))
     return matched
 
+@functools.lru_cache(maxsize=64)
 def _profanity_terms(extra_terms=""):
     terms = {tuple(_profanity_tokens(term)) for term in DEFAULT_PROFANITY_TERMS}
     for line in re.split(r"[\n,;]+", str(extra_terms or "")):
@@ -3154,18 +3243,19 @@ _NVENC_LOCK = threading.Lock()
 
 
 def has_nvenc():
+    """Probe NVENC once; if unavailable, the renderer uses its tested x264 fallback."""
     global _nvenc
     with _NVENC_LOCK:
         if _nvenc is None:
-            r = run([ffmpeg_exe(), "-v", "quiet", "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.1",
-                     "-frames:v", "1", "-c:v", "h264_nvenc", "-f", "null", "-"], capture_output=True)
-            _nvenc = r.returncode == 0
-        if not _nvenc and nvidia_gpu_present():
-            raise RuntimeError(
-                "An NVIDIA GPU is installed, but FFmpeg could not initialize NVENC. "
-                "CPU video encoding is disabled while a GPU is available. Check the NVIDIA driver and FFmpeg build."
-            )
-        return _nvenc
+            try:
+                result = run([
+                    ffmpeg_exe(), "-v", "quiet", "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.1",
+                    "-frames:v", "1", "-c:v", "h264_nvenc", "-f", "null", "-",
+                ], capture_output=True, timeout=20)
+                _nvenc = result.returncode == 0
+            except (OSError, RuntimeError, subprocess.TimeoutExpired):
+                _nvenc = False
+        return bool(_nvenc)
 
 def _find_streamlink_exe():
     # Prefer the console script installed beside this interpreter. PATH can point
@@ -3395,6 +3485,9 @@ def describe_file_lock(path, error):
     return {"message": message, "file_lock": file_lock}
 
 PROCESSING_LOCK = threading.Lock()
+LIVE_SEGMENT_QUEUE = queue.Queue(maxsize=100)
+LIVE_SEGMENT_QUEUE_LOCK = threading.Lock()
+LIVE_SEGMENT_WORKER = None
 
 
 def render_video_filter(cfg, ass_filename):
@@ -3409,6 +3502,23 @@ def render_video_filter(cfg, ass_filename):
                 "scale=1080:768:force_original_aspect_ratio=increase,crop=1080:768[cam];"
                 f"[b]{game_crop}[game];"
                 f"[cam][game]vstack=inputs=2,setsar=1,subtitles={subtitle_file}[v]")
+    if cfg["layout"].startswith("Facecam"):
+        # Landscape/square/4:5 exports keep the selected game area as the full
+        # canvas and overlay the selected facecam crop at its saved position.
+        cx, cy, cw, ch = (float(cfg[k]) / 100 for k in ("cam_x", "cam_y", "cam_w", "cam_h"))
+        gx, gy, gw, gh = (float(cfg[k]) / 100 for k in ("game_area_x", "game_area_y", "game_area_w", "game_area_h"))
+        cam_w_px = max(2, round(out_w * cw))
+        cam_h_px = max(2, round(out_h * ch))
+        cam_x_px = min(out_w - cam_w_px, round(out_w * cx))
+        cam_y_px = min(out_h - cam_h_px, round(out_h * cy))
+        return (
+            "[0:v]split=2[a][b];"
+            f"[a]crop=iw*{cw:.4f}:ih*{ch:.4f}:iw*{cx:.4f}:ih*{cy:.4f},"
+            f"scale={cam_w_px}:{cam_h_px}:force_original_aspect_ratio=increase,crop={cam_w_px}:{cam_h_px}[cam];"
+            f"[b]crop=iw*{gw:.4f}:ih*{gh:.4f}:iw*{gx:.4f}:ih*{gy:.4f},"
+            f"scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h}[game];"
+            f"[game][cam]overlay={cam_x_px}:{cam_y_px}:shortest=1,setsar=1,subtitles={subtitle_file}[v]"
+        )
     if cfg["layout"].startswith("Blur"):
         return ("[0:v]split=2[a][b];"
                 f"[a]scale={round(out_w/4)}:{round(out_h/4)}:force_original_aspect_ratio=increase,crop={out_w//4}:{out_h//4},boxblur=8:2,scale={out_w}:{out_h}[bg];"
@@ -3421,6 +3531,59 @@ def render_video_filter(cfg, ass_filename):
         crop = ""
     return (f"[0:v]{crop}scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h},"
             f"setsar=1,subtitles={subtitle_file}[v]")
+
+
+def capture_segment_ffmpeg_args(output_pattern, segment_seconds):
+    """Record the incoming stream without a lossy intermediate encode."""
+    return [
+        ffmpeg_exe(), "-v", "error", "-i", "-", "-map", "0:v:0", "-map", "0:a?",
+        "-c", "copy", "-f", "segment", "-segment_format", "mpegts",
+        "-segment_time", str(max(60, int(segment_seconds))),
+        "-reset_timestamps", "1", str(output_pattern),
+    ]
+
+
+def render_encoder_args(cfg, nvenc=None):
+    """Apply the configured bitrate once, at final clip render time."""
+    bitrate = max(8000, min(50000, int(cfg.get("capture_bitrate_kbps", 8000))))
+    rate_args = [
+        "-b:v", f"{bitrate}k",
+        "-maxrate", f"{int(bitrate * 1.5)}k",
+        "-bufsize", f"{bitrate * 2}k",
+    ]
+    if nvenc is None:
+        nvenc = has_nvenc()
+    if nvenc:
+        return ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "21", *rate_args]
+    return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", *rate_args]
+
+
+CAPTURE_DISK_WARN_BYTES = 10 * 1024 ** 3
+CAPTURE_DISK_STOP_BYTES = 2 * 1024 ** 3
+
+
+def capture_disk_space_ok(path, log=lambda _message: None, warned=False):
+    """Warn before a long recording consumes the reserve; stop below the hard reserve."""
+    try:
+        free_bytes = shutil.disk_usage(path).free
+    except OSError as exc:
+        log(f"Could not check capture disk space ({exc}); recording continues with caution.")
+        return True, warned
+    if free_bytes < CAPTURE_DISK_STOP_BYTES:
+        log(
+            f"Capture stopped safely: only {free_bytes / 1024**3:.1f} GB remains on the recording drive. "
+            "The current segment will be finalized and preserved."
+        )
+        return False, warned
+    if free_bytes < CAPTURE_DISK_WARN_BYTES and not warned:
+        log(
+            f"Low disk space: {free_bytes / 1024**3:.1f} GB remains on the recording drive. "
+            "Live source recordings can consume several GB per hour."
+        )
+        warned = True
+    elif free_bytes >= CAPTURE_DISK_WARN_BYTES:
+        warned = False
+    return True, warned
 
 
 class Engine:
@@ -3438,6 +3601,9 @@ class Engine:
         self.ai_cfg_for_render = None
         self.procs = []
         self.seg_seconds = int(cfg["chunk_min"]) * 60
+        self.pending_segments = 0
+        self.pending_condition = threading.Condition()
+        self._queue_backlog_warned = False
 
     @property
     def out_dir(self):
@@ -3465,13 +3631,26 @@ class Engine:
     def status(self, text, phase="working", progress=None): self.emit("status", (phase, text, progress))
 
     def stop(self, force=False):
-        """Live: graceful (finish what is recorded) unless force. File: always immediate."""
+        """Stop live input promptly while allowing FFmpeg to finalize and process the last segment."""
         self.stop_flag = True
         if force or self.cfg["mode"] != "live":
             self.abort = True
             self.ai_cancel.set()
             for p in list(self.procs):
                 terminate_process_tree(p, force=True)
+            return
+
+        # record_session processes each closed segment inline. A Stop request can
+        # arrive during transcription/rendering, so terminate the upstream
+        # Streamlink producer here; closing its stdout lets FFmpeg finish the
+        # current segment without interrupting the in-progress clip batch.
+        if len(self.procs) >= 2:
+            streamlink = self.procs[0]
+            try:
+                if streamlink.poll() is None:
+                    streamlink.terminate()
+            except (OSError, AttributeError):
+                pass
 
     def check(self):
         if self.abort:
@@ -3636,7 +3815,7 @@ class Engine:
 
     def _get_model_locked(self, name):
         global _model, _model_key
-        device = preferred_speech_device()
+        device = "cpu" if getattr(self, "_force_cpu_transcription", False) else preferred_speech_device()
         cache_key = (name, device)
         if _model is not None and _model_key == cache_key:
             return _model
@@ -3650,35 +3829,41 @@ class Engine:
             model_path = download_whisper_model(name)
         except Exception as exc:
             raise RuntimeError(f"Could not download or verify speech model '{name}': {exc}") from exc
-        def load_selected_device():
-            if device == "cuda":
+
+        def load_on(device_name):
+            if device_name == "cuda":
                 failures = []
                 for compute_type in ("float16", "int8_float16"):
                     try:
                         return WhisperModel(model_path, device="cuda", compute_type=compute_type), compute_type
                     except Exception as exc:
                         failures.append(exc)
-                        self.log(f"GPU load failed ({compute_type}): {exc}")
+                        self.log(f"GPU speech-model load failed ({compute_type}); trying CPU fallback: {exc}")
                 raise failures[-1]
             return WhisperModel(model_path, device="cpu", compute_type="int8"), "INT8 CPU"
+
         try:
-            _model, compute_type = load_selected_device()
+            _model, compute_type = load_on(device)
         except Exception as first_error:
-            try:
-                repaired = "model.bin" in str(first_error).lower()
-            except OSError as repair_error:
-                raise RuntimeError(f"The cached Whisper model is incomplete and could not be cleared: {repair_error}") from first_error
-            if not repaired:
-                if device == "cuda":
-                    raise RuntimeError("A CUDA GPU is available but the speech model could not start on it. Check the NVIDIA driver/CUDA setup. CPU fallback is disabled while a GPU is available. " + str(first_error)[-700:]) from first_error
-                raise
-            self.log(f"The local '{name}' model is incomplete (model.bin is missing). Downloading a verified fresh copy now.")
-            try:
-                model_path = download_whisper_model(name, force=True)
-                _model, compute_type = load_selected_device()
-            except Exception as retry_error:
-                raise RuntimeError(f"Fresh download of speech model '{name}' failed: {retry_error}") from retry_error
-        _model_key = cache_key
+            if "model.bin" in str(first_error).lower():
+                self.log(f"The local '{name}' model is incomplete; downloading a verified fresh copy.")
+                try:
+                    model_path = download_whisper_model(name, force=True)
+                    _model, compute_type = load_on(device)
+                except Exception as repair_error:
+                    if device == "cuda":
+                        self.log(f"CUDA model repair failed; retrying the model on CPU: {repair_error}")
+                        _model, compute_type = load_on("cpu")
+                        device = "cpu"
+                    else:
+                        raise RuntimeError(f"Fresh download of speech model '{name}' failed: {repair_error}") from repair_error
+            elif device == "cuda":
+                self.log(f"CUDA speech model unavailable; using CPU INT8 instead: {first_error}")
+                _model, compute_type = load_on("cpu")
+                device = "cpu"
+            else:
+                raise RuntimeError(f"Could not load speech model '{name}' on CPU: {first_error}") from first_error
+        _model_key = (name, device)
         self.log(f"Speech model ready on {'GPU' if device == 'cuda' else 'CPU'} ({compute_type}).")
         return _model
 
@@ -3690,73 +3875,101 @@ class Engine:
         return a if len(a) > 16000 else None
 
     def transcribe(self, path):
-        global _model, _model_key
         if self.cfg.get("transcriber_provider") == "custom-command":
             self.dur_audio = 0
             return self.transcribe_custom(path)
-        lang = "en" if self.cfg["model"].startswith("distil") else None
-        audio = self.load_audio(path)
-        src = audio if audio is not None else str(path)
-        self.dur_audio = (len(audio) / 16000) if audio is not None else 0
+        configured_language = str(self.cfg.get("transcriber_language", "auto") or "auto").strip()
+        language = None if configured_language.lower() in {"auto", "und", "none"} else configured_language
+        self.dur_audio = media_duration_seconds(path) or 0.0
+        src = str(pathlib.Path(path).resolve())
         try:
             import onnxruntime  # noqa: F401
             vad_filter = True
         except ImportError:
-            # Python 3.15 currently omits the unsupported ONNX Runtime wheel.
-            # VAD is an optional preprocessing filter; disable it rather than
-            # making the core Whisper transcription path fail entirely.
             vad_filter = False
-            self.log("ONNX Runtime is not installed; speech transcription will run without the optional VAD filter.")
+            self.log("ONNX Runtime is not installed; transcription will run without the optional VAD filter.")
+        last_error = None
         for attempt in range(2):
             try:
                 model = self.get_model(self.cfg["model"])
-                segs, _ = model.transcribe(src, word_timestamps=True, vad_filter=vad_filter, language=lang)
+                segments, _ = model.transcribe(
+                    src, word_timestamps=True, vad_filter=vad_filter, language=language,
+                )
                 words = []
                 self.status("Transcribing audio... 0%", "transcribing", 0)
-                for s in segs:
+                for segment in segments:
                     self.check()
-                    for w in (s.words or []):
-                        words.append((w.start, w.end, w.word.strip()))
-                    if self.dur_audio:
-                        self.status(f"Transcribing audio... {min(99, int((s.end / self.dur_audio) * 100))}%",
-                                    "transcribing", min(99, int((s.end / self.dur_audio) * 100)))
+                    for word in (segment.words or []):
+                        words.append((word.start, word.end, word.word.strip()))
+                    duration = self.dur_audio or float(getattr(segment, "end", 0) or 0)
+                    if duration:
+                        progress = min(99, int((segment.end / duration) * 100))
+                        self.status(f"Transcribing audio... {progress}%", "transcribing", progress)
                 return words
             except Stopped:
                 raise
-            except Exception as e:
-                if any(k in str(e).lower() for k in ("cublas", "cuda", "dll", "cudnn")) and cuda_device_count() > 0:
-                    self.log(f"GPU transcription failed; not switching to CPU because a CUDA GPU is available: {e}")
-                raise
-        return []
+            except Exception as exc:
+                last_error = exc
+                if attempt == 0 and not self.stop_flag:
+                    detail = str(exc).lower()
+                    cuda_failure = any(term in detail for term in ("cuda", "cublas", "cudnn", "cublaslt", "device-side"))
+                    if cuda_failure:
+                        self._force_cpu_transcription = True
+                        with _MODEL_LOCK:
+                            global _model, _model_key
+                            _model = None
+                            _model_key = None
+                        self.log(f"CUDA transcription failed at runtime; switching this engine to CPU INT8 and retrying: {exc}")
+                    else:
+                        self.log(f"Speech transcription attempt 1 failed; retrying once with the configured language/model ({exc}).")
+                    continue
+                raise RuntimeError(f"Speech transcription failed after retry: {exc}") from exc
+        raise RuntimeError(f"Speech transcription failed: {last_error}")
 
     def transcribe_metadata_clip(self, path):
-        """Re-transcribe a rendered clip with large-v3 when the first pass cannot support post copy."""
-        audio = self.load_audio(path)
-        if audio is None:
-            return ""
+        """Use the already-selected cached speech model for metadata; do not evict it for large-v3."""
+        configured_language = str(self.cfg.get("transcriber_language", "auto") or "auto").strip()
+        language = None if configured_language.lower() in {"auto", "und", "none"} else configured_language
         try:
             import onnxruntime  # noqa: F401
             vad_filter = True
         except ImportError:
             vad_filter = False
-            self.log("ONNX Runtime is unavailable; high-accuracy metadata transcription will run without optional VAD.")
-        model = self.get_model("large-v3")
+        model = self.get_model(self.cfg["model"])
         segments, _info = model.transcribe(
-            audio,
-            language="en",
-            word_timestamps=False,
-            vad_filter=vad_filter,
-            condition_on_previous_text=False,
-            beam_size=5,
+            str(pathlib.Path(path).resolve()), language=language,
+            word_timestamps=False, vad_filter=vad_filter,
+            condition_on_previous_text=False, beam_size=5,
         )
-        text = re.sub(
-            r"\s+",
-            " ",
-            " ".join(str(segment.text or "").strip() for segment in segments),
-        ).strip()
+        text = re.sub(r"\s+", " ", " ".join(str(segment.text or "").strip() for segment in segments)).strip()
         if text:
-            self.log(f"High-accuracy metadata transcription recovered {len(text.split())} word(s) from the rendered clip.")
+            self.log(f"Metadata transcription recovered {len(text.split())} word(s) using the selected speech model.")
         return text
+
+    # ---- moment detection
+    def rms_per_second(self, path):
+        """Calculate one-second RMS values from a temporary disk-backed decode, not a RAM-sized audio buffer."""
+        cmd = [ffmpeg_exe(), "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", "8000", "-f", "f32le", "-y"]
+        with tempfile.NamedTemporaryFile(prefix="streamsnip-rms-", suffix=".f32", delete=False) as temporary:
+            audio_path = pathlib.Path(temporary.name)
+        try:
+            result = run(cmd + [str(audio_path)], capture_output=True, text=True, timeout=3600)
+            if result.returncode != 0:
+                raise RuntimeError(f"FFmpeg audio analysis failed: {(result.stderr or '')[-500:]}")
+            size = audio_path.stat().st_size
+            sample_count = size // 4
+            if sample_count < 8000:
+                return np.zeros(0)
+            samples = np.memmap(audio_path, dtype=np.float32, mode="r", shape=(sample_count,))
+            values = []
+            for offset in range(0, sample_count, 8000):
+                chunk = samples[offset:min(sample_count, offset + 8000)]
+                if len(chunk):
+                    values.append(float(np.sqrt(np.mean(np.square(chunk, dtype=np.float64)))))
+            del samples
+            return np.asarray(values, dtype=float)
+        finally:
+            audio_path.unlink(missing_ok=True)
 
     # ---- moment detection
     def rms_per_second(self, path):
@@ -3773,29 +3986,40 @@ class Engine:
         self.ai_highlight_reasons = {}
         rms = self.rms_per_second(path)
         n = len(rms)
+        dur = media_duration_seconds(path)
+        if dur is None:
+            dur = float(n)
         if n < 10:
-            return [], n
+            return [], dur
         wps, hype = np.zeros(n), np.zeros(n)
         custom = load_custom()
-        max_custom = max((len(c.split()) for c in custom), default=0)
+        if isinstance(custom, dict):
+            custom_items = tuple(sorted((str(phrase), float(weight)) for phrase, weight in custom.items()))
+        else:
+            # Keep compatibility with callers/tests that supply a phrase list;
+            # the persisted settings loader normally returns phrase->weight.
+            custom_items = tuple(sorted((str(phrase), 2.0) for phrase in (custom or [])))
+        phrase_trie, max_phrase_length = _hype_phrase_trie(custom_items)
         toks = [(s, norm(w), w) for s, e, w in words if norm(w)]
         for k, (s, t, raw) in enumerate(toks):
             i = min(int(s), n - 1)
             wps[i] += 1
-            for L in range(1, max_custom + 1):
-                if k + L <= len(toks):
-                    key = " ".join(x[1] for x in toks[k:k + L])
-                    if key in custom:
-                        hype[i] += custom[key]
+            node = phrase_trie
+            stop_limit = min(len(toks), k + max_phrase_length)
+            for stop in range(k, stop_limit):
+                node = node.get(toks[stop][1])
+                if node is None:
+                    break
+                if None in node:
+                    hype[i] += node[None]
             if t in HYPE_WORDS or raw.endswith("!"):
                 hype[i] += 1
-            for L in range(2, _MAX_PHRASE + 1):
-                if k + L <= len(toks) and " ".join(x[1] for x in toks[k:k + L]) in HYPE_PHRASES:
-                    hype[i] += 1.5
         kern = np.ones(5) / 5
         raw_score = z(np.convolve(rms, kern, "same")) + 0.5 * z(np.convolve(wps, kern, "same")) \
                 + 0.8 * z(np.convolve(hype, kern, "same"))
         score = np.clip(50 + 20 * raw_score, 0, 100)
+        local_score = score.copy()
+        rank_score = score.copy()
         ai_cfg = getattr(self, "ai_cfg_for_render", None)
         if not isinstance(ai_cfg, dict):
             ai_cfg = dict(load_ai_settings())
@@ -3803,21 +4027,17 @@ class Engine:
         provider = ai_cfg["provider"]
         if provider == "hooks":
             self.log("Highlight scoring: built-in/custom hook words + audio energy and speech rate (local, offline; no AI model).")
-        if provider != "hooks":
-            # An AI provider is an explicit editorial choice: never replace an
-            # empty/failed AI decision with unrelated audio or hook-word peaks.
-            # This prevents ordinary moments from becoming clips when Gemini or
-            # Ollama says the transcript has no viral payoff.
-            self.ai_strict_no_clip = True
+        else:
             mode = {"ollama": "Ollama local model", "gemini": "Gemini cloud model",
                     "huggingface": "Hugging Face hosted model",
-                    "custom": "custom OpenAI-compatible API"}.get(provider, provider.title())
+                    "custom": "custom OpenAI-compatible API", "openai": "OpenAI",
+                    "anthropic": "Claude"}.get(provider, provider.title())
             ai_cfg["ai_window_minutes"] = int(self.cfg["chunk_min"])
             self.log(f"Highlight analysis starting with {mode}; analyzing the full transcript in {ai_cfg['ai_window_minutes']}-minute windows.")
             self.status(f"Finding viral moments with {mode}...", "transcribing", 100)
             try:
                 ai_picks = select_moments(
-                    provider, words, n, ai_cfg, self.log, self.ai_cancel.is_set,
+                    provider, words, dur, ai_cfg, self.log, self.ai_cancel.is_set,
                     include_reasons=True,
                 )
                 if ai_picks:
@@ -3830,46 +4050,71 @@ class Engine:
                             ai_score[second] = max(ai_score[second], float(value))
                             if reason:
                                 self.ai_highlight_reasons[second] = reason
+                    # Preserve the AI's editorial score while allowing the
+                    # configured Hype Words/custom phrases and audio energy to
+                    # break ties and modestly improve ranking.
                     score = ai_score
-                    self.log(f"AI highlight analysis returned {len(ai_picks)} transcript highlights; using Gemini’s explicit 0–100 viral scores directly before applying the viral-score floor.")
+                    rank_score = ai_score.copy()
+                    ai_candidates = ai_score > 0
+                    local_signal = np.clip(local_score - 50.0, -20.0, 20.0) * 0.5
+                    rank_score[ai_candidates] = np.clip(
+                        ai_score[ai_candidates] + local_signal[ai_candidates],
+                        float(self.cfg["min_score"]), 100.0,
+                    )
+                    self.ai_strict_no_clip = True
+                    self.log(f"{mode} returned {len(ai_picks)} transcript highlights; applying its 0–100 scores with a bounded local hook/audio adjustment.")
                 else:
-                    self.log("AI highlight analysis returned no qualifying moments; this segment will produce no clips.")
+                    self.ai_strict_no_clip = True
+                    self.log(f"{mode} returned no qualifying moments; this segment will produce no clips.")
                     return [], n
             except AIAnalysisCancelled:
                 raise Stopped()
             except AIProviderError as exc:
-                self.log(f"AI highlight analysis failed: {exc}. This segment will produce no clips.")
-                return [], n
+                self.log(f"{mode} highlight analysis failed ({exc}); using local hook-word/audio scoring for this segment.")
+                self.ai_strict_no_clip = False
             except Exception as exc:
-                self.log(f"AI highlight analysis returned an invalid response: {exc}. This segment will produce no clips.")
-                return [], n
+                self.log(f"{mode} returned an invalid response ({exc}); using local hook-word/audio scoring for this segment.")
+                self.ai_strict_no_clip = False
         self.best_score = float(score.max())
         requested = int(self.cfg["clips_per_chunk"])
         # Zero means unlimited: keep selecting non-overlapping moments while they
         # clear the viral-score floor. A positive value keeps the normal cap.
         n_clips = None if requested == 0 else max(1, round(n / self.seg_seconds * requested))
-        picks, s = [], score.copy()
+        picks, s = [], rank_score.copy()
+        score_floor = float(self.cfg["min_score"])
         while n_clips is None or len(picks) < n_clips:
             i = int(s.argmax())
-            if s[i] < float(self.cfg["min_score"]) or s[i] <= 0:
+            if s[i] <= 0:
                 break
-            if rms[i] < 0.0025:
+            if self.ai_strict_no_clip and provider != "hooks" and score[i] < score_floor:
                 s[i] = -99
                 continue
-            picks.append((i, float(s[i])))
-            s[max(0, i - 40): i + 40] = -99          # never pick overlapping moments
+            if s[i] < score_floor:
+                break
+            rms_window = rms[max(0, i - 2):min(n, i + 3)]
+            if not len(rms_window) or float(np.max(rms_window)) < 0.0025:
+                s[i] = -99
+                continue
+            picks.append((i, float(score[i])))
+            before = max(0, int(self.cfg.get("pre", DEFAULTS["pre"])))
+            after = max(0, int(self.cfg.get("post", DEFAULTS["post"])))
+            # Keep complete rendered clip windows disjoint. The clip may be
+            # longer than the user-selected context when clip_duration is larger.
+            exclusion_radius = max(40, int(self.cfg.get("clip_duration", DEFAULTS["clip_duration"])), before + after)
+            s[max(0, i - exclusion_radius): i + exclusion_radius + 1] = -99
         if not picks:
             self.log("No moment passed the viral-score floor - this segment produced no clips.")
-        return picks, n
+        return picks, dur
 
     # ---- render
     def render(self, src, start, end, words, name, metadata_words=None,
-               viral_score=None, highlight_reason=""):
+               viral_score=None, highlight_reason="", words_censored=False):
         cfg = self.cfg
-        words = censor_transcript_words(
-            words, enabled=cfg.get("profanity_filter_enabled", True),
-            extra_terms=cfg.get("profanity_filter_words", "")
-        )
+        if not words_censored:
+            words = censor_transcript_words(
+                words, enabled=cfg.get("profanity_filter_enabled", True),
+                extra_terms=cfg.get("profanity_filter_words", "")
+            )
         # The viral moment is already selected and scored by _process().
         # Generate and validate original AI social copy BEFORE starting FFmpeg.
         # A failed AI response must not create a finished clip with placeholder copy.
@@ -3898,18 +4143,27 @@ class Engine:
         if not isinstance(ai_cfg, dict):
             ai_cfg = load_ai_settings()
         provider = str(ai_cfg.get("provider", "gemini")).strip().lower()
-        if not metadata_transcript:
+        if provider == "hooks":
+            ai_cfg = dict(ai_cfg)
+            hook_terms = {term: 1.0 for term in HYPE_WORDS}
+            hook_terms.update({term: 1.5 for term in HYPE_PHRASES})
+            hook_terms.update(load_custom())
+            ai_cfg["hook_terms"] = hook_terms
+        if not metadata_transcript and provider != "hooks":
             self.log("No usable transcript for this moment; generating safe default title and description so rendering can continue.")
             post_copy = build_transcript_fallback("", tag, highlight_reason)
             post_copy = dict(post_copy)
             post_copy["provider"] = "built-in fallback"
-            post_copy["needs_review"] = False
+            post_copy["needs_review"] = True
         else:
             post_copy = None
-        self.log(
-            f"Generating AI title and description for the selected {float(viral_score or 0):.1f}/100 "
-            f"viral moment with {provider.title()} BEFORE video rendering."
-        )
+        if provider == "hooks":
+            self.log("Generating an offline hook-word title and transcript-grounded description.")
+        else:
+            self.log(
+                f"Generating AI title and description for the selected {float(viral_score or 0):.1f}/100 "
+                f"viral moment with {provider.title()} BEFORE video rendering."
+            )
         ai_generation_succeeded = False
         if post_copy is None:
             try:
@@ -3929,17 +4183,17 @@ class Engine:
                 post_copy = build_transcript_fallback(metadata_transcript, tag, highlight_reason)
                 post_copy = dict(post_copy)
                 post_copy["provider"] = "transcript fallback"
-                post_copy["needs_review"] = False
+                post_copy["needs_review"] = True
         if not isinstance(post_copy, dict) or not post_copy.get("title") or not post_copy.get("description"):
             post_copy = build_transcript_fallback(metadata_transcript, tag, highlight_reason)
             post_copy = dict(post_copy)
             post_copy["provider"] = "transcript fallback"
-            post_copy["needs_review"] = False
+            post_copy["needs_review"] = True
         if not post_copy.get("title") or not post_copy.get("description"):
             post_copy = build_transcript_fallback("", tag, highlight_reason)
             post_copy = dict(post_copy)
             post_copy["provider"] = "built-in fallback"
-            post_copy["needs_review"] = False
+            post_copy["needs_review"] = True
         # Only complete provider-generated copy is AI-ready. Fallback copy is
         # still saved with the video, but is routed to Manual Review.
         provider_name = str(post_copy.get("provider", "")).strip().lower()
@@ -3979,8 +4233,7 @@ class Engine:
         # Only after AI copy is ready do we create the caption track and encode video.
         make_ass(words, start, end, self.out_dir / f"{name}.ass", cfg)
         vf = render_video_filter(cfg, f"{name}.ass")
-        enc = (["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "21", "-b:v", "0"] if has_nvenc()
-               else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"])
+        enc = render_encoder_args(cfg)
         profanity_filter = (
             profanity_audio_filter(
                 words, start, end, mode=cfg.get("profanity_audio_mode", "beep")
@@ -4000,7 +4253,7 @@ class Engine:
             "-ss", f"{start:.2f}", "-accurate_seek",
             "-t", f"{end - start:.2f}", "-i", str(pathlib.Path(src).resolve()),
             "-filter_complex", vf, "-map", "[v]",
-            *enc, "-pix_fmt", "yuv420p",
+            "-pix_fmt", "yuv420p",
         ]
         render_suffix = [
             # Keep the source frame timestamps. Forcing output -r 30 made FFmpeg
@@ -4012,7 +4265,7 @@ class Engine:
         # reports an unspecified "2 channels" layout that the AAC encoder rejects.
         audio_args = ["-map", "0:a?", "-af", audio_filter, "-ac", "2", "-ar", "48000", "-c:a", "aac", "-b:a", "160k"]
         ass_path = self.out_dir / f"{name}.ass"
-        cmd = render_prefix + audio_args + render_suffix
+        cmd = render_prefix + enc + audio_args + render_suffix
         try:
             r = run(cmd, cwd=self.out_dir, capture_output=True, text=True)
             if r.returncode != 0 and ffmpeg_empty_audio_packets_error(r.stderr):
@@ -4027,15 +4280,25 @@ class Engine:
                     "-i", str(pathlib.Path(src).resolve()),
                     "-ss", f"{start:.2f}", "-t", f"{end - start:.2f}",
                     "-filter_complex", vf, "-map", "[v]",
-                    *enc, "-pix_fmt", "yuv420p",
+                    "-pix_fmt", "yuv420p",
                 ]
-                cmd = precise_prefix + audio_args + render_suffix
+                cmd = precise_prefix + enc + audio_args + render_suffix
                 r = run(cmd, cwd=self.out_dir, capture_output=True, text=True)
                 if r.returncode != 0 and ffmpeg_empty_audio_packets_error(r.stderr):
                     raise RuntimeError(
                         "No audio packets were available after accurate output seeking; "
                         "the source recording was kept for retry."
                     )
+            if r.returncode != 0 and ("h264_nvenc" in enc or "-hwaccel" in render_prefix):
+                self.log("Hardware video processing failed; retrying this clip with software decode and x264.")
+                (self.out_dir / tmp).unlink(missing_ok=True)
+                software_prefix = list(render_prefix)
+                if "-hwaccel" in software_prefix:
+                    position = software_prefix.index("-hwaccel")
+                    del software_prefix[position:position + 2]
+                enc = render_encoder_args(cfg, nvenc=False)
+                cmd = software_prefix + enc + audio_args + render_suffix
+                r = run(cmd, cwd=self.out_dir, capture_output=True, text=True)
             if r.returncode != 0:
                 raise RuntimeError((r.stderr or "ffmpeg failed").strip()[-400:])
         except Exception:
@@ -4050,7 +4313,17 @@ class Engine:
         )
         transcript = re.sub(r"\s+", " ", transcript).strip()
         final_video = self.out_dir / f"{name}.mp4"
-        self.replace_output(self.out_dir / tmp, final_video)
+        # The review gate must exist before the MP4 can be observed by the clip
+        # index/publisher. If marker creation fails, no final video is committed.
+        marker_created = set_clip_needs_review(final_video, needs_review)
+        if needs_review and not marker_created:
+            raise RuntimeError("Could not persist the required manual-review marker; refusing to commit the clip.")
+        try:
+            self.replace_output(self.out_dir / tmp, final_video)
+        except Exception:
+            clip_review_marker_path(final_video).unlink(missing_ok=True)
+            (self.out_dir / tmp).unlink(missing_ok=True)
+            raise
         metadata_credit = tag
         if cfg.get("profanity_filter_enabled", True):
             metadata_credit = censor_profanity_text(
@@ -4059,8 +4332,10 @@ class Engine:
             if PROFANITY_FILTER_MASK in metadata_credit:
                 metadata_credit = ""
         try:
+            source_offset = float(getattr(self, "_vod_source_offset", 0.0) or 0.0)
+            source_name = str(getattr(self, "_vod_source_name", "") or pathlib.Path(src).name)
             write_clip_metadata_files(
-                self.out_dir, final_video.name, pathlib.Path(src).name, start, end,
+                self.out_dir, final_video.name, source_name, start + source_offset, end + source_offset,
                 transcript, metadata_credit, on_warning=self.log,
                 post_title=post_copy["title"],
                 post_description=post_copy["description"],
@@ -4068,8 +4343,9 @@ class Engine:
             )
         except Exception:
             final_video.unlink(missing_ok=True)
+            final_video.with_suffix(".txt").unlink(missing_ok=True)
+            clip_review_marker_path(final_video).unlink(missing_ok=True)
             raise
-        set_clip_needs_review(final_video, needs_review)
         if needs_review:
             self.log(
                 f"Rendered clip with review-required title/description: {post_copy['title']}. "
@@ -4095,6 +4371,11 @@ class Engine:
     def _process(self, path):
         pth = pathlib.Path(path)
         stem = re.sub(r"[^A-Za-z0-9_-]", "_", pth.stem)[:40] or "stream"
+        source_label = str(getattr(self, "_vod_source_name", "") or "").strip()
+        if source_label:
+            source_stem = re.sub(r"[^A-Za-z0-9_-]", "_", pathlib.Path(source_label).stem)[:32] or "vod"
+            chunk_index = int(getattr(self, "_vod_chunk_index", 0) or 0)
+            stem = f"{source_stem}_part{chunk_index + 1:03d}"
         creator_id = str(self.cfg.get("creator_id", "")).strip()
         if creator_id:
             source_kind = "vod" if self.cfg.get("mode") == "file" else "live"
@@ -4133,7 +4414,7 @@ class Engine:
             else:
                 self.log("No clips selected: no usable speech was detected in this segment.")
         rendered_count = 0
-        stamp = time.strftime("%H%M%S")
+        stamp = time.strftime("%Y%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:8]
         for i, (p, sc) in enumerate(peaks, 1):
             self.check()
             clip_duration = int(self.cfg.get("clip_duration", DEFAULTS["clip_duration"]))
@@ -4159,6 +4440,7 @@ class Engine:
                     path, start, end, words, name, raw_words,
                     viral_score=sc,
                     highlight_reason=getattr(self, "ai_highlight_reasons", {}).get(int(p), ""),
+                    words_censored=True,
                 )
                 completed_clip = self.out_dir / f"{name}.mp4"
                 if not completed_clip.is_file() or completed_clip.stat().st_size <= 0:
@@ -4196,24 +4478,39 @@ class Engine:
 
     # ---- live
     def wait_live(self, url):
+        attempt = 0
         first = True
         while not self.stop_flag:
+            attempt += 1
             try:
-                r = run(streamlink_cmd() + [url, STREAM_QUALITY, "--stream-url"], capture_output=True, text=True, env=streamlink_env())
-            except OSError as e:
-                raise RuntimeError(f"Could not start streamlink: {e}")
-            if r.returncode == 0:
+                result = run(
+                    streamlink_cmd() + [url, STREAM_QUALITY, "--stream-url"],
+                    capture_output=True, text=True, env=streamlink_env(),
+                )
+            except OSError as exc:
+                raise RuntimeError(f"Could not start streamlink: {exc}") from exc
+            stderr = str(result.stderr or "")
+            if result.returncode == 0:
                 return True
-            if "No module named" in (r.stderr or ""):
-                raise RuntimeError("streamlink isn't installed in this Python environment. "
-                                   "Run:  pip install --only-binary=:all: streamlink   (then start StreamSnip AI again)")
-            if first:
-                err = (r.stderr or "").strip().splitlines()
-                self.log("Not live yet" + (f" ({err[-1][:140]})" if err else "") + " - checking every 30 s.")
+            if "No module named" in stderr:
+                raise RuntimeError(
+                    "streamlink isn't installed in this Python environment. "
+                    "Run: pip install --only-binary=:all: streamlink"
+                )
+            lower_error = stderr.lower()
+            if "no plugin can handle url" in lower_error or "invalid url" in lower_error:
+                detail = stderr.strip().splitlines()[-1][:220] if stderr.strip() else "Streamlink rejected the source URL."
+                raise RuntimeError(f"Streamlink rejected this source URL; check the creator link. {detail}")
+            if first or attempt % 5 == 0:
+                lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+                detail = lines[-1][:180] if lines else "no diagnostic text"
+                detail = detail.replace(str(url), "<source URL>")
+                self.log(f"Streamlink is not ready (check {attempt}); retrying in 30 s. {detail}")
                 first = False
-            self.status("Waiting for the stream to go live...", "waiting")
+            self.status(f"Waiting for the stream to go live... (check {attempt})", "waiting")
             for _ in range(30):
-                if self.stop_flag: return False
+                if self.stop_flag:
+                    return False
                 time.sleep(1)
         return False
 
@@ -4223,6 +4520,40 @@ class Engine:
             return " | ".join(lines[-n:])[:300]
         except Exception:
             return ""
+
+    def _wait_for_pending_segments(self):
+        last_report = time.monotonic()
+        while True:
+            with self.pending_condition:
+                if self.pending_segments <= 0 or self.abort:
+                    return
+                self.pending_condition.wait(timeout=1.0)
+                pending = self.pending_segments
+            if pending and time.monotonic() - last_report >= 60:
+                self.log(f"Finishing {pending} queued live segment(s) before stopping this capture.")
+                last_report = time.monotonic()
+
+    def recover_pending_live_segments(self):
+        """Reprocess unmarked live segments left by an interrupted prior run."""
+        creator_id = re.sub(r"[^A-Za-z0-9_-]", "", str(self.cfg.get("creator_id", "")))[:24]
+        pattern = f"seg_*_{creator_id}_*.ts" if creator_id else "seg_*__*.ts"
+        candidates = sorted(
+            pathlib.Path(item) for item in glob.glob(str(self.rec_dir / pattern))
+        )
+        recovered = []
+        for path in candidates:
+            marker = pathlib.Path(str(path) + ".processed")
+            try:
+                if marker.exists() or path.stat().st_size <= 200_000:
+                    continue
+            except OSError:
+                continue
+            recovered.append(path)
+        if recovered:
+            self.log(f"Recovering {len(recovered)} unprocessed live recording segment(s) from the previous session.")
+            for path in recovered:
+                _enqueue_live_segment(self, path)
+        return len(recovered)
 
     def live(self, url):
         """Record -> cut into chunks -> clip each chunk. Reconnects automatically if the stream drops."""
@@ -4246,6 +4577,10 @@ class Engine:
         # after a manual cleanup or an antivirus/cleanup tool removes an empty dir).
         # Recreate it immediately before opening the stream log and segment files.
         self.rec_dir.mkdir(parents=True, exist_ok=True)
+        self._disk_warned = False
+        disk_ok, self._disk_warned = capture_disk_space_ok(self.rec_dir, self.log, self._disk_warned)
+        if not disk_ok:
+            raise RuntimeError("Not enough free disk space to start a live recording safely.")
         run_id = time.strftime("%m%d_%H%M%S") + "_" + re.sub(r"[^A-Za-z0-9_-]", "", str(self.cfg.get("creator_id", "")))[:24]
         pattern = str(self.rec_dir / f"seg_{run_id}_%05d.ts")
         slog_path = self.rec_dir / f"streamlink_{run_id}.log"
@@ -4260,17 +4595,11 @@ class Engine:
         except Exception:
             slog.close()
             raise
-        bitrate = int(self.cfg.get("capture_bitrate_kbps", 8000))
-        if has_nvenc():
-            capture_enc = ["-c:v", "h264_nvenc", "-preset", "p5", "-b:v", f"{bitrate}k",
-                           "-maxrate", f"{bitrate}k", "-bufsize", f"{bitrate * 2}k"]
-        else:
-            capture_enc = ["-c:v", "libx264", "-preset", "veryfast", "-b:v", f"{bitrate}k",
-                           "-maxrate", f"{bitrate}k", "-bufsize", f"{bitrate * 2}k"]
-        ff = popen([ffmpeg_exe(), "-v", "error", "-i", "-", *capture_enc, "-c:a", "aac", "-b:a", "160k",
-                    "-f", "segment", "-segment_time", str(self.seg_seconds), "-reset_timestamps", "1", pattern],
-                   stdin=sl.stdout)
-        sl.stdout.close()
+        ff = popen(capture_segment_ffmpeg_args(pattern, self.seg_seconds), stdin=sl.stdout)
+        # Close the parent's duplicate pipe handle so Streamlink receives EOF
+        # promptly if FFmpeg exits or the user stops the capture.
+        if sl.stdout:
+            sl.stdout.close()
         self.procs = [sl, ff]
         done = set()
         producers_stopped = False
@@ -4278,10 +4607,23 @@ class Engine:
         idle = f"Recording - a clip batch is made every {self.cfg['chunk_min']} min."
         self.status(idle, "recording", 0)
         t0 = time.time(); last_beat = t0; last_growth = t0; last_total = -1; warned = False
+        last_disk_check = time.monotonic()
         try:
             while not self.abort:
                 segs = sorted(glob.glob(str(self.rec_dir / f"seg_{run_id}_*.ts")))
                 recording = ff.poll() is None and not self.stop_flag
+                if recording and time.monotonic() - last_disk_check >= 30:
+                    last_disk_check = time.monotonic()
+                    disk_ok, self._disk_warned = capture_disk_space_ok(
+                        self.rec_dir, self.log, self._disk_warned
+                    )
+                    if not disk_ok:
+                        self.stop_flag = True
+                        recording = False
+                        try:
+                            sl.terminate()
+                        except OSError:
+                            pass
                 if self.stop_flag and not producers_stopped:
                     producers_stopped = True
                     self.status("Stopping the live source and closing the final recording...", "stopping")
@@ -4325,9 +4667,17 @@ class Engine:
                 if total > last_total:
                     last_total = total; last_growth = time.time(); warned = False
                 if recording and not warned and time.time() - last_growth > STALL_SECONDS:
-                    self.log(f"WARNING: no new video data for {STALL_SECONDS} s - the stream may be stuck on ads. "
-                             f"streamlink says: {self._tail(slog_path) or '(nothing)'}")
+                    self.log(
+                        f"WARNING: no new video data for {STALL_SECONDS} s; restarting the stalled stream session. "
+                        f"streamlink says: {self._tail(slog_path) or '(nothing)'}"
+                    )
                     warned = True
+                    # Let FFmpeg close its segment cleanly; the live() loop will
+                    # probe/reconnect Streamlink after this session exits.
+                    try:
+                        sl.terminate()
+                    except OSError:
+                        pass
                 if recording:
                     elapsed = int(time.time() - t0)
                     batch_elapsed = elapsed % self.seg_seconds
@@ -4345,7 +4695,7 @@ class Engine:
                     done.add(sg)
                     try:
                         if os.path.getsize(sg) > 200_000:
-                            self.process(sg)
+                            _enqueue_live_segment(self, sg)
                         else:
                             self.log(f"Skipped a tiny recording piece ({os.path.basename(sg)}).")
                             os.remove(sg)
@@ -4363,6 +4713,8 @@ class Engine:
             if time.time() - t0 < 20 and not self.stop_flag:
                 self.log(f"Recording stopped after a few seconds. streamlink says: {self._tail(slog_path) or '(nothing)'}")
         finally:
+            if not self.abort:
+                self._wait_for_pending_segments()
             for pr in (sl, ff):
                 terminate_process_tree(pr, force=True)
             try: slog.close()
@@ -4371,12 +4723,152 @@ class Engine:
                 try: os.remove(fpath)
                 except Exception: pass
 
+    def process_vod_in_chunks(self, source_path):
+        """Stream-copy a VOD into short temporary chunks and checkpoint each chunk's clips.
+
+        The original VOD is never modified. Completed clips from earlier chunks remain
+        available if a later chunk fails or the app is stopped.
+        """
+        source = pathlib.Path(source_path).resolve()
+        duration = media_duration_seconds(source)
+        if not duration or duration <= 0:
+            raise RuntimeError("Could not determine the VOD duration. Check the source file before processing.")
+        chunk_seconds = max(180, min(900, int(self.cfg.get("chunk_min", 5) or 5) * 60))
+        if duration <= chunk_seconds:
+            self.log(f"VOD is {int(duration)} seconds; processing it as one checkpointed chunk.")
+            self.process(source)
+            return
+
+        self.log(
+            f"VOD is {int(duration)} seconds; processing in {chunk_seconds // 60}-minute stream-copy chunks. "
+            "Each completed chunk keeps its rendered clips if a later chunk fails."
+        )
+        with tempfile.TemporaryDirectory(prefix="streamsnip-vod-chunks-") as temp_dir:
+            temp_root = pathlib.Path(temp_dir)
+            pattern = str(temp_root / "chunk_%05d.mkv")
+            log_path = temp_root / "segmenter.log"
+            command = [
+                ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-i", str(source),
+                "-map", "0:v:0", "-map", "0:a?", "-c", "copy",
+                "-f", "segment", "-segment_time", str(chunk_seconds),
+                "-reset_timestamps", "1", "-segment_format", "matroska", pattern,
+            ]
+            self.check()
+            try:
+                log_handle = log_path.open("wb")
+            except OSError as exc:
+                raise RuntimeError(f"Could not create temporary VOD chunk log: {exc}") from exc
+            process = None
+            self._vod_source_name = source.name
+            self._vod_source_offset = 0.0
+            self._vod_chunk_index = 0
+            offset = 0.0
+            completed_chunks = 0
+            last_heartbeat = time.monotonic()
+            last_disk_check = last_heartbeat
+            disk_warned = False
+            try:
+                process = popen(command, stdout=subprocess.DEVNULL, stderr=log_handle)
+                self.procs.append(process)
+                while True:
+                    self.check()
+                    current_path = temp_root / f"chunk_{completed_chunks:05d}.mkv"
+                    next_path = temp_root / f"chunk_{completed_chunks + 1:05d}.mkv"
+                    # The segment muxer closes the current file before creating the next one.
+                    while not next_path.is_file() and process.poll() is None:
+                        self.check()
+                        if time.monotonic() - last_disk_check >= 2:
+                            last_disk_check = time.monotonic()
+                            disk_ok, disk_warned = capture_disk_space_ok(temp_root, self.log, disk_warned)
+                            if not disk_ok:
+                                raise RuntimeError("Not enough free disk space to continue VOD chunking safely. The original VOD was preserved.")
+                        if time.monotonic() - last_heartbeat >= 30:
+                            last_heartbeat = time.monotonic()
+                            self.status(
+                                f"Preparing VOD chunks... {int(min(99, (offset / duration) * 100))}%",
+                                "transcribing", int(min(99, (offset / duration) * 100)),
+                            )
+                        time.sleep(0.5)
+                    if not current_path.is_file():
+                        if process.poll() is not None:
+                            break
+                        continue
+                    if not next_path.is_file() and process.poll() is None:
+                        # Current segment is still open; wait until it is closed or the
+                        # segmenter exits, rather than processing a partially written file.
+                        while process.poll() is None and not next_path.is_file():
+                            self.check()
+                            time.sleep(0.5)
+                    if current_path.is_file() and (next_path.is_file() or process.poll() is not None):
+                        chunk_duration = media_duration_seconds(current_path)
+                        if not chunk_duration or chunk_duration <= 0:
+                            raise RuntimeError(f"Could not determine duration of VOD chunk {current_path.name}.")
+                        self._vod_source_offset = offset
+                        self._vod_chunk_index = completed_chunks
+                        self.log(
+                            f"Processing VOD checkpoint {completed_chunks + 1} "
+                            f"({int(offset)}?{int(offset + chunk_duration)} s of {int(duration)} s)."
+                        )
+                        segmenter_handle = None
+                        if process.poll() is None:
+                            try:
+                                import psutil
+                                segmenter_handle = psutil.Process(process.pid)
+                                segmenter_handle.suspend()
+                            except Exception as exc:
+                                if process.poll() is None:
+                                    raise RuntimeError(
+                                        "Could not pause the VOD segmenter safely while processing a checkpoint. "
+                                        "Install the required psutil runtime dependency and retry; the original VOD is preserved."
+                                    ) from exc
+                                segmenter_handle = None
+                        try:
+                            self.process(current_path)
+                        finally:
+                            if segmenter_handle is not None:
+                                try:
+                                    segmenter_handle.resume()
+                                except Exception as resume_error:
+                                    self.log(f"Could not resume the VOD segmenter after checkpoint processing: {resume_error}")
+                        current_path.unlink(missing_ok=True)
+                        offset += chunk_duration
+                        completed_chunks += 1
+                        self.status(
+                            f"VOD checkpoint {completed_chunks} complete; {int(min(100, offset / duration * 100))}% processed.",
+                            "transcribing", int(min(100, offset / duration * 100)),
+                        )
+                    if process.poll() is not None and not next_path.is_file():
+                        break
+                return_code = process.wait()
+                _forget_child_process(process)
+                if return_code != 0:
+                    try:
+                        detail = log_path.read_text(encoding="utf-8", errors="replace")[-500:].strip()
+                    except OSError:
+                        detail = ""
+                    raise RuntimeError("FFmpeg could not split the VOD into processing chunks." + (f" {detail}" if detail else ""))
+                if completed_chunks == 0:
+                    raise RuntimeError("FFmpeg did not produce any VOD processing chunks.")
+                self.log(f"VOD processing completed through {completed_chunks} checkpoint(s).")
+            finally:
+                if process is not None:
+                    if process.poll() is None:
+                        terminate_process_tree(process, force=True)
+                    if process in self.procs:
+                        self.procs.remove(process)
+                    _forget_child_process(process)
+                log_handle.close()
+                self._vod_source_name = ""
+                self._vod_source_offset = 0.0
+                self._vod_chunk_index = 0
+
     def run(self):
         try:
             if self.cfg["mode"] == "live":
+                self.recover_pending_live_segments()
                 self.live(self.cfg["target"])
             else:
-                self.process(self.cfg["target"])
+                self.process_vod_in_chunks(self.cfg["target"])
         except Stopped:
             self.log("Stopped.")
         except Exception as e:
@@ -4386,6 +4878,78 @@ class Engine:
                 terminate_process_tree(p, force=True)
             self.procs = []
             self.emit("done", "")
+
+def _ensure_live_segment_worker():
+    global LIVE_SEGMENT_WORKER
+    with LIVE_SEGMENT_QUEUE_LOCK:
+        if LIVE_SEGMENT_WORKER is None or not LIVE_SEGMENT_WORKER.is_alive():
+            LIVE_SEGMENT_WORKER = threading.Thread(
+                target=_live_segment_worker,
+                daemon=True,
+                name="streamsnip-live-segment-processor",
+            )
+            LIVE_SEGMENT_WORKER.start()
+
+
+def _enqueue_live_segment(engine, segment_path):
+    """Queue a closed source segment so capture/heartbeat monitoring stays responsive."""
+    path = pathlib.Path(segment_path)
+    _ensure_live_segment_worker()
+    with engine.pending_condition:
+        engine.pending_segments += 1
+    try:
+        LIVE_SEGMENT_QUEUE.put_nowait((engine, path))
+    except queue.Full:
+        with engine.pending_condition:
+            engine.pending_segments = max(0, engine.pending_segments - 1)
+            engine.pending_condition.notify_all()
+        engine.log(
+            f"Live processing queue is full; preserved {path.name} on disk for recovery after restart."
+        )
+        return False
+
+    backlog = LIVE_SEGMENT_QUEUE.qsize()
+    if backlog >= 10 and not engine._queue_backlog_warned:
+        engine._queue_backlog_warned = True
+        engine.log(
+            f"Live clip-processing backlog is {backlog} segment(s); capture continues and source files remain on disk."
+        )
+    return True
+
+
+def _live_segment_worker():
+    while True:
+        try:
+            item = LIVE_SEGMENT_QUEUE.get(timeout=1.0)
+        except queue.Empty:
+            continue
+        engine, path = item
+        succeeded = False
+        try:
+            if engine.abort:
+                raise Stopped()
+            engine.process(path)
+            succeeded = True
+        except Stopped:
+            engine.log(f"Live segment processing was interrupted; preserved {path.name} for recovery.")
+        except Exception as exc:
+            engine.log(f"Queued live segment {path.name} failed: {exc}. Source preserved for recovery.")
+        finally:
+            if succeeded:
+                try:
+                    if path.is_file():
+                        pathlib.Path(str(path) + ".processed").write_text(
+                            "processed\n", encoding="utf-8"
+                        )
+                except OSError as exc:
+                    engine.log(f"Could not mark recovered segment {path.name} as processed: {exc}")
+            with engine.pending_condition:
+                engine.pending_segments = max(0, engine.pending_segments - 1)
+                engine.pending_condition.notify_all()
+            if LIVE_SEGMENT_QUEUE.qsize() < 5:
+                engine._queue_backlog_warned = False
+            LIVE_SEGMENT_QUEUE.task_done()
+
 
 # ------------------------------------------------------------------ app core (state shared with the UI)
 CLIP_RE = re.compile(r"^[A-Za-z0-9_\-]+\.mp4$")
@@ -4407,8 +4971,8 @@ def cancel_window_close_shutdown():
     if timer:
         timer.cancel()
 
-def schedule_window_close_shutdown(delay=3.0):
-    """Quit after the final app window closes, unless a quick reload reconnects."""
+def schedule_window_close_shutdown(delay=20.0):
+    """Auto-quit only when the last window is gone and no capture/work is active."""
     global _WINDOW_CLOSE_TIMER
     cancel_window_close_shutdown()
     def close_if_still_gone():
@@ -4419,8 +4983,16 @@ def schedule_window_close_shutdown(delay=3.0):
                 return
             _WINDOW_CLOSE_TIMER = None
         try:
-            CORE.stop(True)
-            CORE.stop_all_creators()
+            with CORE.lock:
+                main_work_active = bool(CORE.running)
+                creator_workers = list(getattr(CORE, "creator_workers", {}).values())
+            active_creator_capture = any(worker and worker.is_alive() for worker in creator_workers)
+            if main_work_active or active_creator_capture:
+                CORE.push(
+                    "The dashboard window disconnected while capture/processing was active. "
+                    "Work is continuing safely in the background; reopen StreamSnip AI or use Quit to stop it."
+                )
+                return
         except (NameError, AttributeError):
             pass
         QUIT.set()
@@ -5530,12 +6102,12 @@ class Core:
         ready_total = sum(
             1 for item in indexed
             if str(item.get("name")) not in posted_names | scheduled_names
-            and not clip_needs_review(pathlib.Path(item.get("_path", "")))
+            and not (item.get("_needs_review") if "_needs_review" in item else clip_needs_review(pathlib.Path(item.get("_path", ""))))
         )
         review_total = sum(
             1 for item in indexed
             if str(item.get("name")) not in posted_names | scheduled_names
-            and clip_needs_review(pathlib.Path(item.get("_path", "")))
+            and (item.get("_needs_review") if "_needs_review" in item else clip_needs_review(pathlib.Path(item.get("_path", ""))))
         )
         posted_total = len(posted_names)
         scheduled_total = len(posted_names | scheduled_names)
@@ -6235,21 +6807,70 @@ class Core:
         self.push(f"{provider.title()}: queued {len(valid)} clip(s) for publishing.")
         return {"queued": len(valid)}
 
-_CLIP_CACHE = {"signature": None, "items": []}
+_CLIP_CACHE_RESCAN_SECONDS = 5.0
+_CLIP_CACHE = {
+    "signature": None,
+    "directory_signature": None,
+    "checked_at": 0.0,
+    "items": [],
+}
 _CLIP_CACHE_LOCK = threading.RLock()
 
 def invalidate_clip_cache():
     with _CLIP_CACHE_LOCK:
         _CLIP_CACHE["signature"] = None
+        _CLIP_CACHE["directory_signature"] = None
+        _CLIP_CACHE["checked_at"] = 0.0
         _CLIP_CACHE["items"] = []
 
 def _clip_directories():
     """All rendered clips live in one stable folder used by the publisher."""
     return [("main", "", "", OUT)]
 
-def _clip_index():
+def _clip_index(force=False):
     with _CLIP_CACHE_LOCK:
         directories = _clip_directories()
+        now = time.monotonic()
+        directory_signature = []
+        for _source, _creator_id, _creator_name, folder in directories:
+            try:
+                folder_stat = folder.stat()
+                directory_signature.append((str(folder), folder_stat.st_mtime_ns, getattr(folder_stat, "st_ctime_ns", 0)))
+            except OSError:
+                directory_signature.append((str(folder), None, None))
+        directory_signature = tuple(directory_signature)
+        if (
+            not force
+            and directory_signature == _CLIP_CACHE["directory_signature"]
+            and now - float(_CLIP_CACHE["checked_at"] or 0.0) < _CLIP_CACHE_RESCAN_SECONDS
+        ):
+            # Folder mtimes do not reliably change for an atomic file replacement
+            # on every Windows filesystem. Validate each cached file with one
+            # stat call before returning the cached collection; only a changed
+            # entry triggers the more expensive directory scan.
+            cache_valid = True
+            for cached_item in _CLIP_CACHE["items"]:
+                try:
+                    cached_stat = pathlib.Path(cached_item["_path"]).stat()
+                    current_file_signature = (
+                        getattr(cached_stat, "st_dev", 0),
+                        getattr(cached_stat, "st_ino", 0),
+                        cached_stat.st_size,
+                        cached_stat.st_mtime_ns,
+                        getattr(cached_stat, "st_ctime_ns", 0),
+                    )
+                    if (
+                        not stat_module.S_ISREG(cached_stat.st_mode)
+                        or current_file_signature != cached_item.get("_file_signature")
+                    ):
+                        cache_valid = False
+                        break
+                except OSError:
+                    cache_valid = False
+                    break
+            if cache_valid:
+                return _CLIP_CACHE["items"]
+
         signature = []
         for source, creator_id, creator_name, folder in directories:
             try:
@@ -6277,6 +6898,8 @@ def _clip_index():
             signature.append((str(folder), folder_stamp, tuple(sorted(file_signature))))
         signature = tuple(signature)
         if signature == _CLIP_CACHE["signature"]:
+            _CLIP_CACHE["directory_signature"] = directory_signature
+            _CLIP_CACHE["checked_at"] = now
             return _CLIP_CACHE["items"]
 
         items = []
@@ -6321,9 +6944,16 @@ def _clip_index():
                     "name": path.name, "mtime": stat.st_mtime, "size_mb": round(stat.st_size / 1048576, 1),
                     "source": clip_source, "creator_id": clip_creator_id, "creator_name": clip_creator_name,
                     "_path": str(path.resolve()),
+                    "_file_signature": (
+                        getattr(stat, "st_dev", 0), getattr(stat, "st_ino", 0),
+                        stat.st_size, stat.st_mtime_ns, getattr(stat, "st_ctime_ns", 0),
+                    ),
+                    "_needs_review": clip_review_marker_path(path).is_file(),
                 })
         items.sort(key=lambda item: item["mtime"], reverse=True)
         _CLIP_CACHE["signature"] = signature
+        _CLIP_CACHE["directory_signature"] = directory_signature
+        _CLIP_CACHE["checked_at"] = now
         _CLIP_CACHE["items"] = items
         return items
 
@@ -6564,7 +7194,7 @@ def list_clips(
         selected_names = {
             name for name, item in by_name.items()
             if name not in posted and name not in scheduled
-            and clip_needs_review(pathlib.Path(item.get("_path", "")))
+            and (item.get("_needs_review") if "_needs_review" in item else clip_needs_review(pathlib.Path(item.get("_path", ""))))
         }
     elif clip_tab == "all":
         selected_names = set(by_name)
@@ -6581,7 +7211,7 @@ def list_clips(
         selected_names = {
             name for name, item in by_name.items()
             if name not in posted and name not in scheduled
-            and not clip_needs_review(pathlib.Path(item.get("_path", "")))
+            and not (item.get("_needs_review") if "_needs_review" in item else clip_needs_review(pathlib.Path(item.get("_path", ""))))
         }
 
     filtered = [item for name, item in by_name.items() if name in selected_names]
@@ -6617,7 +7247,7 @@ def list_clips(
         item["caption"] = metadata["caption"]
         item["title"] = metadata["title"]
         item["description"] = metadata["description"]
-        item["needs_review"] = clip_needs_review(clip_path)
+        item["needs_review"] = item.get("_needs_review") if "_needs_review" in item else clip_needs_review(clip_path)
         item["local_exists"] = local_exists
         item["posted"] = item["name"] in posted
         item["posted_at"] = posted_entry.get("posted_at")
@@ -6644,7 +7274,9 @@ def reveal(path):
     try:
         system = platform.system()
         if system == "Windows":
-            subprocess.Popen(["explorer.exe", str(path.parent)], creationflags=CF)
+            # Explorer's /select, switch reveals the exact file rather than
+            # merely opening its containing directory.
+            subprocess.Popen(["explorer.exe", f"/select,{path}"], creationflags=CF)
         elif system == "Darwin":
             subprocess.Popen(["open", "-R", str(path)])
         else:
@@ -6906,6 +7538,7 @@ def grab_output_preview(mode, target, settings=None):
 
 CORE = Core()
 TOKEN = secrets.token_urlsafe(24)
+SESSION_BOOTSTRAP_SECRET = os.environ.get("STREAMSNIP_SESSION_BOOTSTRAP_SECRET", "").strip()
 
 # ------------------------------------------------------------------ application route services
 def parse_json_object(raw):
@@ -7146,16 +7779,27 @@ class AppRoutes:
             u = urllib.parse.urlparse(self.path)
             path = u.path
             if path == "/api/session":
-                # Token bootstrap is permitted only for the app's own browser fetch.
-                if self.headers.get("Sec-Fetch-Site", "").strip().lower() != "same-origin":
-                    return self._send(403, {"error": "same-origin app session required"})
-                origin = self.headers.get("Origin", "").strip()
-                if origin:
+                native_host = os.environ.get("STREAMSNIP_NATIVE_HOST", "").strip() == "1"
+                bootstrap_secret = SESSION_BOOTSTRAP_SECRET or os.environ.get(
+                    "STREAMSNIP_SESSION_BOOTSTRAP_SECRET", ""
+                )
+                bootstrap_ok = bool(bootstrap_secret) and constant_time_text_equal(
+                    self.headers.get("X-StreamSnip-Bootstrap", ""), bootstrap_secret
+                )
+                if native_host:
+                    if not bootstrap_ok:
+                        return self._send(403, {"error": "native app bootstrap required"})
+                elif os.name == "nt":
+                    return self._send(403, {"error": "native desktop session required"})
+                else:
+                    if self.headers.get("Sec-Fetch-Site", "").strip().lower() != "same-origin":
+                        return self._send(403, {"error": "same-origin app session required"})
+                    origin = self.headers.get("Origin", "").strip()
+                    request_host = self.headers.get("Host", "").strip().lower()
                     try:
                         parsed_origin = urllib.parse.urlsplit(origin)
                     except ValueError:
                         parsed_origin = None
-                    request_host = self.headers.get("Host", "").strip().lower()
                     if (
                         parsed_origin is None
                         or parsed_origin.scheme.lower() != "http"
@@ -7164,7 +7808,7 @@ class AppRoutes:
                         return self._send(403, {"error": "same-origin app session required"})
                 return self._send(200, {"token": TOKEN})
             if path.startswith("/api/") and path != "/api/health":
-                if not secrets.compare_digest(self.headers.get("X-Token", ""), TOKEN):
+                if not constant_time_text_equal(self.headers.get("X-Token", ""), TOKEN):
                     self.close_connection = True
                     return self._send(403, {"error": "forbidden"})
             if path == "/dashboard":
@@ -7200,7 +7844,7 @@ class AppRoutes:
                     content_type += "; charset=utf-8"
                 return self._send(200, requested.read_bytes(), content_type)
             if path == "/api/window/lease":
-                if not secrets.compare_digest(self.headers.get("X-Token", ""), TOKEN):
+                if not constant_time_text_equal(self.headers.get("X-Token", ""), TOKEN):
                     self.close_connection = True
                     return self._send(403, {"error": "forbidden"})
                 return self._serve_window_lease()
@@ -7218,7 +7862,7 @@ class AppRoutes:
             if path == "/api/clips/names":
                 q = urllib.parse.parse_qs(u.query)
                 tab = q.get("tab", ["clips"])[0]
-                if tab not in {"clips", "posted", "scheduled", "all"}: tab = "clips"
+                if tab not in {"clips", "review", "posted", "scheduled", "all"}: tab = "clips"
                 posted = load_posted_registry()
                 scheduled = load_scheduled_registry()
                 if tab == "all":
@@ -7228,7 +7872,8 @@ class AppRoutes:
                 else:
                     names = [item["name"] for item in _clip_index()
                              if (
-                                 (item["name"] in posted) if tab == "posted"
+                                 (item["_needs_review"] if "_needs_review" in item else clip_needs_review(item["_path"])) if tab == "review"
+                                 else (item["name"] in posted) if tab == "posted"
                                  else (item["name"] in posted or item["name"] in scheduled) if tab == "scheduled"
                                  else (item["name"] not in posted and item["name"] not in scheduled)
                              )]
@@ -7283,11 +7928,12 @@ class AppRoutes:
                 thumbnail = cached_clip_thumbnail_path(clip_path)
                 if thumbnail is None:
                     schedule_clip_thumbnail(clip_path)
-                    # The card keeps its local placeholder; FFmpeg runs on a
-                    # bounded background queue and a later page refresh retries.
+                    # Thumbnail creation is asynchronous. Report a retryable
+                    # pending state instead of a permanent-looking 404; clients
+                    # can retry after Retry-After without refreshing the page.
                     return self._send(
-                        404, b"", "image/jpeg",
-                        extra_headers={"Cache-Control": "no-store", "Retry-After": "12"},
+                        202, {"pending": True, "retry_after": 2},
+                        extra_headers={"Retry-After": "2", "Cache-Control": "no-store"},
                     )
                 return self._send(
                     200, thumbnail.read_bytes(), "image/jpeg",
@@ -7309,7 +7955,7 @@ class AppRoutes:
 
     def do_POST(self):
         try:
-            if not self._host_ok() or not secrets.compare_digest(self.headers.get("X-Token", ""), TOKEN):
+            if not self._host_ok() or not constant_time_text_equal(self.headers.get("X-Token", ""), TOKEN):
                 self.close_connection = True
                 return self._send(403, {"error": "forbidden"})
             try:
@@ -7353,10 +7999,6 @@ class AppRoutes:
                     return self._send(200, CORE.open_creator_folder(body.get("id"), body.get("folder", "live_clips")))
                 if path == "/api/creators/open-root":
                     return self._send(200, CORE.open_creators_folder())
-                if path == "/api/creators/watch-vods":
-                    return self._send(200, CORE.start_vod_watch(body.get("id")))
-                if path == "/api/creators/stop-vod-watch":
-                    return self._send(200, CORE.stop_vod_watch(body.get("id")))
                 if path == "/api/creators/start-many":
                     return self._send(200, CORE.start_creators(body.get("ids", [])))
                 if path == "/api/creators/stop-many":
@@ -7389,7 +8031,7 @@ class AppRoutes:
                     return self._send(200, CORE.stop_file_holder(body.get("name"), body.get("pid")))
                 if path == "/api/words":
                     text = str(body.get("text", ""))[:100_000]
-                    CUSTOM_FILE.write_text(text, encoding="utf-8")
+                    _atomic_text_write(CUSTOM_FILE, text)
                     return self._send(200, {"ok": True, "entries": len(parse_custom(text))})
                 if path == "/api/zernio":
                     return self._send(200, CORE.zernio_save(body))
@@ -7718,6 +8360,8 @@ def main():
         clip_regex=CLIP_RE,
         product_name=PRODUCT_NAME,
         version=APP_VERSION,
+        session_bootstrap_secret=SESSION_BOOTSTRAP_SECRET,
+        native_host=os.environ.get("STREAMSNIP_NATIVE_HOST", "").strip() == "1",
     )
     server = uvicorn.Server(uvicorn.Config(
         app,

@@ -4,6 +4,7 @@ import json
 import os
 import queue
 import re
+import secrets
 import subprocess
 import sys
 import threading
@@ -31,6 +32,10 @@ class NativeBridge:
     def __init__(self, shell: "DesktopShell") -> None:
         self._shell = shell
 
+    def get_session_token(self) -> str:
+        """Return the backend session token through the private native bridge."""
+        return self._shell._get_session_token()
+
     def close_window(self) -> bool:
         # Do not destroy a WebView2 window from its own bridge callback. Ask the
         # backend to stop; the shell's process watcher owns final teardown.
@@ -44,6 +49,9 @@ class DesktopShell:
     def __init__(self) -> None:
         self.process: subprocess.Popen[str] | None = None
         self.base_url = ""
+        self._session_bootstrap_secret = secrets.token_urlsafe(32)
+        self._session_token = ""
+        self._session_token_lock = threading.Lock()
         self._output: queue.Queue[str] = queue.Queue()
         self._closed = threading.Event()
         self._quit_request_started = threading.Event()
@@ -171,6 +179,7 @@ class DesktopShell:
         environment = os.environ.copy()
         environment.update({
             "STREAMSNIP_NATIVE_HOST": "1",
+            "STREAMSNIP_SESSION_BOOTSTRAP_SECRET": self._session_bootstrap_secret,
             "STREAMSNIP_BIND_HOST": "127.0.0.1",
             "STREAMSNIP_PORT": "0",
             "STREAMSNIP_DATA_DIR": config["data_root"],
@@ -255,6 +264,30 @@ class DesktopShell:
             time.sleep(0.2)
         raise RuntimeError("The local FastAPI service did not become healthy. " + last_error)
 
+    def _get_session_token(self) -> str:
+        """Bootstrap the API token only through this native process's private secret."""
+        if self._session_token:
+            return self._session_token
+        with self._session_token_lock:
+            if self._session_token:
+                return self._session_token
+            if not self.base_url:
+                raise RuntimeError("The local backend is not ready for session bootstrap.")
+            request = urllib.request.Request(
+                self.base_url + "api/session",
+                headers={
+                    "X-StreamSnip-Bootstrap": self._session_bootstrap_secret,
+                    "Sec-Fetch-Site": "same-origin",
+                },
+            )
+            with urllib.request.urlopen(request, timeout=3) as response:  # nosec B310
+                payload = json.loads(response.read().decode("utf-8"))
+            token = str(payload.get("token", "")).strip()
+            if not token:
+                raise RuntimeError("The local backend returned an empty session token.")
+            self._session_token = token
+            return token
+
     def _request_backend_quit_async(self) -> None:
         """Start graceful engine shutdown without blocking WebView2's UI thread."""
         if self._quit_request_started.is_set():
@@ -288,7 +321,10 @@ class DesktopShell:
                 # issuing the authenticated local Quit request.
                 session_request = urllib.request.Request(
                     self.base_url + "api/session",
-                    headers={"Sec-Fetch-Site": "same-origin"},
+                    headers={
+                        "Sec-Fetch-Site": "same-origin",
+                        "X-StreamSnip-Bootstrap": self._session_bootstrap_secret,
+                    },
                 )
                 with urllib.request.urlopen(session_request, timeout=2) as response:  # nosec B310
                     token = json.loads(response.read().decode("utf-8")).get("token", "")
@@ -444,7 +480,7 @@ class DesktopShell:
 
             window = webview.create_window(
                 APP_NAME,
-                self.base_url + "dashboard/",
+                self.base_url + "dashboard/?native=1",
                 width=1440,
                 height=960,
                 min_size=(980, 660),

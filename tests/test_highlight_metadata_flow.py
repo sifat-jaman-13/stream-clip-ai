@@ -23,7 +23,7 @@ class HighlightContextFlowTests(unittest.TestCase):
     def test_selected_highlight_returns_reason_after_window_offset(self):
         words = [(185, 186, "wow"), (186, 187, "that"), (187, 188, "was")]
         response = {"moments": [{
-            "time": 5, "score": 95,
+            "time": 20, "score": 95,
             "reason": "The sudden reversal creates a clear surprise payoff."
         }]}
         with patch.object(ai_highlights, "_call_backend", return_value=response):

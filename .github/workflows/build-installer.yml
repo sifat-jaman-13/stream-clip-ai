@@ -94,7 +94,16 @@ jobs:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
           body: |
-            ## StreamSnip AI 4.3.17
+            ## StreamSnip AI 4.3.18
+
+            - Long VODs now process through temporary stream-copy checkpoints; completed clips are retained after later-chunk failures and the original VOD is preserved.
+            - The FFmpeg segmenter pauses during each AI/render checkpoint and monitors temporary-disk reserve so a slow processing queue cannot fill the drive.
+            - Faster-Whisper honors language selection, retries once, and falls back to CPU INT8 when CUDA fails. Render falls back to software decode/x264 when hardware video processing fails.
+            - Facecam + game layout now supports landscape, square, and 4:5 output in addition to the portrait stack.
+            - Manual-review markers are committed before clips become visible; fallback metadata remains blocked from automatic publishing.
+            - Gemini quota errors stop model rotation immediately; transcript grounding no longer uses creator-specific phrase bans.
+            - Installer downloads stream to disk and are SHA-256 verified; updater confirmation is in-app and release links are restricted to the official repository.
+            - Clip-index caching, review-tab filtering, atomic custom words, retryable thumbnail state, and regression tests are improved.
 
             - Delete all now targets only the active Ready or Manual Review tab; review clips are never silently included in the Ready delete operation.
             - Live Studio uses the saved before/after highlight context settings for clip bounds instead of hardcoded values.

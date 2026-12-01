@@ -7,7 +7,7 @@
 - Mark clip and thumbnail responses `private, no-store` to prevent local media from entering shared caches.
 
 ### Verification
-- Full Python suite: **565 passed, 29 subtests passed**.
+- Full Python suite: **566 passed, 29 subtests passed**.
 - Dashboard: **9 tests passed**, lint **0 warnings / 0 errors**, TypeScript production build passed.
 
 ## [4.3.20] - 2026-12-01

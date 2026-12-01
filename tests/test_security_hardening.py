@@ -397,3 +397,14 @@ def test_thumbnail_responses_are_private_and_not_cached(tmp_path, monkeypatch):
     assert handler.do_GET() == "sent"
     assert captured["code"] == 200
     assert captured["headers"]["Cache-Control"] == "private, no-store"
+
+
+def test_pinned_https_context_requires_tls_12_and_certificate_validation():
+    import ssl
+    from url_security import _create_secure_ssl_context
+
+    context = _create_secure_ssl_context()
+
+    assert context.minimum_version >= ssl.TLSVersion.TLSv1_2
+    assert context.verify_mode == ssl.CERT_REQUIRED
+    assert context.check_hostname is True

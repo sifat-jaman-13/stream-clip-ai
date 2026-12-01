@@ -7,10 +7,10 @@
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
   <meta name="theme-color" content="#0f0f0f" id="theme-color-meta">
-  <meta name="description" content="StreamSnip AI 4.3.25 is a local-first Windows creator studio for Twitch and YouTube. Capture up to ten live creators, see every active Live Studio capture in the Dashboard with elapsed time and clip/chunk totals, transcribe locally, score transcript moments with AI, render captioned clips, review metadata, and publish through Zernio.">
+  <meta name="description" content="StreamSnip AI 4.3.25 is a local-first Windows creator studio for Twitch and YouTube. Dashboard live-capture status, active creators first, saved channel framing and captions restored by URL, and Zernio schedules based on verified internet time in your regional timezone.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="StreamSnip AI 4.3.25 - Windows stream clipping studio">
-  <meta property="og:description" content="Capture up to ten Twitch and YouTube sources. The Dashboard aggregates active creator captures and shows live status, elapsed time, clips, and chunks. Transcribe locally, score transcript moments, render captioned shorts, and review every post before publishing.">
+  <meta property="og:description" content="Capture up to ten Twitch and YouTube sources. The Dashboard prioritizes active captures, Live Studio restores saved framing and captions by channel URL, and Zernio schedules from verified internet time in your regional timezone.">
   <meta property="og:url" content="https://sifat-jaman-13.github.io/stream-clip-ai/">
   <meta property="og:image" content="https://sifat-jaman-13.github.io/stream-clip-ai/assets/streamsnipai-social-card.png">
   <meta name="twitter:image" content="https://sifat-jaman-13.github.io/stream-clip-ai/assets/streamsnipai-social-card.png">
@@ -49,6 +49,7 @@
 
       <nav class="primary-nav" aria-label="Main navigation">
         <a href="#workflow">Workflow</a>
+        <a href="#latest-release">Latest fixes</a>
         <a href="#setup-details">How it works</a>
         <a href="#studio">The studio</a>
         <a href="#local-first">Local-first</a>
@@ -139,7 +140,7 @@
       </div>
     </div>
     <nav class="mobile-menu" id="mobile-menu" hidden aria-label="Mobile navigation">
-      <a href="#workflow">Workflow</a><a href="#setup-details">How it works</a><a href="#studio">The studio</a><a href="#local-first">Local-first</a><a href="#publishing">Publishing</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai/blob/master/docs/USER_GUIDE.md">User guide</a>
+      <a href="#workflow">Workflow</a><a href="#latest-release">Latest fixes</a><a href="#setup-details">How it works</a><a href="#studio">The studio</a><a href="#local-first">Local-first</a><a href="#publishing">Publishing</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai/blob/master/docs/USER_GUIDE.md">User guide</a>
       <a href="https://github.com/sifat-jaman-13/stream-clip-ai" target="_blank" rel="noreferrer">Source code ↗</a>
       <a class="mobile-download" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest/download/StreamSnipAI-Setup.exe">Download for Windows ↗</a>
     </nav>
@@ -173,6 +174,53 @@
         </div>
       </div>
       <div class="hero-bottom-line"><span>FROM LIVE SOURCE</span><span class="line"></span><span>TO REVIEWED SHORT</span></div>
+    </section>
+
+    <section class="workflow-section section-pad" id="latest-release">
+      <div class="section-shell">
+        <div class="section-heading">
+          <div><span class="eyebrow">LATEST RELEASE · VERSION 4.3.25</span><h2>Three fixes for a<br><em>more reliable live workflow.</em></h2></div>
+          <p>The latest release connects independent capture status, per-channel setup restoration, and dependable regional scheduling. Your existing creator profiles remain separate and reusable.</p>
+        </div>
+        <div class="workflow-track" aria-label="StreamSnip AI 4.3.25 release highlights">
+          <article class="workflow-step">
+            <span class="step-number">01</span>
+            <div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="5" rx="1"/><rect x="13" y="10" width="8" height="11" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/></svg></div>
+            <h3>Dashboard follows live captures</h3>
+            <p>Independent Live Studio workers keep the Dashboard active and contribute their elapsed time, clips, and processed chunks to the session totals.</p>
+            <span class="step-tag">LIVE STATUS</span>
+          </article>
+          <article class="workflow-step">
+            <span class="step-number">02</span>
+            <div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h13M4 12h10M4 18h7M18 3l3 3-3 3"/></svg></div>
+            <h3>Capturing creators stay first</h3>
+            <p>Creator activity puts currently capturing sources above idle saved profiles, so active channels remain visible when your creator list is long.</p>
+            <span class="step-tag">CREATOR PRIORITY</span>
+          </article>
+          <article class="workflow-step">
+            <span class="step-number">03</span>
+            <div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></div>
+            <h3>Saved channel setup returns</h3>
+            <p>Select the same Twitch or YouTube channel to restore its facecam/game framing, crop, output ratio, and captions. The channel URL identifies the saved profile—not a stale creator selection.</p>
+            <span class="step-tag">PER-CHANNEL PROFILE</span>
+          </article>
+          <article class="workflow-step">
+            <span class="step-number">04</span>
+            <div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg></div>
+            <h3>Zernio starts from internet time</h3>
+            <p>Schedule and Auto schedule read current UTC time from Cloudflare and Google HTTPS Date headers, then add the configured queue interval once.</p>
+            <span class="step-tag">TRUSTED TIME</span>
+          </article>
+          <article class="workflow-step">
+            <span class="step-number">05</span>
+            <div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 6v5c0 4.8-3 8-7 10-4-2-7-5.2-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg></div>
+            <h3>Regional time is checked</h3>
+            <p>Zernio receives local wall time and the device's IANA timezone. One verified time source is enough; no source or a disagreement over five seconds blocks scheduling. Retries keep the same instant.</p>
+            <span class="step-tag">SAFE SCHEDULING</span>
+          </article>
+        </div>
+        <div class="workflow-note"><span class="note-mark">↳</span><strong>Already configured a channel?</strong><span>Choose that same channel again in Live Studio to reload its saved visual profile. Immediate Zernio **Post** is unchanged; the internet-time check applies to scheduled posts.</span></div>
+      </div>
     </section>
 
     <section class="workflow-section section-pad" id="workflow">

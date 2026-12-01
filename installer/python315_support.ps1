@@ -36,6 +36,23 @@ function Test-StreamSnipDependencyConsistency([string]$RuntimePython,[string]$Ve
 }
 
 function Install-StreamSnipBootstrapPip($Python,[string]$RuntimePython) {
+    # If virtualenv already seeded the pinned pip wheel, leave it in place.
+    # Only use the cross-environment copy path for venvs created with --without-pip.
+    $previousErrorActionPreference = $ErrorActionPreference
+    $existingPipExitCode = 1
+    try {
+        $ErrorActionPreference = "Continue"
+        $existingPip = & $RuntimePython -m pip --version 2>&1
+        $existingPipExitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+    if ($existingPipExitCode -eq 0) {
+        $existingPip | ForEach-Object { Write-Host $_ }
+        Write-Host "The isolated runtime already has a working pip bootstrap." -ForegroundColor Green
+        return
+    }
+
     # Reuse pip from the exact same base interpreter selected for the venv.
     # Copying the pure-Python pip package avoids both ensurepip and pip's
     # cross-interpreter --python bootstrap mode, which is unreliable on some

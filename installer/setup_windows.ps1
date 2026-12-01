@@ -274,7 +274,11 @@ function New-StreamSnipVirtualEnvironment($Python, [string]$RuntimePath) {
     if ($LASTEXITCODE -ne 0) {
         throw "The selected Python has neither venv nor the app-local virtualenv bootstrap."
     }
-    return (Invoke-Python $Python @("-m", "virtualenv", "--no-seed", $RuntimePath))
+    # Let virtualenv seed its own pinned pip wheel into the isolated runtime.
+    # This avoids a fragile manual copy of pip across embedded/system Python
+    # layouts; the bootstrap helper below remains a fallback for venv-created
+    # runtimes that intentionally omit pip.
+    return (Invoke-Python $Python @("-m", "virtualenv", "--pip", "26.3", $RuntimePath))
 }
 
 function Install-PythonStable([string]$RequirementsPath) {

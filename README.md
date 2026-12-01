@@ -22,9 +22,9 @@ StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.28** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+**Current release: 4.3.29** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
 
-### What's new in 4.3.28
+### What's new in 4.3.29
 
 - **Gemini fallback no longer blocks selected clips for missing descriptions:** retry full copy three times, then title-only twice. If both fail, use selected-highlight words as the title and #clip #reels #shorts as the description. A metadata outage alone does not force Manual Review.
 - **Creator-aware wording:** Gemini is told not to call the streamer “the player”; it uses an explicitly identified transcript name or the configured streamer handle.

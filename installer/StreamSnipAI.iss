@@ -28,6 +28,12 @@ DisableProgramGroupPage=yes
 Type: filesandordirs; Name: "{app}\desktop"
 Type: filesandordirs; Name: "{app}\source\dashboard"
 Type: filesandordirs; Name: "{app}\source\facecam-inference"
+Type: files; Name: "{app}\source\facecam_detect.py"
+Type: files; Name: "{app}\source\facecam_gpu.py"
+Type: files; Name: "{app}\source\facecam_gpu_worker.py"
+Type: files; Name: "{app}\source\models\face_detection_yunet_2023mar.onnx"
+Type: filesandordirs; Name: "{app}\facecam-runtime"
+Type: files; Name: "{app}\facecam-gpu-status.json"
 Type: files; Name: "{localappdata}\StreamSnip AI\native-engine.json"
 
 [Files]
@@ -44,19 +50,14 @@ Source: "..\ai_highlights.py"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "..\post_metadata.py"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "..\zernio_poster.py"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "..\zernio_connections.py"; DestDir: "{app}\source"; Flags: ignoreversion
-Source: "..\facecam_detect.py"; DestDir: "{app}\source"; Flags: ignoreversion
-Source: "..\facecam_gpu.py"; DestDir: "{app}\source"; Flags: ignoreversion
-Source: "..\facecam_gpu_worker.py"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "..\secret_store.py"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "..\requirements.txt"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "..\assets\*"; DestDir: "{app}\source\assets"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\models\face_detection_yunet_2023mar.onnx"; DestDir: "{app}\source\models"; Flags: ignoreversion
 Source: "..\dashboard\dist\*"; DestDir: "{app}\source\dashboard\dist"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; Setup uses a compatible existing Python first and keeps app-owned data under LOCALAPPDATA.
 Source: "setup_windows.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "python315_support.ps1"; DestDir: "{app}"; Flags: ignoreversion
-Source: "facecam_gpu_runtime.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "uninstall_windows.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

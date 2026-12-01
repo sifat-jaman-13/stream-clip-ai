@@ -27,8 +27,7 @@ if (-not $setupMutexOwned) {
 }
 
 . (Join-Path $PSScriptRoot "python315_support.ps1")
-. (Join-Path $PSScriptRoot "facecam_gpu_runtime.ps1")
-$RuntimeSchema = "6"
+$RuntimeSchema = "7"
 $transcriptStarted = $false
 $exitCode = 0
 
@@ -572,11 +571,7 @@ try {
         "post_metadata.py",
         "zernio_poster.py",
         "zernio_connections.py",
-        "facecam_detect.py",
-        "facecam_gpu.py",
-        "facecam_gpu_worker.py",
         "requirements.txt",
-        "models\face_detection_yunet_2023mar.onnx",
         "dashboard\dist\index.html"
     )
     $missingSourceFiles = @($requiredSourceFiles | Where-Object { -not (Test-Path (Join-Path $source $_)) })
@@ -682,7 +677,7 @@ try {
         $requirementsHash = Get-Sha256 $requirements
         $expectedMarker = "$RuntimeSchema|$requirementsHash"
         $savedMarker = if (Test-Path $runtimeMarker) { (Get-Content $runtimeMarker -Raw).Trim() } else { "" }
-        $dependencyProbe = & $runtimePython -c "import importlib.util,sys; sys.exit(0 if all(importlib.util.find_spec(x) for x in ('numpy','faster_whisper','streamlink','cv2','fastapi','uvicorn','annotated_doc','anyio','attrs','annotated_types')) else 1)" 2>$null
+        $dependencyProbe = & $runtimePython -c "import importlib.util,sys; sys.exit(0 if all(importlib.util.find_spec(x) for x in ('numpy','faster_whisper','streamlink','fastapi','uvicorn','annotated_doc','anyio','attrs','annotated_types')) else 1)" 2>$null
         $dependenciesReady = ($LASTEXITCODE -eq 0)
         if ($savedMarker -ne $expectedMarker -or -not $dependenciesReady) {
             Write-Host "Installing StreamSnip AI dependencies. The first setup can take several minutes..." -ForegroundColor Cyan
@@ -694,11 +689,18 @@ try {
             Install-StreamSnipDependencies $runtimePython $requirements $python.Version
             if ($LASTEXITCODE -ne 0) { throw "Could not install StreamSnip AI dependencies." }
             Test-StreamSnipDependencyConsistency $runtimePython $python.Version
-            & $runtimePython -c "import numpy, faster_whisper, streamlink, cv2, fastapi, uvicorn, annotated_doc, anyio, attrs, annotated_types"
+            & $runtimePython -c "import numpy, faster_whisper, streamlink, fastapi, uvicorn, annotated_doc, anyio, attrs, annotated_types"
             if ($LASTEXITCODE -ne 0) { throw "A required StreamSnip AI package could not be loaded after installation." }
             Set-Content -Path $runtimeMarker -Value $expectedMarker -Encoding ASCII
         } else {
             Write-Host "StreamSnip AI dependencies are already installed." -ForegroundColor Green
+        }
+
+        # Automatic facecam analysis was retired. Remove only its OpenCV wheels
+        # from StreamSnip's private runtime; the shared system Python is untouched.
+        & $runtimePython -m pip uninstall --disable-pip-version-check -y opencv-contrib-python-headless opencv-contrib-python opencv-python-headless opencv-python
+        if ($LASTEXITCODE -ne 0) {
+            throw "Could not remove the retired OpenCV facecam dependencies from the app runtime."
         }
 
         $nvidiaPresent = @(
@@ -722,14 +724,6 @@ try {
                 throw "An NVIDIA GPU is installed, but CTranslate2 cannot initialize CUDA. Repair the NVIDIA driver/CUDA runtime before using StreamSnip AI."
             }
             Write-Host "No NVIDIA CUDA GPU was detected; Whisper will use CPU inference." -ForegroundColor Yellow
-        }
-
-        # Facecam detection has its own isolated DirectML runtime. A physical
-        # GPU must use DirectML or report an explicit error; it never falls
-        # back to CPU YuNet. This does not change the main Python runtime.
-        $facecamGpuReady = Install-FacecamGPUInferenceRuntime -AppDir $AppDir -SourceDir $source
-        if (-not $facecamGpuReady) {
-            Write-Host "Facecam DirectML is not ready. Live Studio will show the exact GPU error instead of silently using CPU." -ForegroundColor Yellow
         }
 
         # Desktop shell uses STREAMSNIP_DATA_DIR=<Library>, so its active

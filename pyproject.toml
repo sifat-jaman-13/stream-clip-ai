@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "stream-clip-ai"
-version = "4.3.18"
+version = "4.3.19"
 description = "Local-first StreamSnip creator studio with FastAPI, React, pywebview, Whisper, FFmpeg and Zernio publishing"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -30,7 +30,6 @@ classifiers = [
 dependencies = [
   "numpy>=1.24",
   "psutil>=5.9,<8",
-  "opencv-contrib-python-headless>=4.10,<5",
   "faster-whisper==1.2.1; python_version < '3.15'",
   "av>=11",
   "ctranslate2>=4.0,<5",
@@ -82,11 +81,7 @@ Download = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
 Security = "https://github.com/sifat-jaman-13/stream-clip-ai/security/policy"
 
 [tool.setuptools]
-py-modules = ["autoclip", "api_server", "ai_highlights", "post_metadata", "zernio_poster", "zernio_connections", "facecam_detect", "facecam_gpu", "facecam_gpu_worker", "secret_store", "desktop_shell"]
+py-modules = ["autoclip", "api_server", "ai_highlights", "post_metadata", "zernio_poster", "zernio_connections", "secret_store", "desktop_shell"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
-
-[tool.setuptools.data-files]
-"models" = ["models/face_detection_yunet_2023mar.onnx"]
-

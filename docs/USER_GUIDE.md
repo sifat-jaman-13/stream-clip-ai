@@ -4,9 +4,9 @@ This guide covers installation, first capture, creator monitoring, clip review, 
 
 ## What StreamSnip AI does
 
-StreamSnip AI is a **native Windows creator studio** for turning supported Twitch and YouTube live streams, recorded VODs, and local videos into short-form clips. It connects capture, creator monitoring, local transcription, AI-assisted highlight selection, facecam-aware framing, animated captions, clip review, post metadata, and controlled publishing.
+StreamSnip AI is a **native Windows creator studio** for turning supported Twitch and YouTube live streams, recorded VODs, and local videos into short-form clips. It connects capture, creator monitoring, local transcription, AI-assisted highlight selection, manual facecam/game framing, animated captions, clip review, post metadata, and controlled publishing.
 
-The installed desktop app uses FastAPI + React/TypeScript + pywebview. FastAPI is the single local backend, React/Vite is the single application interface, and pywebview hosts that same React build in a Windows window using WebView2. Media work stays in Python with Streamlink, FFmpeg, Faster-Whisper, OpenCV/YuNet, and the AI provider you configure.
+The installed desktop app uses FastAPI + React/TypeScript + pywebview. FastAPI is the single local backend, React/Vite is the single application interface, and pywebview hosts that same React build in a Windows window using WebView2. Media work stays in Python with Streamlink, FFmpeg, Faster-Whisper, and the AI provider you configure.
 
 **Important:** opening Live Studio does not start recording. You choose a source, configure the session, and press **Start capture** yourself. Publishing is manual unless you explicitly enable optional auto-posting; clips marked for metadata review remain blocked until approved.
 
@@ -173,15 +173,14 @@ Open **Framing** to configure the selected creator:
 
 1. Set that creator's **Video layout** and **Output format** at the top of the tab. Each creator can use a different layout and ratio: 9:16 portrait, 16:9 landscape, 1:1 square, or 4:5.
 2. Choose a live stream or use **Browse video** to load a local VOD, then press **Load source frame**.
-3. Press **Find facecam automatically** to analyze multiple frames with the local OpenCV/YuNet detector.
-4. If the detector has no confident match, use the manual editor: drag the **pink facecam region** and **cyan gameplay region**, and resize them with their corner handles.
-5. Press **Save framing** or **Save creator setup** when the placement looks right.
+3. In the source-frame editor, drag the **pink facecam region** and **cyan gameplay region** into position, then resize them with their corner handles.
+4. Press **Save framing** or **Save creator setup** when the placement looks right.
 
 Open **Captions** to set that creator's subtitle mode/style, font, colors, position, creator credit, and creator tag.
 
 **Shared defaults are separate from creator profiles:** the AI provider/model, Faster-Whisper model and language, clipping thresholds, and profanity filter apply across creators and local videos. Creator profiles store visual framing and caption appearance only. Until custom Framing and Captions are saved, the profile can still capture using the built-in visual defaults.
 
-Facecam detection runs locally. When a physical GPU is detected, the app uses its isolated DirectML runtime and disables CPU fallback; if GPU inference cannot initialize, Live Studio reports the error instead of silently switching to CPU. CPU YuNet is used only when no physical GPU is detected. Detection can still miss faces or choose an imperfect crop, so review the result and adjust the manual regions when needed.
+Framing is manual: the source-frame preview lets you place and resize the facecam and gameplay regions directly. The saved per-creator coordinates are used by the FFmpeg layout renderer; review an output preview before processing a long recording.
 
 ### 7. Start and stop capture
 
@@ -296,7 +295,7 @@ Creator profiles are settings records only and do not have media folders. Use th
 
 | Task | Where the data goes |
 | --- | --- |
-| Capture, source recordings, local video, FFmpeg rendering, Faster-Whisper, OpenCV/YuNet, and Hook Words | Your Windows PC |
+| Capture, source recordings, local video, FFmpeg rendering, Faster-Whisper, and Hook Words | Your Windows PC |
 | Local language-model analysis | Your configured Ollama service |
 | Hosted AI analysis | Transcript text is sent to the provider you selected for that task |
 | Social publishing | Selected media and post details are sent to Zernio and the destination platform you choose |
@@ -417,7 +416,7 @@ For contribution rules and project design constraints, read [CONTRIBUTING.md](..
 - The current Zernio publishing integration supports Facebook, Instagram, and YouTube; it does not support TikTok.
 - Hosted AI requires your own API key, model access, and provider quota. Ollama is the local alternative.
 - Highlight selection is probabilistic. Always review the clip and metadata.
-- Facecam detection and automatic framing can be imperfect; review the crop.
+- Manual facecam/game framing depends on the saved region coordinates; review an output preview before processing a long recording.
 - StreamSnip AI does not promise viral results, views, or engagement.
 - Capture and publishing remain explicit user actions.
 

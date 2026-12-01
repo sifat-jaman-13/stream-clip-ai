@@ -931,7 +931,7 @@ input, textarea { caret-color: var(--accent); }
 }
 
 
-/* Live creator selection and restored facecam analysis/editor */
+/* Live creator selection and manual facecam/gameplay framing editor */
 .live-creator-picker { display: grid; gap: 13px; }
 .live-creator-picker-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .live-creator-picker-heading > div, .facecam-toolbar > div { display:grid; gap:4px; }
@@ -949,8 +949,6 @@ input, textarea { caret-color: var(--accent); }
 .live-creator-option-copy strong { font-size:12px; }
 .live-creator-option-copy small { color:var(--muted); font-size:10px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .facecam-toolbar { display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:12px; }
-.facecam-result { display:flex; align-items:center; gap:10px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; margin:10px 0; color:var(--muted); font-size:11px; line-height:1.5; }
-.facecam-result.found { border-color:color-mix(in srgb,var(--success) 45%,var(--line)); }
 .facecam-editor-wrap { display:grid; gap:9px; margin-top:12px; }
 .facecam-editor-stage { position:relative; width:100%; overflow:hidden; border-radius:12px; background:#080b10; touch-action:none; user-select:none; }
 .facecam-editor-stage > img { display:block; width:100%; height:100%; object-fit:fill; pointer-events:none; }
@@ -968,11 +966,10 @@ input, textarea { caret-color: var(--accent); }
  .live-creator-picker-heading { align-items:flex-start; flex-direction:column; }
  .live-creator-list { grid-template-columns:minmax(0,1fr); }
  .facecam-toolbar { align-items:flex-start; flex-direction:column; }
- .facecam-toolbar .button { width:100%; }
+ .facecam-toolbar > .button { width:100%; }
 }
 
 /* Restored independent facecam/game capture editor and clip-style caption preview */
-.facecam-toolbar-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .facecam-editor-stage { margin-inline:auto; }
 .facecam-selection.camera-region { z-index:2; }
 .facecam-selection.game-region { z-index:1; border:2px dashed #38bdf8; background:rgba(56,189,248,.07); box-shadow:none; }
@@ -1009,8 +1006,6 @@ input, textarea { caret-color: var(--accent); }
 .caption-preview-words.location-lower-third { bottom:27%; }
 .caption-preview-words.location-bottom { bottom:8%; }
 @media(max-width:700px) {
- .facecam-toolbar-actions { width:100%; }
- .facecam-toolbar-actions .button { flex:1; }
  .caption-preview-layout { align-items:flex-start; }
  .caption-preview-phone { flex-basis:118px; width:118px; }
 }

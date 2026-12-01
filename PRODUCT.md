@@ -7,7 +7,7 @@ Windows 10/11 desktop application using a single local-first application stack:
 - Backend: FastAPI (Python), bound to loopback.
 - Frontend: React + TypeScript + Vite. This is the only application interface.
 - Desktop shell: pywebview hosting the same production React build in Edge WebView2.
-- Processing: faster-whisper, FFmpeg, OpenCV/YuNet, and existing Python media services.
+- Processing: faster-whisper, FFmpeg, and existing Python media services.
 
 ## Users
 
@@ -15,7 +15,7 @@ Primary user: an individual creator or clip editor using a desktop PC to monitor
 
 ## Product purpose
 
-StreamSnip AI is a local-first creator clipping workspace. It connects source selection, live capture, creator monitoring, transcription, AI-assisted highlight analysis, facecam-aware framing, captioned rendering, clip review, metadata, and social publishing. Success means moving from a live moment or recorded VOD to a reviewed short while preserving user control over capture, media, settings, and the final publishing action.
+StreamSnip AI is a local-first creator clipping workspace. It connects source selection, live capture, creator monitoring, transcription, AI-assisted highlight analysis, manual facecam/game framing, captioned rendering, clip review, metadata, and social publishing. Success means moving from a live moment or recorded VOD to a reviewed short while preserving user control over capture, media, settings, and the final publishing action.
 
 ## Positioning
 
@@ -43,7 +43,7 @@ Workspace request throttling, account-specific posting caps, and upstream platfo
 - Live Studio supports multi-select start/stop for up to 10 independent saved live creator captures. Each source uses its own creator framing/caption profile while AI and transcription configuration stays shared. Local VOD/file processing remains a separate single-source workflow.
 - Capture never begins automatically when a page opens; it requires an explicit user action.
 - Creator profiles support independent live capture, recorded-VOD folder watching, and per-profile facecam/game regions, video layout/aspect ratio, and caption appearance; AI/transcriber providers, clipping thresholds, and profanity filtering remain shared defaults.
-- Faster-Whisper and YuNet run locally when their dependencies and model assets are installed.
+- Faster-Whisper runs locally when its dependencies and speech models are installed.
 - Hosted AI providers receive transcript text when selected; local Hook Words and a local Ollama instance are alternatives.
 - Provider availability, connected social accounts, and publishing outcomes depend on external configuration and responses.
 - The local API must remain bound to loopback and must not be exposed to an untrusted LAN or the public internet.

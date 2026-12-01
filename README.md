@@ -18,11 +18,11 @@
 
 ## StreamSnip AI in a nutshell
 
-StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and YouTube live streams, recorded VODs, and local video files into short-form clips. It combines live capture, creator monitoring, speech transcription, AI-assisted highlight scoring, facecam-aware framing, animated captions, metadata review, and optional publishing in one application.
+StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and YouTube live streams, recorded VODs, and local video files into short-form clips. It combines live capture, creator monitoring, speech transcription, AI-assisted highlight scoring, manual facecam/game framing, animated captions, metadata review, and optional publishing in one application.
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.18** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+**Current release: 4.3.19** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
 
 The native desktop shell runs as a single app instance, opens one embedded WebView2 window (not a separate browser), and uses the same local `Library` database for saved creators, clips, accounts, and schedules. Launching it again focuses the existing window. The WebView bridge exposes only its close action; **Quit** (without a blocking confirmation dialog) and the Windows **X** request backend shutdown asynchronously. The shell exits when the backend stops and force-terminates its process tree after a bounded grace period if cleanup hangs.
 
@@ -68,7 +68,7 @@ The scoring model reads transcript text; it does **not** inspect the video frame
 | Creators | Save Twitch and YouTube profiles, manage individual live captures and recorded-VOD folders, and keep each creator's framing/captions separate |
 | Capture | Record 5–15 minute chunks, with a 5-minute minimum; configure clip length, context, bitrate, score threshold, and per-chunk clip count |
 | AI highlights | Score transcript moments for hook, clarity, entertainment, payoff, and social potential; default threshold 80. Local Hype Words can add phrase-based ranking signals |
-| Framing | Use automatic facecam detection or adjust facecam/gameplay regions manually; configure each creator's layout and output ratio |
+| Framing | Adjust facecam/gameplay regions manually; configure each creator's layout and output ratio |
 | Captions | Configure subtitle mode, animation, font, colour, placement, creator credit, and tag per creator |
 | Clip Library | Preview, inspect, edit metadata, download, open the shared output folder, and bulk-manage rendered clips |
 | Scheduled | Track Zernio-confirmed scheduled posts and completed publishing history |
@@ -152,7 +152,7 @@ For a full walkthrough, see the [User Guide](docs/USER_GUIDE.md).
 
 ## Framing, captions, and output
 
-Each creator can have its own facecam/gameplay regions, video layout, output ratio, and caption appearance. Automatic facecam detection uses local OpenCV/YuNet analysis; inspect its result and adjust the regions manually when needed. Supported output ratios include **9:16**, **16:9**, **1:1**, and **4:5**.
+Each creator can have its own facecam/gameplay regions, video layout, output ratio, and caption appearance. Load a source-frame preview in Live Studio, move and resize the facecam/gameplay regions manually, then save the creator setup. Supported output ratios include **9:16**, **16:9**, **1:1**, and **4:5**.
 
 Caption controls include subtitle mode/style, font, colour, position, animation, creator credit, and tag. The profanity filter can mask or beep the detected word according to the configured mode. Rendered captions are part of the output video; changing the application UI font does not change caption typography.
 
@@ -201,7 +201,7 @@ Temporary live source chunks may be removed after processing when the cleanup op
 | --- | --- |
 | Stream capture and local video handling | Your Windows PC |
 | Faster-Whisper transcription | Your Windows PC |
-| Facecam detection and FFmpeg rendering | Your Windows PC |
+| Manual facecam/game framing and FFmpeg rendering | Your Windows PC |
 | Hook Words processing | Your Windows PC |
 | Ollama analysis | Your configured local Ollama service |
 | Gemini, OpenAI, Anthropic, or other hosted AI | Transcript text is sent to the provider for the task you invoke |
@@ -215,7 +215,7 @@ The local FastAPI engine binds to loopback and uses a per-process session token 
 | --- | --- |
 | Engine is offline | Wait for startup; use runtime repair or rerun the latest installer and choose Repair. Check `%LOCALAPPDATA%\StreamSnip AI\setup.log` and `streamsnip.log`. |
 | Audio is ahead of the streamer | Install 4.3.15 or newer. Rendering now preserves video timestamps, avoids forced 30 fps re-timestamping, and delays early audio samples using the source segment timing. |
-| Facecam detection fails on a PC with a GPU | Repair/install the latest release so the isolated DirectML runtime can initialize. GPU inference errors are reported explicitly; it will not silently switch to CPU. Manual facecam/gameplay framing remains available. |
+| Facecam/game framing looks wrong | In Live Studio > Framing, load a source-frame preview, move or resize the facecam and gameplay regions, and save the creator setup. |
 | Source preview is blank | Confirm the Twitch/YouTube source is supported and accessible, or check that the local file opens in a media player. Preview is only a still frame. |
 | No clips are produced | Allow a complete five-minute minimum chunk; check speech/transcription, provider test, score threshold (80 by default), and Activity. A segment can legitimately produce no clips if no candidate meets the threshold. |
 | AI provider fails | Check the API key, model access, endpoint, quota, and provider status. For Ollama, confirm the service is running and the selected model is installed. |

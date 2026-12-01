@@ -55,7 +55,7 @@ Vite proxies local API calls to the Python server. For a packaged desktop build,
 Run Python checks from the repository root:
 
 ~~~powershell
-python -m py_compile autoclip.py api_server.py desktop_shell.py ai_highlights.py post_metadata.py zernio_poster.py zernio_connections.py facecam_detect.py
+python -m py_compile autoclip.py api_server.py desktop_shell.py ai_highlights.py post_metadata.py zernio_poster.py zernio_connections.py
 python -m pytest -q
 ~~~
 

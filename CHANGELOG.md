@@ -1,3 +1,8 @@
+## [4.3.19] - 2026-12-01
+
+- Remove automatic facecam detection and its YuNet model/license, OpenCV dependency, and isolated DirectML helper runtime. Keep manual facecam/gameplay preview, draggable/resizable creator regions, saved framing, and FFmpeg layouts.
+- Installer upgrades remove the retired detector files, model, and private DirectML runtime without touching the shared Library or Whisper model cache.
+
 ## [4.3.18] - 2026-12-01
 
 - Process long local VODs in temporary FFmpeg stream-copy checkpoints. Each chunk is transcribed, analyzed, and rendered before continuing; completed clips survive a later chunk failure, source offsets remain tied to the original VOD, and the original file is preserved.

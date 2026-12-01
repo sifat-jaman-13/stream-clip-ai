@@ -215,7 +215,7 @@ The local FastAPI engine binds to loopback and uses a per-process session token 
 | --- | --- |
 | Engine is offline | Wait for startup; use runtime repair or rerun the latest installer and choose Repair. Check `%LOCALAPPDATA%\StreamSnip AI\setup.log` and `streamsnip.log`. |
 | Audio is ahead of the streamer | Install 4.3.15 or newer. Rendering now preserves video timestamps, avoids forced 30 fps re-timestamping, and delays early audio samples using the source segment timing. |
-| Facecam/game framing looks wrong | In Live Studio > Framing, load a source-frame preview, move or resize the facecam and gameplay regions, and save the creator setup. |
+| Facecam/game framing looks wrong | In Live Studio's Framing tab, load a source-frame preview, move or resize the facecam and gameplay regions, and save the creator setup. |
 | Source preview is blank | Confirm the Twitch/YouTube source is supported and accessible, or check that the local file opens in a media player. Preview is only a still frame. |
 | No clips are produced | Allow a complete five-minute minimum chunk; check speech/transcription, provider test, score threshold (80 by default), and Activity. A segment can legitimately produce no clips if no candidate meets the threshold. |
 | AI provider fails | Check the API key, model access, endpoint, quota, and provider status. For Ollama, confirm the service is running and the selected model is installed. |

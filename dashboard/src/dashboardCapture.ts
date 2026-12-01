@@ -19,6 +19,22 @@ const numberOrZero = (value: unknown): number => {
   return Number.isFinite(parsed) ? parsed : 0;
 };
 
+/** Keep active Live Studio sources visible in the Dashboard's short activity list. */
+export function prioritizeDashboardCreators(
+  creators: Creator[],
+  isActive: (creator: Creator) => boolean = (creator) =>
+    Boolean(creator.running || creator.capture_active || creator.capture_stopping),
+): Creator[] {
+  return creators
+    .map((creator, index) => ({
+      creator,
+      index,
+      active: isActive(creator),
+    }))
+    .sort((left, right) => Number(right.active) - Number(left.active) || left.index - right.index)
+    .map((entry) => entry.creator);
+}
+
 const activeCreatorWorkers = (creators: Creator[]) =>
   creators.filter((creator) => Boolean(creator.running));
 
@@ -80,7 +96,13 @@ export function resolveDashboardCapture(
     };
   }
 
-  if (!workers.length) {
+  // /api/state and /api/creators are polled in parallel. During a short
+  // transition, the creator endpoint may report the main live source as
+  // capture_active before /api/state reports running=true. Do not show Idle
+  // for that source while the two snapshots converge.
+  const legacySources = creators.filter((creator) => creator.capture_active && !creator.running);
+  const activeSources = [...workers, ...legacySources];
+  if (!activeSources.length) {
     return {
       running: false,
       phase: state.phase || "idle",
@@ -96,25 +118,26 @@ export function resolveDashboardCapture(
     };
   }
 
-  const creatorCount = workers.length;
+  const creatorNames = creatorNamesFor(activeSources);
+  const creatorCount = activeSources.length;
   const status = creatorCount === 1
-    ? String(workers[0].status || "").trim() || "Live Studio capture active"
+    ? String(activeSources[0].status || "").trim() || "Live Studio capture active"
     : String(creatorCount) + " live creator captures active";
-  const nameSummary = workerNames.slice(0, 3).join(", ");
+  const nameSummary = creatorNames.slice(0, 3).join(", ");
   const remaining = creatorCount - Math.min(creatorCount, 3);
   const subtitle = "Live Studio: " + nameSummary + (remaining > 0 ? " + " + remaining + " more" : "");
 
   return {
     running: true,
-    phase: phaseForWorkers(workers),
+    phase: phaseForWorkers(activeSources),
     status,
     mode: "live",
-    progress: Math.max(0, ...workers.map((creator) => numberOrZero(creator.progress))),
+    progress: Math.max(0, ...activeSources.map((creator) => numberOrZero(creator.progress))),
     elapsed: workerElapsed,
     clips: workerClips,
     chunks: workerChunks,
     creatorCount,
-    creatorNames: workerNames,
+    creatorNames,
     subtitle,
   };
 }

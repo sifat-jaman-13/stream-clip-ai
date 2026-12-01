@@ -103,7 +103,7 @@ This is the recommended first-time workflow. Each step is performed in the nativ
 
 ### 1. Check the Dashboard
 
-Open **Dashboard** and confirm the local engine is connected and ready. The Dashboard aggregates independent Live Studio creator workers as well as the original single-source workflow. While a creator capture is active, its Capture status card shows the creator's live status, elapsed time, and in-session clips/chunks; multiple active sources are combined instead of incorrectly showing an idle session. The Dashboard also shows recent clips, creator activity, and recent engine events.
+Open **Dashboard** and confirm the local engine is connected and ready. The Dashboard aggregates independent Live Studio creator workers as well as the original single-source workflow. While a creator capture is active, its Capture status card shows the creator's live status, elapsed time, and in-session clips/chunks; multiple active sources are combined instead of incorrectly showing an idle session. Active creators are moved to the top of the Creator activity preview, ahead of idle saved profiles, so they remain visible even when more than five creators are configured. Switching workspaces returns the page to the top so its heading and summary cards are visible. The Dashboard also shows recent clips and engine events.
 
 If the engine is offline, use the runtime repair option in the app or rerun the latest installer and choose Repair. Do not start a capture while the engine is unavailable.
 
@@ -167,7 +167,7 @@ Faster-Whisper transcription and media processing run locally. The first run may
 
 ### 6. Configure creator-specific framing and captions
 
-When **Live stream** is selected, choose a profile from **Saved creators** and select that creator in the saved-source list and use its **Configure** action before changing the creator's visual setup. All saved profiles are listed there.
+When **Live stream** is selected, choose a profile from **Saved creators** and use its **Configure** action before changing the creator's visual setup. Live Studio loads that channel's saved framing and caption profile automatically. Selecting the same channel again later restores the previous setup; equivalent Twitch/YouTube URL forms resolve to the saved creator instead of creating a new configuration.
 
 Open **Framing** to configure the selected creator:
 
@@ -223,7 +223,7 @@ Use each card's actions to copy the title and description, download the MP4, ope
 
 **Scheduled** is the combined publishing-history view. Clips accepted by Zernio for future publishing appear with a **Scheduled** status; clips that have already been published appear with a **Posted** status. A clip leaves Clip Library only after Zernio confirms at least one destination. Failed requests are not marked as scheduled or posted.
 
-Use **Auto schedule** at the top of Clip Library to submit every ready clip to the enabled Zernio accounts. StreamSnip spaces the posts using the saved interval in Publisher. When that interval is zero, Auto schedule uses a five-minute spacing. You can review the destination result in Activity.
+Use **Auto schedule** at the top of Clip Library to submit every ready clip to the enabled Zernio accounts. StreamSnip spaces the posts using the saved interval in Publisher. When that interval is zero, Auto schedule uses a five-minute spacing. Each scheduled instant is calculated from the PC's current system clock plus that clip's queue delay, then sent as local wall time with the device's IANA regional timezone (for example, `Asia/Dhaka`). All selected Zernio accounts for one clip receive the same instant, and retries keep the original schedule. Keep Windows date/time and regional settings correct. You can review the destination result in Activity.
 
 Source recordings are kept in Library/src when temporary-recording cleanup is disabled. If cleanup is enabled, completed temporary live chunks may be deleted after processing; back up any source you need before processing.
 

@@ -125,3 +125,22 @@ test("Live Studio creator cards keep long names, status pills, and actions in se
   assert.match(appCss, /\.live-creator-option\s*>\s*\.status-pill\s*\{[^}]*flex:\s*0 0 auto/s);
   assert.match(appCss, /\.live-creator-option\s*>\s*\.button\s*\{[^}]*flex:\s*0 0 auto/s);
 });
+
+test("page navigation resets the page scroll position to keep headings and summary cards visible", () => {
+  assert.match(appSource, /const pageContentRef = useRef<HTMLElement \| null>\(null\)/);
+  assert.match(appSource, /pageContentRef\.current\?\.scrollTo\(\{ top: 0, left: 0, behavior: "auto" \}\)/);
+  assert.match(appSource, /<main className="page-content" ref=\{pageContentRef\}>/);
+});
+
+test("Dashboard prioritizes all active capture sources before limiting the activity preview to five rows", () => {
+  assert.match(appSource, /const creators = prioritizeDashboardCreators\([\s\S]*?isCreatorCaptureActive\(creator, workspace\)/);
+  assert.match(appSource, /creators\.slice\(0,\s*5\)\.map\(\(creator/);
+});
+
+test("Live Studio starts a saved channel from its own profile without writing stale shared settings over it", () => {
+  assert.match(appSource, /const sourceIdentity = mode === "live" \? creatorTargetKey\(source\) : ""/);
+  assert.match(appSource, /workspace\.creators\.find\(\(creator\) => creatorTargetKey\(creator\.target\) === sourceIdentity\)/);
+  assert.match(appSource, /if \(!matchingCreator\) await workspace\.saveSettings\(captureConfig\)/);
+  assert.match(appSource, /if \(mode !== "live"\) update\(\{ target: value, creator_id: "" \}\)/);
+  assert.match(appSource, /creatorProfileLoaded/);
+});

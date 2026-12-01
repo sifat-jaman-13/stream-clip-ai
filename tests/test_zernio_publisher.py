@@ -1,8 +1,10 @@
 import io
+import datetime as dt
 import json
 import urllib.error
 
 import pytest
+import zernio_poster
 
 from zernio_poster import ZernioAPIError, ZernioPublisher
 from zernio_connections import (
@@ -520,12 +522,47 @@ def test_workspace_rate_limit_stops_other_account_attempts_without_auto_pausing(
     assert publisher.connections[0]["accounts"][0].get("rate_limited") is not True
 
 
-def test_persistent_idempotency_reuses_uuid_schedule_and_uploaded_media(tmp_path):
+def test_scheduled_request_uses_device_clock_plus_queue_interval_in_iana_region(monkeypatch, tmp_path):
+    video = tmp_path / "local-time.mp4"
+    video.write_bytes(b"video")
+    publisher = publisher_for(video, {"youtube": "yt-1"})
+    fixed_now = dt.datetime(2026, 12, 2, 11, 30, tzinfo=dt.timezone.utc)
+    monkeypatch.setattr(zernio_poster, "_utc_now", lambda: fixed_now)
+    monkeypatch.setattr(zernio_poster, "_local_timezone_name", lambda: "Asia/Dhaka")
+    requests = []
+
+    def fake_request(method, url, body=None, headers=None):
+        requests.append(dict(body or {}))
+        return {"post": {
+            "id": "local-time-post",
+            "status": "scheduled",
+            "scheduledFor": "2026-12-02T12:15:00Z",
+            "platforms": [{
+                "platform": "youtube", "accountId": "yt-1", "status": "scheduled",
+            }],
+        }}
+
+    publisher._json_request = fake_request
+    result = publisher.publish_one(
+        video, accounts={"youtube": "yt-1"}, schedule_minutes=45,
+    )
+
+    assert result["scheduled_destinations"] == ["youtube:yt-1"]
+    assert requests[0]["scheduledFor"] == "2026-12-02T18:15:00"
+    assert requests[0]["timezone"] == "Asia/Dhaka"
+    assert not requests[0]["scheduledFor"].endswith("Z")
+    assert "+00:00" not in requests[0]["scheduledFor"]
+
+
+def test_persistent_idempotency_reuses_uuid_schedule_and_uploaded_media(monkeypatch, tmp_path):
     video = tmp_path / "clip.mp4"
     video.write_bytes(b"video")
     state_file = tmp_path / "zernio-idempotency.json"
     publisher = publisher_for(video, {"youtube": "yt-1"})
     publisher.idempotency_path = state_file
+    fixed_now = dt.datetime(2026, 12, 2, 12, 0, tzinfo=dt.timezone.utc)
+    monkeypatch.setattr(zernio_poster, "_utc_now", lambda: fixed_now)
+    monkeypatch.setattr(zernio_poster, "_local_timezone_name", lambda: "Asia/Dhaka")
     upload_calls = []
     requests = []
     publisher._upload = lambda path: upload_calls.append(path.name) or "https://media.example/stable.mp4"
@@ -542,6 +579,12 @@ def test_persistent_idempotency_reuses_uuid_schedule_and_uploaded_media(tmp_path
     publisher._json_request = fake_request
     with pytest.raises(RuntimeError, match="outcome is unknown"):
         publisher.publish_one(video, accounts={"youtube": "yt-1"}, schedule_minutes=5)
+    # A retry after a regional timezone change must keep the original schedule.
+    monkeypatch.setattr(zernio_poster, "_local_timezone_name", lambda: "America/Los_Angeles")
+    monkeypatch.setattr(
+        zernio_poster, "_utc_now",
+        lambda: fixed_now + dt.timedelta(days=1),
+    )
     publisher.publish_one(video, accounts={"youtube": "yt-1"}, schedule_minutes=5)
 
     assert len(upload_calls) == 1

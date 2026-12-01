@@ -19,11 +19,13 @@ export function resolveFocusedCreatorId(
   hints: CreatorFocusHints,
 ): string {
   const validIds = new Set(creators.map((creator) => creator.id));
+  // Explicit UI focus and active captures remain authoritative. After those,
+  // resolve the current channel URL before a stale creator_id left by a previous
+  // workspace selection; equivalent Twitch/YouTube URLs reuse the saved profile.
   const preferredIds = [
     hints.pinnedId,
     hints.activeId,
     hints.preferredId,
-    hints.settingsCreatorId,
   ];
 
   for (const candidate of preferredIds) {
@@ -31,12 +33,13 @@ export function resolveFocusedCreatorId(
     if (id && validIds.has(id)) return id;
   }
 
-  for (const target of [hints.settingsTarget, hints.currentTarget]) {
+  for (const target of [hints.currentTarget, hints.settingsTarget]) {
     const key = creatorTargetKey(String(target || ""));
     if (!key) continue;
     const match = creators.find((creator) => creatorTargetKey(creator.target) === key);
     if (match) return match.id;
   }
 
-  return "";
+  const settingsId = String(hints.settingsCreatorId || "").trim();
+  return settingsId && validIds.has(settingsId) ? settingsId : "";
 }

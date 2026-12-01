@@ -116,9 +116,9 @@ def test_one_clip_reaches_only_explicitly_selected_accounts_across_connections(m
         def __init__(self, log, config, on_success=None):
             self.api_key = config["api_key"]
 
-        def publish_one(self, path, schedule_minutes=None, accounts=None, caption_override=None):
+        def publish_one(self, path, schedule_minutes=None, accounts=None, caption_override=None, scheduled_for=None):
             platform, account_id = next(iter(accounts.items()))
-            calls.append((Path(path), self.api_key, platform, account_id))
+            calls.append((Path(path), self.api_key, platform, account_id, scheduled_for))
             return {
                 "failed_platforms": [],
                 "successful_destinations": [f"{platform}:{account_id}"],
@@ -154,12 +154,14 @@ def test_one_clip_reaches_only_explicitly_selected_accounts_across_connections(m
         {"connection_id": "workspace-a", "account_id": "ig-selected"},
         {"connection_id": "workspace-b", "account_id": "yt-selected"},
     ]
-    result = publisher.publish_one(video, accounts=selected)
+    result = publisher.publish_one(video, schedule_minutes=10, accounts=selected)
 
-    assert calls == [
+    assert [call[:4] for call in calls] == [
         (video, "key-a", "instagram", "ig-selected"),
         (video, "key-b", "youtube", "yt-selected"),
     ]
+    assert calls[0][4] and calls[0][4] == calls[1][4]
+    assert calls[0][4].endswith("Z")
     assert result["succeeded"] == ["workspace-a:ig-selected", "workspace-b:yt-selected"]
     assert result["failed"] == []
 
@@ -172,7 +174,7 @@ def test_five_connections_preserve_explicit_order_deduplicate_and_share_clip_met
         def __init__(self, log, config, on_success=None):
             self.api_key = config["api_key"]
 
-        def publish_one(self, path, schedule_minutes=None, accounts=None, caption_override=None):
+        def publish_one(self, path, schedule_minutes=None, accounts=None, caption_override=None, scheduled_for=None):
             platform, account_id = next(iter(accounts.items()))
             calls.append((Path(path), self.api_key, schedule_minutes, platform, account_id, caption_override))
             return {
@@ -253,7 +255,7 @@ def test_failed_destination_does_not_stop_other_selected_accounts(monkeypatch, t
         def __init__(self, log, config, on_success=None):
             self.api_key = config["api_key"]
 
-        def publish_one(self, path, schedule_minutes=None, accounts=None, caption_override=None):
+        def publish_one(self, path, schedule_minutes=None, accounts=None, caption_override=None, scheduled_for=None):
             platform, account_id = next(iter(accounts.items()))
             calls.append((self.api_key, platform, account_id))
             if account_id == "fails":
@@ -312,7 +314,7 @@ def test_multi_publisher_requires_explicit_destination_acceptance(monkeypatch, t
         def __init__(self, log, config, on_success=None):
             pass
 
-        def publish_one(self, path, schedule_minutes=None, accounts=None, caption_override=None):
+        def publish_one(self, path, schedule_minutes=None, accounts=None, caption_override=None, scheduled_for=None):
             return {"failed_platforms": [], "delivery_records": []}
 
     monkeypatch.setattr(zc, "ZernioPublisher", FakePublisher)
@@ -344,7 +346,7 @@ def test_multi_publisher_records_zernio_scheduling_separately(monkeypatch, tmp_p
         def __init__(self, log, config, on_success=None):
             self.api_key = config["api_key"]
 
-        def publish_one(self, path, schedule_minutes=None, accounts=None, caption_override=None):
+        def publish_one(self, path, schedule_minutes=None, accounts=None, caption_override=None, scheduled_for=None):
             platform, account_id = next(iter(accounts.items()))
             return {
                 "failed_platforms": [],
@@ -394,7 +396,7 @@ def test_one_account_rate_limit_does_not_stop_other_accounts(monkeypatch, tmp_pa
         def __init__(self, log, config, on_success=None):
             self.api_key = config["api_key"]
 
-        def publish_one(self, path, schedule_minutes=None, accounts=None, caption_override=None):
+        def publish_one(self, path, schedule_minutes=None, accounts=None, caption_override=None, scheduled_for=None):
             platform, account_id = next(iter(accounts.items()))
             calls.append((self.api_key, platform, account_id))
             if account_id == "ig-rate-limited":

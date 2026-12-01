@@ -100,12 +100,12 @@ Use a role-based native desktop scale with a 14-DIP body baseline: Small 13, Med
 - Sidebar width: 260px. Top utility bar: 76px. Page content uses a 40px desktop gutter.
 - Main workspace is desktop-first and opens maximized. Two-column work areas stack below 900px; the sidebar remains independently scrollable.
 - Dashboard uses one live seven-stage source-to-publish rundown, then recent clips and creator monitors. Do not use a four-metric hero strip.
-- Live Studio uses a single source field, a real 16:9 preview, five pre-capture setup tabs, and a persistent bottom Start/Stop action bar.
+- Live Studio uses a single source field, a real 16:9 preview, three creator/session setup tabs (Capture, Framing, Captions), and a persistent bottom Start/Stop action bar.
 - Live Studio follows one canonical order: source, configuration, session status, then Start/Stop.
-- Capture, Framing, AI provider, Transcription, and Captions are always available as visible tabs inside Live Studio before capture starts. Framing exposes a source-frame preview with separate draggable/resizable facecam and gameplay regions. They do not belong in global Settings.
+- Capture, Framing, and Captions are the creator/session setup tabs inside Live Studio. AI Setup is a separate top-level application-wide section containing both the AI provider and transcription configuration; neither is creator-scoped. Framing exposes a source-frame preview with separate draggable/resizable facecam and gameplay regions.
 - Keep the source URL as the canonical source for source preview and creator-handle detection.
 - Keep a persistent capture action bar at the bottom of the Studio content.
-- Global Settings contains application-wide storage and appearance only.
+- AI Setup owns global AI-provider and transcription configuration. General Settings contains application-wide storage and appearance only.
 - Do not place a panel inside another panel solely for decoration. Use whitespace and dividers to show hierarchy.
 
 ## Elevation & Depth
@@ -133,7 +133,7 @@ Use a single restrained shadow token for menus and elevated surfaces. Panels are
 
 ## Do's and Don'ts
 
-- Do keep all pre-capture options in Live Studio.
+- Keep creator/session-specific pre-capture options in Live Studio; keep app-wide AI and transcription configuration in AI Setup.
 - Do show the detected channel handle before capture and make manual override clear.
 - Do communicate when a URL cannot expose a channel name.
 - Do keep Google API usage and transcript-sharing behavior transparent.

@@ -60,34 +60,35 @@ def test_fastapi_backend_script_invokes_its_main_entry_point():
     assert "\n    main()" in app
 
 
-def test_live_studio_owns_shared_ai_and_transcriber_setup_and_help_matches():
+def test_ai_setup_owns_shared_ai_and_transcriber_configuration_and_help_matches():
     app = (ROOT / "dashboard" / "src" / "App.tsx").read_text(encoding="utf-8")
     help_page = app.split("function HelpPage", 1)[1].split("function AboutPage", 1)[0]
     live_page = app.split("function LivePage", 1)[1].split("function ToolRow", 1)[0]
-    settings_page = app.split("function SettingsPage", 1)[1].split("function GeneralSettings", 1)[0]
+    ai_setup_page = app.split("function AISetupPage", 1)[1].split("function AISettings", 1)[0]
     user_guide = (ROOT / "docs" / "USER_GUIDE.md").read_text(encoding="utf-8")
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
 
     for tab in (
         'id: "capture", label: "Capture"',
         'id: "framing", label: "Framing"',
-        'id: "ai", label: "AI provider"',
-        'id: "transcription", label: "Transcription"',
         'id: "captions", label: "Captions"',
     ):
         assert tab in live_page
 
-    assert '<AISettings workspace={workspace} />' in live_page
-    assert '<SpeechSettings workspace={workspace} />' in live_page
-    assert "<AISettings" not in settings_page
-    assert "<SpeechSettings" not in settings_page
-
-    assert "Live Studio &gt; AI provider" in help_page
-    assert "Live Studio &gt; Transcription" in help_page
-    assert "Live Studio > AI provider" in user_guide
-    assert "Live Studio > Transcription" in user_guide
-    assert "Live Studio > AI provider" in readme
-    assert "Live Studio > Transcription" in readme
+    assert 'id: "ai-setup", label: "AI Setup"' in app
+    assert '<AISettings workspace={workspace} />' in ai_setup_page
+    assert '<SpeechSettings workspace={workspace} />' in ai_setup_page
+    assert '<AISettings workspace={workspace} />' not in live_page
+    assert '<SpeechSettings workspace={workspace} />' not in live_page
+    assert "AI Setup" in help_page
+    assert "Live Studio &gt; AI provider" not in help_page
+    assert "Live Studio &gt; Transcription" not in help_page
+    assert "AI Setup" in user_guide
+    assert "AI Setup" in readme
+    assert "Live Studio > AI provider" not in user_guide
+    assert "Live Studio > Transcription" not in user_guide
+    assert "Live Studio > AI provider" not in readme
+    assert "Live Studio > Transcription" not in readme
 
     assert "five location presets" in help_page
     assert "Top, Upper third, Middle, Lower third, and Bottom" in help_page

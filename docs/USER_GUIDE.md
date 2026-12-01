@@ -4,7 +4,7 @@ This guide covers installation, first capture, creator monitoring, clip review, 
 
 ## What StreamSnip AI does
 
-StreamSnip AI is a **native Windows creator studio** for turning supported Twitch and YouTube live streams, recorded VODs, and local videos into short-form clips. It connects capture, creator monitoring, local transcription, AI-assisted highlight selection, manual facecam/game framing, animated captions, clip review, post metadata, and controlled publishing. Live Studio keeps all five pre-capture setup areas together: Capture, Framing, AI provider, Transcription, and Captions.
+StreamSnip AI is a **native Windows creator studio** for turning supported Twitch and YouTube live streams, recorded VODs, and local videos into short-form clips. It connects capture, creator monitoring, local transcription, AI-assisted highlight selection, manual facecam/game framing, animated captions, clip review, post metadata, and controlled publishing. Live Studio keeps creator/session-specific setup together: Capture, Framing, and Captions. The separate AI Setup section owns the app-wide AI provider and transcription engine for every creator and local video.
 
 The installed desktop app uses FastAPI + React/TypeScript + pywebview. FastAPI is the single local backend, React/Vite is the single application interface, and pywebview hosts that same React build in a Windows window using WebView2. Media work stays in Python with Streamlink, FFmpeg, Faster-Whisper, and the AI provider you configure.
 
@@ -139,7 +139,7 @@ The current UI accepts chunk lengths of 5–15 minutes (5 minutes minimum), pre/
 
 ### 4. Configure the AI provider
 
-Open **Live Studio > AI provider**. One application-wide provider/model is shared by every creator and analyzes transcript windows, scores candidate highlights, and generates clip titles and descriptions.
+Open **AI Setup > AI provider**. One application-wide provider/model is shared by every creator and local video; it analyzes transcript windows, scores candidate highlights, and generates clip titles and descriptions.
 
 | Provider | Setup |
 | --- | --- |
@@ -157,7 +157,7 @@ The model returns a 0–100 score using hook, cold-viewer clarity, entertainment
 
 ### 5. Configure Transcription
 
-Open **Live Studio > Transcription**. Transcription settings are shared by every creator and local video.
+Open **AI Setup > Transcription**. Transcription settings are shared by every creator and local video.
 
 - Choose a Faster-Whisper model. Larger models can improve recognition but usually require more RAM, VRAM, and processing time.
 - Set the transcription language to `auto` or a 2-3 letter Whisper language code such as `en`, `bn`, `hi`, or `ur`. Custom-command transcribers may use locale tags such as `en-US`.
@@ -253,7 +253,8 @@ StreamSnip AI records a destination as scheduled or published only after Zernio 
 | Scheduled | Zernio-confirmed scheduled posts and completed publishing history |
 | Hype words | Manage local highlight phrases used by the Hook Words scoring option |
 | Publisher | Five Zernio API-key slots, account discovery, and destination controls |
-| Settings | Workspace appearance, shared media folders, and general application housekeeping. AI and transcription setup live in Live Studio. |
+| AI Setup | One app-wide AI provider/model and one app-wide transcription engine/model/language shared by all creators and local videos. |
+| Settings | Workspace appearance, shared media folders, and general application housekeeping. |
 | Activity | Engine and workflow event history |
 | Help & how-to | In-app quick start and troubleshooting |
 | About | App version, architecture, source, and release links |
@@ -266,7 +267,7 @@ Use the topbar appearance selector or **Settings > Appearance** to choose a them
 
 In the native app, **Application font** offers JetBrains Mono by default, plus the bundled Manrope and Inter families. The picker also offers Windows/system families including Segoe UI, Aptos, Arial, Tahoma, Verdana, Trebuchet MS, Consolas, Georgia, and Times New Roman. The selected family applies across the entire desktop interface and can be changed at any time. **Application text size** offers Small (13 DIP body), Medium (14 DIP body, default), and Large (16 DIP body). Headings and supporting text scale proportionally. Both settings are saved locally and affect the desktop UI only; rendered video captions keep their separate typography.
 
-Settings are saved locally. AI credentials are managed in **Live Studio > AI provider** and require the explicit **Save AI settings** action. The adjacent **Transcription** tab controls the shared Faster-Whisper model, language, and CPU/GPU behaviour; both tabs are part of the Live Studio setup, not the Settings page. The adjacent **Transcription** tab controls the shared Faster-Whisper model, language, and CPU/GPU behaviour; both tabs are part of the Live Studio setup, not the Settings page.
+Settings are saved locally. AI credentials are managed in **AI Setup > AI provider** and require the explicit **Save AI settings** action. The **Transcription** panel in AI Setup controls the shared Faster-Whisper engine, model, language, and CPU/GPU behaviour. These settings are application-wide and never change when you select another creator.
 
 ## Files, storage, and privacy
 

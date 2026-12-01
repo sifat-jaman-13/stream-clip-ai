@@ -19,7 +19,7 @@ import { resolveThemeId, themes, type ThemeId } from "./theme";
 import { creatorTargetKey } from "./creatorTarget";
 import "./App.css";
 
-type PageId = "overview" | "live" | "creators" | "clips" | "published" | "publishing" | "words" | "activity" | "settings" | "help" | "about";
+type PageId = "overview" | "live" | "creators" | "ai-setup" | "clips" | "published" | "publishing" | "words" | "activity" | "settings" | "help" | "about";
 type FontId = "jetbrains-mono" | "manrope" | "inter" | "segoe-ui" | "aptos" | "arial" | "tahoma" | "verdana" | "trebuchet-ms" | "consolas" | "georgia" | "times-new-roman";
 
 const DEVICE_TIME_ZONE = (() => {
@@ -29,7 +29,7 @@ const DEVICE_TIME_ZONE = (() => {
     return "device local timezone";
   }
 })();
-type StudioSetupTab = "capture" | "framing" | "ai" | "transcription" | "captions";
+type StudioSetupTab = "capture" | "framing" | "captions";
 type RecordLike = Record<string, any>;
 type ToastDetail = { tone: "success" | "error" | "info"; title: string; message?: string };
 
@@ -57,6 +57,7 @@ const pageInfo: Record<PageId, { title: string; description: string }> = {
   overview: { title: "Studio overview", description: "Your capture activity, creator sources, and clips in one place." },
   live: { title: "Live Studio", description: "Choose a source and control capture from your local engine." },
   creators: { title: "Creators", description: "Manage live creator profiles; process source videos from the shared Library/src folder." },
+  "ai-setup": { title: "AI Setup", description: "Configure one application-wide AI provider and transcription engine for every creator and video." },
   clips: { title: "Clip library", description: "Review generated clips and edit metadata." },
   published: { title: "Scheduled", description: "Scheduled Zernio posts and completed publishing history." },
   publishing: { title: "Publisher", description: "Manage five Zernio connections and their publishing destinations." },
@@ -82,6 +83,7 @@ const navGroups: Array<{ label: string; items: Array<{ id: PageId; label: string
     { id: "publishing", label: "Publisher", icon: CloudUpload },
   ] },
   { label: "System", items: [
+    { id: "ai-setup", label: "AI Setup", icon: Sparkles },
     { id: "settings", label: "Settings", icon: Settings },
     { id: "activity", label: "Activity", icon: Activity },
     { id: "help", label: "Help", icon: CircleHelp },
@@ -482,6 +484,7 @@ export default function App() {
         {page === "overview" ? <OverviewPage workspace={workspace} navigate={navigate} openClip={(clip) => { setSelectedClip(clip); navigate("clips"); }} /> : null}
         {page === "live" ? <LivePage workspace={workspace} busy={busy} post={post} navigate={navigate} preferredCreatorId={preferredCreatorId} /> : null}
         {page === "creators" ? <CreatorsPage workspace={workspace} busy={busy} post={post} navigate={navigate} onCaptureCreator={setPreferredCreatorId} /> : null}
+        {page === "ai-setup" ? <AISetupPage workspace={workspace} /> : null}
         {page === "clips" || page === "published" ? <ClipLibraryPage key={page + "|" + workspace.clipOffset} workspace={workspace} published={page === "published"} navigate={navigate} query={clipSearch} setQuery={setClipSearch} selectedClip={selectedClip} setSelectedClip={setSelectedClip} openBulkPublishing={openBulkPublishing} busy={busy} post={post} /> : null}
         {page === "publishing" ? <PublishingPage key={(publishClip?.name || "bulk") + "|" + bulkNames.join(",")} workspace={workspace} clip={publishClip} bulkNames={bulkNames} busy={busy} post={post} openLibrary={() => navigate("clips")} /> : null}
         {page === "words" ? <HypeWordsPage key={workspace.words.text} workspace={workspace} /> : null}
@@ -734,9 +737,9 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
     const ids = selectedReadyCreators.map((creator) => creator.id);
     if (!ids.length || busy || running || workspace.saving || !workspace.configLoaded) return;
     if (workspace.ai.provider === "gemini" && !workspace.ai.gemini_key_set) {
-      setSetupTab("ai");
+      navigate("ai-setup");
       window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
-        tone: "error", title: "Gemini API key required", message: "Add and save your app-wide Gemini API key in the AI provider tab before starting live captures.",
+        tone: "error", title: "Gemini API key required", message: "Add and save your app-wide Gemini API key in AI Setup before starting live captures.",
       } }));
       return;
     }
@@ -853,7 +856,7 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
     delete captureConfig.creator_id;
     if (matchingCreator) captureConfig.creator_id = matchingCreator.id;
     if (workspace.ai.provider === "gemini" && !workspace.ai.gemini_key_set) {
-      setSetupTab("ai");
+      navigate("ai-setup");
       window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
         tone: "error",
         title: "Gemini API key required",
@@ -943,8 +946,6 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
   const tabs: Array<{ id: StudioSetupTab; label: string; icon: LucideIcon }> = [
     { id: "capture", label: "Capture", icon: Radio },
     { id: "framing", label: "Framing", icon: Video },
-    { id: "ai", label: "AI provider", icon: Sparkles },
-    { id: "transcription", label: "Transcription", icon: FileText },
     { id: "captions", label: "Captions", icon: Clapperboard },
   ];
   return <div className="page-stack live-studio-page">
@@ -999,7 +1000,7 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
     <div className="studio-workspace-layout">
       <section className="studio-setup" aria-label="Session setup">
         <div className="studio-setup-heading">
-          <div><h2>Session setup</h2><p>All processing options are available here before you start a capture.</p></div>
+          <div><h2>Session setup</h2><p>Creator-specific capture, framing, and caption options. Configure shared AI and transcription once in AI Setup.</p></div>
           <span className="studio-save-state">{workspace.saving ? "Saving changes..." : workspace.saveError || "Saved on this PC"}</span>
         </div>
         <nav className="studio-tabs" role="tablist" aria-label="Session configuration">
@@ -1019,8 +1020,6 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
         </nav>
         <div className="studio-tab-panel" id="studio-setup-panel" role="tabpanel" aria-labelledby={"studio-tab-" + setupTab}>
           {setupTab === "capture" ? <CaptureSettings workspace={workspace} /> : null}
-          {setupTab === "ai" ? <AISettings workspace={workspace} /> : null}
-          {setupTab === "transcription" ? <SpeechSettings workspace={workspace} /> : null}
           {setupTab === "captions" ? (mode === "live" && !creatorProfileLoaded ? <div className="facecam-empty"><Clapperboard size={22}/><strong>{selectedCreator ? "Loading captions for " + selectedCreator.name : "Choose a creator first"}</strong><small>Each creator has separate caption styles and placement.</small></div> : <CaptionSettings workspace={workspace} mode={mode} target={target} />) : null}
           {setupTab === "framing" ? (
             (mode === "live" && !creatorProfileLoaded ? <div className="facecam-empty"><Video size={22}/><strong>{selectedCreator ? "Loading framing for " + selectedCreator.name : "Choose a creator first"}</strong><small>The previous creator preview is cleared. This creator profile loads before editing.</small></div> : <Panel title="Manual facecam and gameplay framing" description="Load a source frame, then position and resize the facecam and gameplay regions before rendering.">
@@ -1776,6 +1775,14 @@ function CaptureSettings({ workspace }: { workspace: Workspace }) {
     <div className="save-status">{workspace.saving ? "Saving changes…" : "Capture defaults save automatically."}</div>
   </Panel>;
 }
+function AISetupPage({ workspace }: { workspace: Workspace }) {
+  return <div className="page-stack">
+    <PageHeading title="AI Setup" description="One app-wide configuration. Your AI provider, model, and speech-to-text engine apply to every creator, live capture, and local VOD." />
+    <AISettings workspace={workspace} />
+    <SpeechSettings workspace={workspace} />
+  </div>;
+}
+
 function AISettings({ workspace }: { workspace: Workspace }) {
   const ai = workspace.ai;
   const [secrets, setSecrets] = useState({ gemini_api_key: "", huggingface_token: "", custom_api_key: "" });
@@ -2053,20 +2060,20 @@ function HelpPage({ navigate }: { navigate: (page: PageId) => void }) {
     <Panel title="Quick start: first clip" description="Follow this order the first time you use the app.">
       <ol className="help-steps">
         <li><strong>Connect your sources.</strong> Add Twitch or YouTube profiles in Creators, then open Live Studio and check the creators you want to capture together (up to ten). Choose Video file / VOD instead to process one local video.</li>
-        <li><strong>Set up AI.</strong> In Live Studio &gt; AI provider, choose Gemini (recommended API provider), add your Google AI Studio API key, choose a model, and use Test provider. Keep a model that passes; it remains selected for future jobs.</li>
-        <li><strong>Choose transcription.</strong> In Live Studio &gt; Transcription, choose the app-wide Faster-Whisper engine, model, and language. Speech recognition runs locally; the speech model may download the first time.</li>
+        <li><strong>Set up AI.</strong> In AI Setup, choose Gemini (recommended API provider), add your Google AI Studio API key, choose a model, and use Test provider. Keep a model that passes; it remains selected for future jobs.</li>
+        <li><strong>Choose transcription.</strong> In AI Setup, choose the app-wide Faster-Whisper engine, model, and language. Speech recognition runs locally; the speech model may download the first time.</li>
         <li><strong>Set framing and captions.</strong> Open the Framing tab in Live Studio and load a still frame. Drag the pink facecam box and cyan game-capture box independently, then save both regions. In Captions, choose one of five location presets or switch to Custom caption and review the placement preview.</li>
         <li><strong>Start processing.</strong> Press Start selected for the checked live creators, or Start capture for one focused creator or local video. Watch capture activity in Live Studio and Activity.</li>
         <li><strong>Review and publish.</strong> Open Clip library, edit the TXT-backed title/description, then use Publisher to manage Zernio destinations.</li>
       </ol>
-      <Button kind="primary" onClick={() => navigate("live")}>Open Live Studio setup <ArrowRight size={14} /></Button>
+      <Button kind="primary" onClick={() => navigate("ai-setup")}>Open AI Setup <ArrowRight size={14} /></Button>
     </Panel>
     <div className="help-grid">
       <Panel title="Live Studio multi-source capture" description="Capture several saved Twitch or YouTube creators together."><p>Select up to ten creator profiles and press Start selected. Every source has its own capture worker and uses its saved framing/captions, while AI and transcription settings remain shared. Stop selected affects only the checked active sources; other captures continue.</p><Button onClick={() => navigate("live")}>Live Studio</Button></Panel>
       <Panel title="Recorded video / VOD" description="Process a local video file."><p>Choose the file source, set the desired processing options, and start. The engine transcribes the video, analyzes transcript windows, then renders selected moments. Keep enough disk space for source and output files.</p><Button onClick={() => navigate("live")}>File processing setup</Button></Panel>
-      <Panel title="Gemini model selection, retries & title fallback" description="Gemini is the default app-wide provider. A model that works is kept active instead of rotating on every clip."><p>StreamSnip remembers the last successful Gemini model for the current API key and selected model. It tries that known-good model first on later jobs, and only moves to another available Gemini text model after repeated failures. Each model gets up to three API attempts before rotation. This preference is shared by viral-moment analysis and clip metadata during the app session.</p><p>For clip titles and descriptions, Gemini gets three complete title-and-description generation attempts. If those do not produce valid copy, it gets two title-only attempts. If those also fail, StreamSnip uses the selected highlight's detected hook words as the title and <code>#clip #reels #shorts</code> as the description. A metadata failure does not silently switch the copy job to Ollama or another provider.</p><p>Viral-moment analysis has its own configured fallback-provider path. Provider selection is app-wide in Live Studio &gt; AI provider and is shared by all creators.</p></Panel>
+      <Panel title="Gemini model selection, retries & title fallback" description="Gemini is the default app-wide provider. A model that works is kept active instead of rotating on every clip."><p>StreamSnip remembers the last successful Gemini model for the current API key and selected model. It tries that known-good model first on later jobs, and only moves to another available Gemini text model after repeated failures. Each model gets up to three API attempts before rotation. This preference is shared by viral-moment analysis and clip metadata during the app session.</p><p>For clip titles and descriptions, Gemini gets three complete title-and-description generation attempts. If those do not produce valid copy, it gets two title-only attempts. If those also fail, StreamSnip uses the selected highlight's detected hook words as the title and <code>#clip #reels #shorts</code> as the description. A metadata failure does not silently switch the copy job to Ollama or another provider.</p><p>Viral-moment analysis has its own configured fallback-provider path. Provider selection is app-wide in AI Setup and is shared by all creators.</p></Panel>
       <Panel title="Creators & multi-source capture" description="Save channels and manage independent live captures."><p>Add a Twitch or YouTube channel in Creators. Select multiple saved channels in Live Studio to capture up to ten sources at once, or start/stop a single capture from Creators. Each capture uses its creator-specific framing and caption settings. All rendered clips are in Library/out and all source recordings are in Library/src. Removing a profile does not delete existing media.</p><Button onClick={() => navigate("creators")}>Manage creators</Button></Panel>
-      <Panel title="Transcription & captions" description="Speech recognition and visual subtitle rendering."><p>Faster-Whisper uses your PC and compatible NVIDIA GPU acceleration. Larger models can improve recognition but use more VRAM and time. Facecam (pink) and game capture (cyan) are independent source-frame regions in Live Studio. Caption placement offers Top, Upper third, Middle, Lower third, and Bottom presets; Custom caption exposes manual size, color, stroke, alignment, and nudge controls.</p><Button onClick={() => navigate("live")}>Configure framing and captions</Button></Panel>
+      <Panel title="Transcription & captions" description="Speech recognition and visual subtitle rendering."><p>Faster-Whisper uses your PC and compatible NVIDIA GPU acceleration. Larger models can improve recognition but use more VRAM and time. Facecam (pink) and game capture (cyan) are independent source-frame regions in Live Studio. Caption placement offers Top, Upper third, Middle, Lower third, and Bottom presets; Custom caption exposes manual size, color, stroke, alignment, and nudge controls.</p><Button onClick={() => navigate("ai-setup")}>Configure AI and transcription</Button></Panel>
       <Panel title="Clip library & metadata" description="Find, edit, and organize generated clips."><p>Clips include a video and matching text metadata. Gemini, Ollama, Hugging Face, and compatible custom models generate both title and description from the clip transcript. Built-in Hook words mode uses its strongest matched phrase as the title and a conservative transcript-based description. Search the library, preview, edit title/description, open the containing folder, or download. The Scheduled view records Zernio-confirmed scheduled posts and completed posts.</p><Button onClick={() => navigate("clips")}>Open clip library</Button></Panel>
       <Panel title="Publisher" description="Zernio scheduling and publishing."><p>Configure up to five Zernio connections, discover accounts, enable posting destinations, and save scheduling defaults.</p><Button onClick={() => navigate("publishing")}>Publisher settings</Button></Panel>
       <Panel title="Settings & component checks" description="Storage, app updates, and runtime versions."><p>Settings controls output/recording folders and appearance. Check app update queries the latest GitHub release. Check components reads installed FFmpeg, Python package versions and the selected Whisper model cache; it is read-only and does not install anything. Update components changes packages and may download the speech model—review the confirmation first.</p><Button onClick={() => navigate("settings")}>Open Settings</Button></Panel>

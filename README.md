@@ -22,9 +22,9 @@ StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.30** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+**Current release: 4.3.31** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
 
-### What's new in 4.3.30
+### What's new in 4.3.31
 
 - **Gemini fallback no longer blocks selected clips for missing descriptions:** retry full copy three times, then title-only twice. If both fail, use selected-highlight words as the title and #clip #reels #shorts as the description. A metadata outage alone does not force Manual Review.
 - **Creator-aware wording:** Gemini is told not to call the streamer “the player”; it uses an explicitly identified transcript name or the configured streamer handle.
@@ -73,7 +73,7 @@ The scoring model reads transcript text; it does **not** inspect the video frame
 | Area | What it does |
 | --- | --- |
 | Dashboard | Aggregate active Live Studio creator captures, display live source status and elapsed time, total in-session clips and chunks, and keep active creator entries visible at the top of Creator activity. |
-| Live Studio | Five setup tabs: Capture, Framing, AI provider, Transcription, and Captions. Select up to 10 saved Twitch/YouTube creators, configure each profile, and start or stop selected sources together; uncustomized profiles use built-in visual defaults |
+| Live Studio | Three creator/session tabs: Capture, Framing, and Captions. Select up to 10 saved Twitch/YouTube creators, configure each profile, and start or stop selected sources together; uncustomized profiles use built-in visual defaults |
 | Native shell | One WebView2 window and one backend; duplicate launches activate the existing window. Quit waits for backend shutdown and avoids destroying WebView2 inside its bridge callback. |
 | Creators | Save Twitch and YouTube profiles, manage individual live captures and recorded-VOD folders, and keep each creator's framing/captions separate |
 | Capture | Record 5–15 minute chunks, with a 5-minute minimum; configure clip length, context, bitrate, score threshold, and per-chunk clip count |
@@ -83,17 +83,18 @@ The scoring model reads transcript text; it does **not** inspect the video frame
 | Clip Library | Preview, inspect, edit metadata, download, open the shared output folder, and bulk-manage rendered clips |
 | Scheduled | Track Zernio-confirmed scheduled posts and completed publishing history, displayed in the device's local time |
 | Publisher | Connect up to five Zernio API-key slots, discover accounts, choose publishing destinations, and schedule from verified internet time in the PC's regional timezone |
-| Settings | Manage workspace appearance, shared media folders, and general application housekeeping. AI and transcription setup live in Live Studio. |
+| AI Setup | Configure one application-wide AI provider/model and one application-wide transcription engine/model/language for every creator and local video |
+| Settings | Manage workspace appearance, shared media folders, and general application housekeeping |
 | Hype words | Edit local scoring phrases; these phrases affect ranking only and are not inserted into captions or post copy |
 | Activity and Help | Review engine events and use the in-app setup/troubleshooting guide |
 
 ### Shared settings vs. creator settings
 
-AI provider/model and Faster-Whisper transcription settings are **application-wide** and shared by every creator. Configure them in the **AI provider** and **Transcription** tabs in Live Studio; they are not configured separately per channel. Creator profiles store visual settings such as framing, output ratio, caption style, and attribution. When you select the same saved Twitch/YouTube channel again, Live Studio resolves the channel URL and automatically reloads that creator's saved framing and caption profile—even when the URL uses a different equivalent form (for example, a Twitch URL with or without `www` or `/live`). Starting that channel reads its profile directly and does not overwrite it with settings left over from another creator. A creator that has not saved custom framing/captions can still start from Live Studio using the built-in visual defaults; saving custom settings overrides those defaults for that creator. Creator profiles do not own media directories.
+AI provider/model and Faster-Whisper transcription settings are **application-wide** and shared by every creator and local VOD. Configure both in the top-level **AI Setup** section; they are not configured separately per channel. Creator profiles store visual settings such as framing, output ratio, caption style, and attribution. When you select the same saved Twitch/YouTube channel again, Live Studio resolves the channel URL and automatically reloads that creator's saved framing and caption profile—even when the URL uses a different equivalent form (for example, a Twitch URL with or without `www` or `/live`). Starting that channel reads its profile directly and does not overwrite it with settings left over from another creator. A creator that has not saved custom framing/captions can still start from Live Studio using the built-in visual defaults; saving custom settings overrides those defaults for that creator. Creator profiles do not own media directories.
 
 ### AI providers and defaults
 
-- **Google Gemini** is the first-run default. Choose a Gemini model in **Live Studio > AI provider** and use **Test provider**; the engine retries and can fall back across models available to your API key when a model is temporarily unavailable. Model availability depends on Google and your API key.
+- **Google Gemini** is the first-run default. Choose a Gemini model in **AI Setup > AI provider** and use **Test provider**; the engine retries and can fall back across models available to your API key when a model is temporarily unavailable. Model availability depends on Google and your API key.
 - **Ollama** runs through your local Ollama service and requires an installed model.
 - **Hugging Face** and a **custom OpenAI-compatible API** are additional configurable providers.
 - **Built-in Hook Words** is the offline option: local phrase matching helps rank moments without a hosted AI key. It is not equivalent to generative AI copywriting.
@@ -152,11 +153,11 @@ Write-Host "SHA-256 verified: $actual"
 ## First-run checklist
 
 1. Open **Dashboard** and wait for the local engine to show as connected and ready.
-2. Open **Live Studio > AI provider**. Gemini is the default provider. Enter your own API key, confirm the model, use **Test provider**, and save. Or configure Ollama or another supported provider.
-3. Open **Live Studio > Transcription** and choose a Faster-Whisper model and language (`auto`, `en`, `bn`, etc.). CUDA is used when it works; the engine retries on CPU INT8 if CUDA initialization or transcription fails. Custom-command transcribers may use locale tags such as `en-US`. The model is shared by all creators.
+2. Open **AI Setup > AI provider**. Gemini is the default provider. Enter your own API key, confirm the model, use **Test provider**, and save. Or configure Ollama or another supported provider.
+3. Open **AI Setup > Transcription** and choose a Faster-Whisper model and language (`auto`, `en`, `bn`, etc.). CUDA is used when it works; the engine retries on CPU INT8 if CUDA initialization or transcription fails. Custom-command transcribers may use locale tags such as `en-US`. The model is shared by all creators.
 4. Open **Live Studio** and choose **Live stream** or **Video file / VOD**. Paste a supported URL or browse to a local file.
 5. Use **Preview source frame** to confirm the source. This is a still-frame check; it does not start recording.
-6. Configure Capture, Framing, AI provider, Transcription, and Captions. For a live source, select the saved creator profile before changing creator-specific visual settings.
+6. In Live Studio, configure Capture, Framing, and Captions. AI provider and transcription are already configured globally in AI Setup; select the saved creator profile before changing creator-specific visual settings.
 7. Press **Start capture**. Live capture uses at least a five-minute processing chunk. Follow the actual engine status and progress.
 8. Press **Stop capture** when finished and allow active processing to complete.
 9. Open **Clip Library**. Inspect the video, crop, captions, title, and description. Approve or correct any metadata marked for review.

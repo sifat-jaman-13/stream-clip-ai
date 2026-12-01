@@ -1,3 +1,16 @@
+## [4.3.31] - 2026-12-02
+
+### Global AI Setup
+- Add a dedicated AI Setup section to the main navigation.
+- Move the AI provider/model/credentials and transcription engine/model/language controls out of creator/session setup into AI Setup.
+- Keep AI and transcription preferences application-wide for every saved creator, simultaneous live capture, and local VOD.
+- Keep creator-owned settings limited to framing and caption appearance; switching creators no longer changes the AI Setup destination or presents AI/transcription as per-creator controls.
+- Route missing Gemini-key guidance directly to AI Setup and update Help, README, and the User Guide.
+
+### Verification
+- Add UI architecture regression coverage for the dedicated global AI Setup page.
+- Retain backend regression coverage proving creator profile saves cannot override app-wide transcription settings.
+
 ## [4.3.30] - 2026-12-02
 
 ### Gemini copy retries and provider clarity

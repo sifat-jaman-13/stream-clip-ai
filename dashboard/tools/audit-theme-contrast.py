@@ -41,10 +41,13 @@ def ensure_contrast(foreground, backgrounds, minimum):
 
 rules = {}
 for match in re.finditer(r'html\[data-theme=["\']([^"\']+)["\']\]\s*\{([^}]*)\}', CSS, re.S):
-    rules[match.group(1)] = dict(
+    # CSS can declare the same theme more than once. Later, partial rules
+    # override only the properties they specify; retain the earlier tokens.
+    theme_rules = rules.setdefault(match.group(1), {})
+    theme_rules.update(dict(
         (name, value.upper())
         for name, value in re.findall(r'--([a-z-]+)\s*:\s*(#[0-9a-fA-F]{6})\s*;', match.group(2))
-    )
+    ))
 
 theme_ids = list(rules)
 issues = []

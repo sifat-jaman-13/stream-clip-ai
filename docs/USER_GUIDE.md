@@ -4,7 +4,7 @@ This guide covers installation, first capture, creator monitoring, clip review, 
 
 ## What StreamSnip AI does
 
-StreamSnip AI is a **native Windows creator studio** for turning supported Twitch and YouTube live streams, recorded VODs, and local videos into short-form clips. It connects capture, creator monitoring, local transcription, AI-assisted highlight selection, manual facecam/game framing, animated captions, clip review, post metadata, and controlled publishing.
+StreamSnip AI is a **native Windows creator studio** for turning supported Twitch and YouTube live streams, recorded VODs, and local videos into short-form clips. It connects capture, creator monitoring, local transcription, AI-assisted highlight selection, manual facecam/game framing, animated captions, clip review, post metadata, and controlled publishing. Live Studio keeps all five pre-capture setup areas together: Capture, Framing, AI provider, Transcription, and Captions. Live Studio keeps all five pre-capture setup areas together: Capture, Framing, AI provider, Transcription, and Captions.
 
 The installed desktop app uses FastAPI + React/TypeScript + pywebview. FastAPI is the single local backend, React/Vite is the single application interface, and pywebview hosts that same React build in a Windows window using WebView2. Media work stays in Python with Streamlink, FFmpeg, Faster-Whisper, and the AI provider you configure.
 
@@ -139,7 +139,7 @@ The current UI accepts chunk lengths of 5-15 minutes (5 minutes minimum), pre/po
 
 ### 4. Configure the AI provider
 
-Open **Settings > AI provider**. One application-wide provider/model is shared by every creator and analyzes transcript windows, scores candidate highlights, and generates clip titles and descriptions.
+Open **Live Studio > AI provider**. One application-wide provider/model is shared by every creator and analyzes transcript windows, scores candidate highlights, and generates clip titles and descriptions.
 
 | Provider | Setup |
 | --- | --- |
@@ -157,7 +157,7 @@ The model returns a 0-100 score using hook, cold-viewer clarity, entertainment, 
 
 ### 5. Configure Transcription
 
-Open **Settings > Transcriber model**. Transcription settings are shared by every creator and local video.
+Open **Live Studio > Transcription**. Transcription settings are shared by every creator and local video.
 
 - Choose a Faster-Whisper model. Larger models can improve recognition but usually require more RAM, VRAM, and processing time.
 - Set the transcription language to `auto` or a 2-3 letter Whisper language code such as `en`, `bn`, `hi`, or `ur`. Custom-command transcribers may use locale tags such as `en-US`.
@@ -167,7 +167,7 @@ Faster-Whisper transcription and media processing run locally. The first run may
 
 ### 6. Configure creator-specific framing and captions
 
-When **Live stream** is selected, choose a profile from **Saved creators** and press **Use creator** before changing that creator's visual setup. All saved profiles are listed there.
+When **Live stream** is selected, choose a profile from **Saved creators** and select that creator in the saved-source list and use its **Configure** action before changing the creator's visual setup. All saved profiles are listed there.
 
 Open **Framing** to configure the selected creator:
 
@@ -253,20 +253,20 @@ StreamSnip AI records a destination as scheduled or published only after Zernio 
 | Scheduled | Zernio-confirmed scheduled posts and completed publishing history |
 | Hype words | Manage local highlight phrases used by the Hook Words scoring option |
 | Publisher | Five Zernio API-key slots, account discovery, and destination controls |
-| Settings | Application-wide AI provider, transcriber model, appearance, and storage options |
+| Settings | Workspace appearance, shared media folders, and general application housekeeping. AI and transcription setup live in Live Studio. |
 | Activity | Engine and workflow event history |
 | Help & how-to | In-app quick start and troubleshooting |
 | About | App version, architecture, source, and release links |
 
 ## Appearance and settings
 
-Studio Dark is the default appearance for new installs. You can switch to any of the other curated palettes in Settings > Appearance; explicit saved theme choices are preserved.
+Studio Dark is the default appearance for new installs. Settings > Appearance offers twelve curated palettes: Studio Dark, Odysseus, Studio Light, GitHub Dark, Nord, Odysseus Paper, Ocean Depths, Forest Night, Solarized Paper, Rose Graphite, Ember Studio, and Slate Studio. Explicit saved theme choices are preserved.
 
 Use the topbar appearance selector or **Settings > Appearance** to choose a theme. Where available, you can set a custom six-digit hex accent and reset it to the active theme's default. The accent changes primary actions and current selections; semantic success, warning, and error colors remain distinct.
 
 In the native app, **Application font** offers JetBrains Mono by default, plus the bundled Manrope and Inter families. The picker also offers Windows/system families including Segoe UI, Aptos, Arial, Tahoma, Verdana, Trebuchet MS, Consolas, Georgia, and Times New Roman. The selected family applies across the entire desktop interface and can be changed at any time. **Application text size** offers Small (13 DIP body), Medium (14 DIP body, default), and Large (16 DIP body). Headings and supporting text scale proportionally. Both settings are saved locally and affect the desktop UI only; rendered video captions keep their separate typography.
 
-Settings are saved locally. AI credentials are managed in **Settings > AI provider** and require the explicit **Save AI settings** action.
+Settings are saved locally. AI credentials are managed in **Live Studio > AI provider** and require the explicit **Save AI settings** action. The adjacent **Transcription** tab controls the shared Faster-Whisper model, language, and CPU/GPU behaviour; both tabs are part of the Live Studio setup, not the Settings page. The adjacent **Transcription** tab controls the shared Faster-Whisper model, language, and CPU/GPU behaviour; both tabs are part of the Live Studio setup, not the Settings page.
 
 ## Files, storage, and privacy
 

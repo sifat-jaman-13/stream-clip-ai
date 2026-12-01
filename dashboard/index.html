@@ -14,13 +14,15 @@
       const aliases = {
         light: "studio-light", studio: "studio-light",
         dark: "studio-dark", midnight: "studio-dark", graphite: "studio-dark",
-        github: "studio-dark", nord: "studio-dark", ocean: "studio-dark", forest: "studio-dark",
-        "rose-graphite": "studio-dark", ember: "studio-dark", slate: "studio-dark",
-        "odysseus-dark": "studio-dark", odyssey: "studio-dark", odysseus: "studio-dark",
-        odysseas: "solarized", "odysseus-paper": "solarized"
+        odyssey: "odysseus-dark", odysseus: "odysseus-dark",
+        odysseas: "odysseus-paper"
       };
       const resolvedTheme = aliases[savedTheme] || savedTheme;
-      document.documentElement.dataset.theme = ["studio-dark", "studio-light", "solarized"].includes(resolvedTheme) ? resolvedTheme : "studio-dark";
+      const validThemeIds = [
+        "studio-dark", "odysseus-dark", "studio-light", "github", "nord",
+        "odysseus-paper", "ocean", "forest", "solarized", "rose-graphite", "ember", "slate"
+      ];
+      document.documentElement.dataset.theme = validThemeIds.includes(resolvedTheme) ? resolvedTheme : "studio-dark";
       const fontFamilies = {
         "jetbrains-mono": '"JetBrains Mono", Consolas, monospace',
         manrope: 'Manrope, "Segoe UI", sans-serif',

@@ -207,7 +207,14 @@ class AuditSourceRegressionTests(unittest.TestCase):
             high, low = sorted((luminance(first), luminance(second)), reverse=True)
             return (high + 0.05) / (low + 0.05)
 
-        self.assertEqual(set(palettes), {"root", "studio-dark", "studio-light", "solarized"})
+        self.assertEqual(
+            set(palettes),
+            {
+                "root", "studio-dark", "studio-light", "solarized", "odysseus-dark",
+                "github", "nord", "odysseus-paper", "ocean", "forest",
+                "rose-graphite", "ember", "slate",
+            },
+        )
         for name, values in palettes.items():
             with self.subTest(theme=name):
                 self.assertGreaterEqual(ratio(values["--surface"], values["--line-strong"]), 3.0)

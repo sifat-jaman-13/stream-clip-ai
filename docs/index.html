@@ -7,10 +7,10 @@
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
   <meta name="theme-color" content="#0f0f0f" id="theme-color-meta">
-  <meta name="description" content="StreamSnip AI 4.3.21 is a local-first Windows studio for Twitch and YouTube clipping. Capture live streams, checkpoint long VODs in temporary stream-copy chunks, transcribe locally with language selection and CPU fallback, render captioned clips, review metadata, and publish through Zernio. The native WebView2 app uses one local backend and a reliable Quit path.">
+  <meta name="description" content="StreamSnip AI 4.3.22 is a local-first Windows creator studio for Twitch and YouTube. Capture up to ten live creators, process VOD checkpoints, transcribe locally, score transcript moments with AI, frame and caption clips, review post metadata, and publish through Zernio. Five Live Studio setup tabs and twelve workspace themes keep the workflow in one native app.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="StreamSnip AI 4.3.21 - Windows stream clipping studio">
-  <meta property="og:description" content="Capture Twitch and YouTube, checkpoint long VODs, transcribe with language selection and CPU fallback, render captioned shorts with manual framing, and review every post before publishing. Version 4.3.21 adds authenticated clip and thumbnail delivery plus DNS-pinned outbound AI and publishing requests.">
+  <meta property="og:title" content="StreamSnip AI 4.3.22 - Windows stream clipping studio">
+  <meta property="og:description" content="Capture up to ten Twitch and YouTube sources, checkpoint long VODs, transcribe locally, score transcript moments, and render captioned shorts with manual framing. Configure Capture, Framing, AI provider, Transcription, and Captions in Live Studio; review metadata before publishing.">
   <meta property="og:url" content="https://sifat-jaman-13.github.io/stream-clip-ai/">
   <meta property="og:image" content="https://sifat-jaman-13.github.io/stream-clip-ai/assets/streamsnipai-social-card.png">
   <meta name="twitter:image" content="https://sifat-jaman-13.github.io/stream-clip-ai/assets/streamsnipai-social-card.png">
@@ -23,14 +23,16 @@
     (() => {
       let choice = "studio-dark";
       try { choice = localStorage.getItem("streamsnip-theme") || "studio-dark"; } catch (_) {}
-      const valid = ["system","odysseus","studio-light","studio-dark","github","nord","odysseas","ocean","forest","solarized","rose-graphite","ember","slate"];
+      const aliases = { odysseus: "odysseus-dark", odysseas: "odysseus-paper" };
+      const valid = ["system","odysseus-dark","studio-light","studio-dark","github","nord","odysseus-paper","ocean","forest","solarized","rose-graphite","ember","slate"];
+      choice = aliases[choice] || choice;
       if (!valid.includes(choice)) choice = choice === "dark" ? "studio-dark" : choice === "light" ? "studio-light" : "studio-dark";
       const systemDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
       document.documentElement.dataset.themeChoice = choice;
-      document.documentElement.dataset.theme = choice === "system" ? (systemDark ? "odysseus" : "studio-light") : choice;
+      document.documentElement.dataset.theme = choice === "system" ? (systemDark ? "studio-dark" : "studio-light") : choice;
     })();
   </script>
-  <title>StreamSnip AI 4.3.21 | Windows AI Stream Clipping Studio</title>
+  <title>StreamSnip AI 4.3.22 | Windows AI Stream Clipping Studio</title>
   <link rel="stylesheet" href="assets/site.css">
   <script src="assets/site.js" defer></script>
 </head>
@@ -71,13 +73,13 @@
               <div><span class="eyebrow">PERSONALISE</span><h2>Choose a theme</h2></div>
               <span class="appearance-count">12 PALETTES</span>
             </div>
-            <p class="appearance-hint">Studio Dark is the default. Choose any of the 12 palettes; your choice is saved on this device.</p>
+            <p class="appearance-hint">Studio Dark is the default. Choose any of the 12 palettes; your choice is saved on this device and applies across the native desktop workspace.</p>
             <div class="theme-list" role="group" aria-label="Website color themes">
               <button class="theme-option" type="button" data-theme-choice="system" aria-pressed="false">
                 <span class="theme-swatches theme-system"><i></i><i></i><i></i><i></i></span>
                 <span class="theme-option-copy"><strong>System</strong><small>Follow device setting</small></span><span class="theme-check" aria-hidden="true">✓</span>
               </button>
-              <button class="theme-option" type="button" data-theme-choice="odysseus" aria-pressed="false">
+              <button class="theme-option" type="button" data-theme-choice="odysseus-dark" aria-pressed="false">
                 <span class="theme-swatches"><i style="--swatch:#282c34"></i><i style="--swatch:#1b2028"></i><i style="--swatch:#9cdef2"></i><i style="--swatch:#e06c75"></i></span>
                 <span class="theme-option-copy"><strong>Odysseus</strong><small>Graphite · cyan · coral</small></span><span class="theme-check" aria-hidden="true">✓</span>
               </button>
@@ -97,7 +99,7 @@
                 <span class="theme-swatches"><i style="--swatch:#2e3440"></i><i style="--swatch:#3b4252"></i><i style="--swatch:#eceff4"></i><i style="--swatch:#88c0d0"></i></span>
                 <span class="theme-option-copy"><strong>Nord</strong><small>Blue-gray · frost · cyan</small></span><span class="theme-check" aria-hidden="true">✓</span>
               </button>
-              <button class="theme-option" type="button" data-theme-choice="odysseas" aria-pressed="false">
+              <button class="theme-option" type="button" data-theme-choice="odysseus-paper" aria-pressed="false">
                 <span class="theme-swatches"><i style="--swatch:#edf0ec"></i><i style="--swatch:#fffefa"></i><i style="--swatch:#172631"></i><i style="--swatch:#ef6a42"></i></span>
                 <span class="theme-option-copy"><strong>Odysseus Paper</strong><small>Navy · chalk · warm orange</small></span><span class="theme-check" aria-hidden="true">✓</span>
               </button>
@@ -147,7 +149,7 @@
     <section class="hero" id="top" data-enter>
       <div class="hero-shell">
         <div class="hero-copy">
-          <div class="hero-kicker"><span class="live-dot"></span><span>NATIVE WINDOWS CREATOR STUDIO</span><span class="kicker-rule"></span><span>VERSION 4.3.21</span></div>
+          <div class="hero-kicker"><span class="live-dot"></span><span>NATIVE WINDOWS CREATOR STUDIO</span><span class="kicker-rule"></span><span>VERSION 4.3.22</span></div>
           <h1>Turn live streams into <span>finished clips.</span></h1>
           <p class="hero-lede">Capture Twitch and YouTube, transcribe locally, and let AI find promising moments. Render captioned shorts, review the title and description, then choose where each clip goes. Live capture uses a five-minute minimum; long local VODs are checkpointed in temporary stream-copy chunks while the original file stays untouched.</p>
           <div class="hero-actions">
@@ -163,7 +165,7 @@
         </div>
 
         <div class="product-stage">
-          <div class="product-stage-label"><span>01 / NATIVE DESKTOP APP</span><span>STREAMSNIP AI / 4.3.21</span></div>
+          <div class="product-stage-label"><span>01 / NATIVE DESKTOP APP</span><span>STREAMSNIP AI / 4.3.22</span></div>
           <div class="stage-glow" aria-hidden="true"></div>
           <figure class="app-window product-motion">
             <img src="assets/product/dashboard.png" width="1600" height="1000" alt="StreamSnip AI Studio dashboard with session metrics, capture status, creator activity, and recent clips." fetchpriority="high">
@@ -211,7 +213,7 @@
               <div class="folder-branch"><div><span>OUT</span> Rendered clips · Library/out</div><div><span>SRC</span> Live recordings · Library/src</div></div>
               <div class="folder-root folder-root-second"><span class="folder-icon">▰</span><strong>Creator profiles</strong><small>Settings and attribution</small></div>
             </div>
-            <div class="capability-copy"><h3>Organise creators, share media storage.</h3><p>Creator profiles keep channel-specific framing, output ratio, and caption appearance, and can watch recorded-VOD folders. AI and transcription settings are shared across creators; local Hype Words can add phrase-based scoring without a hosted AI key. Rendered clips use Library/out; live source recordings use Library/src.</p></div>
+            <div class="capability-copy"><h3>Organise creators, share media storage.</h3><p>Creator profiles keep channel-specific framing, output ratio, and caption appearance, and can watch recorded-VOD folders. AI and transcription settings are shared across creators and are configured in the AI provider and Transcription tabs inside Live Studio; local Hype Words can add phrase-based scoring without a hosted AI key. Rendered clips use Library/out; live source recordings use Library/src.</p></div>
           </article>
           <article class="capability">
             <div class="capability-index">03 / REVIEW</div><div class="capability-visual clip-visual">
@@ -243,7 +245,7 @@
         <div class="workflow-track" aria-label="Important StreamSnip AI product details">
           <article class="workflow-step"><span class="step-number">01</span><h3>Five-minute minimum</h3><p>Live capture is processed in 5–15 minute chunks. Five minutes is the minimum context window.</p><span class="step-tag">CAPTURE</span></article>
           <article class="workflow-step"><span class="step-number">02</span><h3>AI score threshold: 80</h3><p>Candidate moments are scored for hook, clarity, entertainment, payoff, and social potential using transcript evidence.</p><span class="step-tag">HIGHLIGHTS</span></article>
-          <article class="workflow-step"><span class="step-number">03</span><h3>One shared AI setup</h3><p>Gemini is the default provider. Faster-Whisper honors the selected language and retries on CPU INT8 if CUDA fails. AI/transcription settings are shared; creator framing and captions stay profile-specific.</p><span class="step-tag">SETTINGS</span></article>
+          <article class="workflow-step"><span class="step-number">03</span><h3>One shared AI setup</h3><p>Gemini is the default provider. Configure the shared AI provider and Faster-Whisper language/model in Live Studio&#39;s AI provider and Transcription tabs. CUDA falls back to CPU INT8 when it fails; creator framing and captions stay profile-specific.</p><span class="step-tag">LIVE STUDIO</span></article>
           <article class="workflow-step"><span class="step-number">04</span><h3>Review before delivery</h3><p>Invalid or missing AI metadata is held for manual review. Zernio supports Facebook, Instagram, and YouTube—not TikTok.</p><span class="step-tag">PUBLISHING</span></article>
         </div>
         <div class="workflow-note"><span class="note-mark">&#8618;</span><strong>Shared media folders.</strong><span>Rendered clips are stored in Library/out. Live source recordings and capture chunks are stored in Library/src. Use the app's folder controls to open both locations; Settings also lets you open the source-recordings folder and choose whether temporary live chunks are deleted after processing. Creator profiles do not create separate media folders.</span></div>
@@ -274,7 +276,7 @@
       <div class="closing-shell">
         <div class="closing-eyebrow"><span class="live-dot"></span> READY WHEN YOU ARE</div>
         <h2>Make the moment<br><em>worth keeping.</em></h2>
-        <p>Get StreamSnip AI 4.3.21 for Windows, follow the full setup guide, or read the refreshed README and release history.</p>
+        <p>Get StreamSnip AI 4.3.22 for Windows, follow the full setup guide, or read the refreshed README and release history.</p>
         <div class="closing-actions"><a class="button button-primary button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest/download/StreamSnipAI-Setup.exe">Download for Windows <span aria-hidden="true">↗</span></a><a class="button button-outline button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest">View all releases <span aria-hidden="true">→</span></a></div>
       </div>
     </section>

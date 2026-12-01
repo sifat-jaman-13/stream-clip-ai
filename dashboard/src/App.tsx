@@ -13,21 +13,16 @@ import { useWorkspace, type AppSettings, type Workspace } from "./workspace";
 import MultiZernioConnections from "./features/publishing/MultiZernioConnections";
 import type { Clip, Creator, LogEntry } from "./types";
 import { creatorInitial, quantity } from "./uiText";
+import { resolveFocusedCreatorId } from "./liveStudioState";
+import { resolveThemeId, themes, type ThemeId } from "./theme";
 import { creatorTargetKey } from "./creatorTarget";
 import "./App.css";
 
 type PageId = "overview" | "live" | "creators" | "clips" | "published" | "publishing" | "words" | "activity" | "settings" | "help" | "about";
-type ThemeId = "studio-dark" | "studio-light" | "solarized";
 type FontId = "jetbrains-mono" | "manrope" | "inter" | "segoe-ui" | "aptos" | "arial" | "tahoma" | "verdana" | "trebuchet-ms" | "consolas" | "georgia" | "times-new-roman";
-type StudioSetupTab = "capture" | "framing" | "captions";
+type StudioSetupTab = "capture" | "framing" | "ai" | "transcription" | "captions";
 type RecordLike = Record<string, any>;
 type ToastDetail = { tone: "success" | "error" | "info"; title: string; message?: string };
-
-const themes: Array<{ id: ThemeId; name: string; description: string; colors: string[] }> = [
-  { id: "studio-dark", name: "Studio Dark", description: "Default · signal red", colors: ["#0f0f0f", "#181818", "#303030", "#ff0033"] },
-  { id: "studio-light", name: "Studio Light", description: "Porcelain surfaces · slate ink", colors: ["#f3f5f8", "#ffffff", "#cad5e0", "#b42318"] },
-  { id: "solarized", name: "Solarized Paper", description: "Warm paper · forest ink · deep teal", colors: ["#f2eedf", "#fffcf3", "#cfc4a7", "#17635e"] },
-];
 
 const fontOptions: Array<{ id: FontId; name: string; family: string; kind: string }> = [
   { id: "jetbrains-mono", name: "JetBrains Mono", family: '"JetBrains Mono", Consolas, monospace', kind: "Bundled monospace · default" },
@@ -149,30 +144,10 @@ const phaseLabel = (phase: string) => ({
 } as Record<string, string>)[phase] || (phase ? phase.replace(/[_-]/g, " ") : "Idle");
 const initialTheme = (): ThemeId => {
   try {
-    const saved = localStorage.getItem("streamsnip.theme") || "";
-    const aliases: Record<string, ThemeId> = {
-      light: "studio-light",
-      studio: "studio-light",
-      dark: "studio-dark",
-      midnight: "studio-dark",
-      graphite: "studio-dark",
-      github: "studio-dark",
-      nord: "studio-dark",
-      ocean: "studio-dark",
-      forest: "studio-dark",
-      "rose-graphite": "studio-dark",
-      ember: "studio-dark",
-      slate: "studio-dark",
-      "odysseus-dark": "studio-dark",
-      odyssey: "studio-dark",
-      odysseus: "studio-dark",
-      odysseas: "solarized",
-      "odysseus-paper": "solarized",
-    };
-    const resolved = aliases[saved] || saved;
-    if (themes.some((item) => item.id === resolved)) return resolved as ThemeId;
-  } catch { /* Local storage may be disabled. */ }
-  return "studio-dark";
+    return resolveThemeId(localStorage.getItem("streamsnip.theme"));
+  } catch {
+    return "studio-dark";
+  }
 };
 const initialAccent = (): string => {
   try {
@@ -695,17 +670,22 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
   const [drag, setDrag] = useState<{ region: "facecam" | "game"; mode: "move" | "resize"; startX: number; startY: number; box: typeof facecamBox } | null>(null);
   const [pinnedCreatorId, setSelectedCreatorId] = useState("");
   const activeCaptureCreatorId = workspace.creators.find((creator) => isCreatorCaptureActive(creator, workspace))?.id || "";
-  const selectedCreatorId = pinnedCreatorId || activeCaptureCreatorId || preferredCreator?.id || workspace.creators.find((creator) => creator.id === String(settings.creator_id || "") || creatorTargetKey(creator.target) === creatorTargetKey(String(settings.target || "")))?.id || "";
+  const selectedCreatorId = resolveFocusedCreatorId(workspace.creators, {
+    pinnedId: pinnedCreatorId,
+    activeId: activeCaptureCreatorId,
+    preferredId: preferredCreator?.id,
+    settingsCreatorId: String(settings.creator_id || ""),
+    settingsTarget: String(settings.target || ""),
+    currentTarget: target,
+  });
   const [creatorSettingsLoadedId, setCreatorSettingsLoadedId] = useState("");
-  const selectedCreator = workspace.creators.find((creator) => creator.id === selectedCreatorId)
-    || workspace.creators.find((creator) => creator.id === String(settings.creator_id || ""))
-    || workspace.creators.find((creator) => creatorTargetKey(creator.target) === creatorTargetKey(target))
-    || null;
+  const selectedCreator = workspace.creators.find((creator) => creator.id === selectedCreatorId) || null;
   const [captureSelection, setCaptureSelection] = useState<string[]>(() => selectedCreatorId ? [selectedCreatorId] : []);
   const selectedCaptureCreators = workspace.creators.filter((creator) => captureSelection.includes(creator.id));
   const selectedCapturingCreators = selectedCaptureCreators.filter((creator) => creator.running || isCreatorCaptureActive(creator, workspace));
   const selectedReadyCreators = selectedCaptureCreators.filter((creator) => !creator.running && !isCreatorCaptureActive(creator, workspace));
   const activeLiveCaptures = workspace.creators.filter((creator) => creator.running || isCreatorCaptureActive(creator, workspace)).length;
+  const totalLiveClips = workspace.creators.reduce((total, creator) => total + num(creator.live_clips), 0);
   const selectedCreatorCapturing = Boolean(selectedCreator && (selectedCreator.running || isCreatorCaptureActive(selectedCreator, workspace)));
   const toggleCaptureSelection = (creatorId: string, checked: boolean) => {
     setCaptureSelection((current) => checked
@@ -730,9 +710,9 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
     const ids = selectedReadyCreators.map((creator) => creator.id);
     if (!ids.length || busy || running || workspace.saving || !workspace.configLoaded) return;
     if (workspace.ai.provider === "gemini" && !workspace.ai.gemini_key_set) {
-      navigate("settings");
+      setSetupTab("ai");
       window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
-        tone: "error", title: "Gemini API key required", message: "Add and save your app-wide Gemini API key before starting live captures.",
+        tone: "error", title: "Gemini API key required", message: "Add and save your app-wide Gemini API key in the AI provider tab before starting live captures.",
       } }));
       return;
     }
@@ -831,11 +811,11 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
     delete captureConfig.creator_id;
     if (matchingCreator) captureConfig.creator_id = matchingCreator.id;
     if (workspace.ai.provider === "gemini" && !workspace.ai.gemini_key_set) {
-      navigate("settings");
+      setSetupTab("ai");
       window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
         tone: "error",
         title: "Gemini API key required",
-        message: "Open Settings → AI provider, add your app-wide Gemini API key, and save it before starting capture.",
+        message: "Open the AI provider tab in Live Studio, add your app-wide Gemini API key, and save it before starting capture.",
       } }));
       return;
     }
@@ -918,6 +898,8 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
   const tabs: Array<{ id: StudioSetupTab; label: string; icon: LucideIcon }> = [
     { id: "capture", label: "Capture", icon: Radio },
     { id: "framing", label: "Framing", icon: Video },
+    { id: "ai", label: "AI provider", icon: Sparkles },
+    { id: "transcription", label: "Transcription", icon: FileText },
     { id: "captions", label: "Captions", icon: Clapperboard },
   ];
   return <div className="page-stack live-studio-page">
@@ -992,6 +974,8 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
         </nav>
         <div className="studio-tab-panel" id="studio-setup-panel" role="tabpanel" aria-labelledby={"studio-tab-" + setupTab}>
           {setupTab === "capture" ? <CaptureSettings workspace={workspace} /> : null}
+          {setupTab === "ai" ? <AISettings workspace={workspace} /> : null}
+          {setupTab === "transcription" ? <SpeechSettings workspace={workspace} /> : null}
           {setupTab === "captions" ? (mode === "live" && !creatorProfileLoaded ? <div className="facecam-empty"><Clapperboard size={22}/><strong>{selectedCreator ? "Loading captions for " + selectedCreator.name : "Choose a creator first"}</strong><small>Each creator has separate caption styles and placement.</small></div> : <CaptionSettings workspace={workspace} mode={mode} target={target} />) : null}
           {setupTab === "framing" ? (
             (mode === "live" && !creatorProfileLoaded ? <div className="facecam-empty"><Video size={22}/><strong>{selectedCreator ? "Loading framing for " + selectedCreator.name : "Choose a creator first"}</strong><small>The previous creator preview is cleared. This creator profile loads before editing.</small></div> : <Panel title="Manual facecam and gameplay framing" description="Load a source frame, then position and resize the facecam and gameplay regions before rendering.">
@@ -1028,14 +1012,26 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
       </section>
 
       <aside className="studio-session-column">
-        <Panel title={mode === "live" && selectedCreator ? selectedCreator.name + " capture" : "Session status"} description={mode === "live" ? "Status for the focused creator. Other selected sources run independently." : "Live progress reported by the local engine."}>
+        <Panel title={mode === "live" ? (selectedCreator ? selectedCreator.name + " capture" : activeLiveCaptures ? "Live capture status" : "Session status") : "Session status"} description={mode === "live" ? "Focused creator status and aggregate activity for all live sources." : "Live progress reported by the local engine."}>
           <div className="session-state">
-            <span className={"session-state-icon" + ((mode === "live" ? selectedCreatorCapturing : running) ? " is-active" : "")}><RadioTower size={22}/></span>
-            <span><strong>{mode === "live" && selectedCreator ? (selectedCreator.status || (selectedCreatorCapturing ? "Recording live stream" : "Ready for capture")) : (running ? workspace.state.status : "No active session")}</strong><small>{mode === "live" && selectedCreatorCapturing ? "This source has its own capture worker. Other creators can record at the same time." : running ? (workspace.state.mode === "file" ? "Processing a video file" : "Recording a live stream") + " - " + duration(workspace.state.session.elapsed) : "Select a creator and start a capture to see its activity here."}</small></span>
-            <StatusPill tone={mode === "live" ? (selectedCreatorCapturing ? "live" : "neutral") : toneFor(workspace.state.phase, running)}>{mode === "live" ? (selectedCreatorCapturing ? "Capturing" : "Ready") : phaseLabel(workspace.state.phase)}</StatusPill>
+            <span className={"session-state-icon" + ((mode === "live" ? activeLiveCaptures > 0 : running) ? " is-active" : "")}><RadioTower size={22}/></span>
+            <span><strong>{mode === "live"
+              ? (selectedCreator
+                ? (selectedCreator.status || (selectedCreatorCapturing ? "Recording live stream" : "Ready for capture"))
+                : activeLiveCaptures > 0 ? activeLiveCaptures + " capturing" : "No active session")
+              : (running ? workspace.state.status : "No active session")}</strong><small>{mode === "live"
+              ? (selectedCreatorCapturing
+                ? "This creator is recording independently. Other active creators continue in parallel."
+                : activeLiveCaptures > 0
+                  ? (selectedCreator ? "Other live sources are still running; this focused creator is not currently recording." : "Select a creator to inspect one of the active sources.")
+                  : "Select a creator and start a capture to see its activity here.")
+              : (running ? (workspace.state.mode === "file" ? "Processing a video file" : "Recording a live stream") + " - " + duration(workspace.state.session.elapsed) : "Start a capture to see live progress here.")}</small></span>
+            <StatusPill tone={mode === "live" ? (activeLiveCaptures > 0 ? "live" : "neutral") : toneFor(workspace.state.phase, running)}>{mode === "live"
+              ? (selectedCreatorCapturing ? "Capturing" : activeLiveCaptures > 0 ? activeLiveCaptures + " capturing" : "Ready")
+              : phaseLabel(workspace.state.phase)}</StatusPill>
           </div>
           {mode !== "live" && running ? <><WorkflowStrip phase={workspace.state.phase} running={running}/><div className="progress-line"><div><span>{workspace.state.status}</span><b>{Math.max(0, Math.min(100, workspace.state.progress))}%</b></div><i><span style={{width:Math.max(2, Math.min(100, workspace.state.progress)) + "%"}}/></i></div></> : null}
-          <div className="session-facts"><div><span>{mode === "live" ? "Clips in library" : "Clips created"}</span><strong>{count(mode === "live" && selectedCreator ? selectedCreator.live_clips : workspace.state.session.clips)}</strong></div><div><span>Active sources</span><strong>{count(mode === "live" ? activeLiveCaptures : (running ? 1 : 0))}</strong></div><div><span>Elapsed</span><strong>{mode === "live" ? (selectedCreatorCapturing ? "Live" : "?") : duration(workspace.state.session.elapsed)}</strong></div></div>
+          <div className="session-facts"><div><span>{mode === "live" ? "Clips in library" : "Clips created"}</span><strong>{count(mode === "live" ? (selectedCreator ? selectedCreator.live_clips : totalLiveClips) : workspace.state.session.clips)}</strong></div><div><span>Active sources</span><strong>{count(mode === "live" ? activeLiveCaptures : (running ? 1 : 0))}</strong></div><div><span>Elapsed</span><strong>{mode === "live" ? "—" : duration(workspace.state.session.elapsed)}</strong></div></div>
         </Panel>
         <Panel title="Processing tools" description="The local components used for each session.">
           <ToolRow icon={Cpu} title="NVIDIA GPU" detail="CUDA is selected automatically when available." />
@@ -1618,16 +1614,12 @@ function SettingsPage({ workspace, theme, setTheme, customAccent, setCustomAccen
   const [section, setSection] = useState("general");
   const sections: Array<[string, string, LucideIcon]> = [
     ["general", "General", Settings],
-    ["ai-provider", "AI provider", Sparkles],
-    ["transcriber", "Transcriber model", FileText],
     ["appearance", "Appearance", Palette],
   ];
-  return <div className="page-stack"><PageHeading title="Settings" description="Configure app-wide AI and transcription services once. Every creator uses the same provider and transcriber model." />
+  return <div className="page-stack"><PageHeading title="Settings" description="Manage shared media storage, application housekeeping, and workspace appearance. Processing setup lives in Live Studio." />
     <div className="settings-layout"><nav className="settings-subnav" aria-label="Application settings">{sections.map(([id, label, Icon]) => <button key={id} className={section === id ? "active" : ""} onClick={() => setSection(id)}><Icon size={16} />{label}</button>)}</nav>
       <div className="settings-main-column">
-        {section === "general" ? <><GeneralSettings workspace={workspace} busy={busy} post={post} /><Panel title="Capture setup" description="Choose a source and configure creator-specific framing and captions in Live Studio. AI provider and transcription are managed here in application Settings."><Button kind="primary" onClick={() => navigate("live")}><Radio size={15} />Open Live Studio</Button></Panel></> : null}
-        {section === "ai-provider" ? <AISettings workspace={workspace} /> : null}
-        {section === "transcriber" ? <SpeechSettings workspace={workspace} /> : null}
+        {section === "general" ? <><GeneralSettings workspace={workspace} busy={busy} post={post} /><Panel title="Capture setup" description="Choose a source, configure creator framing and captions, and set app-wide AI and transcription options in Live Studio."><Button kind="primary" onClick={() => navigate("live")}><Radio size={15} />Open Live Studio</Button></Panel></> : null}
         {section === "appearance" ? <AppearanceSettings theme={theme} setTheme={setTheme} customAccent={customAccent} setCustomAccent={setCustomAccent} font={font} setFont={setFont} /> : null}
       </div>
     </div>
@@ -1807,7 +1799,7 @@ function SpeechSettings({ workspace }: { workspace: Workspace }) {
     if (!validLanguage) {
       setLanguageError(draft.transcriber_provider === "custom-command"
         ? "Enter auto, a language code, or a locale such as en-US."
-        : "Enter auto or a 2?3 letter Whisper language code, such as en or bn.");
+        : "Enter auto or a 2–3 letter Whisper language code, such as en or bn.");
       setSaved(false);
       return;
     }
@@ -1843,7 +1835,7 @@ function SpeechSettings({ workspace }: { workspace: Workspace }) {
       <div className="settings-grid">
         <Field label="Language">
           <input value={draft.transcriber_language} onChange={(event) => { setDraft((current) => ({ ...current, transcriber_language: event.target.value })); setLanguageError(""); }} placeholder="auto, en, bn, en-US" maxLength={8} pattern="auto|[A-Za-z]{2,3}(-[A-Za-z]{2,4})?" aria-invalid={!!languageError} />
-          <small className="field-hint">Faster-Whisper uses auto or a 2?3 letter code (en, bn, hi, ur); custom commands may use a locale such as en-US.</small>
+          <small className="field-hint">Faster-Whisper uses auto or a 2–3 letter code (en, bn, hi, ur); custom commands may use a locale such as en-US.</small>
           {languageError ? <small className="inline-error" role="alert">{languageError}</small> : null}
         </Field>
         <Field label="Whisper model">
@@ -1967,7 +1959,7 @@ function AppearanceSettings({ theme, setTheme, customAccent, setCustomAccent, fo
   setFont: (font: FontId) => void;
 }) {
   const selectedTheme = themes.find((item) => item.id === theme) || themes[0];
-  return <Panel title="Workspace appearance" description="Choose one of three curated palettes and customize your accent color. Appearance is saved on this device.">
+  return <Panel title="Workspace appearance" description="Choose one of twelve curated palettes and customize your accent color. Appearance is saved on this device.">
     <div className="theme-grid">{themes.map((item) => <button key={item.id} className={"theme-card" + (theme === item.id ? " selected" : "")} onClick={() => setTheme(item.id)}>
       <span className="theme-preview"><i style={{ background: item.colors[0] }} /><i style={{ background: item.colors[1] }} /><i style={{ background: item.colors[item.colors.length - 1] }} /></span><span className="theme-card-copy"><strong>{item.name}</strong><small>{item.description}</small></span>{theme === item.id ? <CheckCircle2 size={17} /> : null}
     </button>)}</div>
@@ -2004,8 +1996,8 @@ function HelpPage({ navigate }: { navigate: (page: PageId) => void }) {
     <Panel title="Quick start: first clip" description="Follow this order the first time you use the app.">
       <ol className="help-steps">
         <li><strong>Connect your sources.</strong> Add Twitch or YouTube profiles in Creators, then open Live Studio and check the creators you want to capture together (up to ten). Choose Video file / VOD instead to process one local video.</li>
-        <li><strong>Set up AI.</strong> In Settings &gt; AI provider, choose Gemini (recommended API provider), add your Google AI Studio API key, choose a model, and use Test provider. Keep a model that passes; it remains selected for future jobs.</li>
-        <li><strong>Choose transcription.</strong> In Settings &gt; Transcriber model, choose the app-wide Faster-Whisper engine, model, and language. Speech recognition runs locally; the speech model may download the first time.</li>
+        <li><strong>Set up AI.</strong> In Live Studio &gt; AI provider, choose Gemini (recommended API provider), add your Google AI Studio API key, choose a model, and use Test provider. Keep a model that passes; it remains selected for future jobs.</li>
+        <li><strong>Choose transcription.</strong> In Live Studio &gt; Transcription, choose the app-wide Faster-Whisper engine, model, and language. Speech recognition runs locally; the speech model may download the first time.</li>
         <li><strong>Set framing and captions.</strong> Open the Framing tab in Live Studio and load a still frame. Drag the pink facecam box and cyan game-capture box independently, then save both regions. In Captions, choose one of five location presets or switch to Custom caption and review the placement preview.</li>
         <li><strong>Start processing.</strong> Press Start selected for the checked live creators, or Start capture for one focused creator or local video. Watch capture activity in Live Studio and Activity.</li>
         <li><strong>Review and publish.</strong> Open Clip library, edit the TXT-backed title/description, then use Publisher to manage Zernio destinations.</li>
@@ -2015,7 +2007,7 @@ function HelpPage({ navigate }: { navigate: (page: PageId) => void }) {
     <div className="help-grid">
       <Panel title="Live Studio multi-source capture" description="Capture several saved Twitch or YouTube creators together."><p>Select up to ten creator profiles and press Start selected. Every source has its own capture worker and uses its saved framing/captions, while AI and transcription settings remain shared. Stop selected affects only the checked active sources; other captures continue.</p><Button onClick={() => navigate("live")}>Live Studio</Button></Panel>
       <Panel title="Recorded video / VOD" description="Process a local video file."><p>Choose the file source, set the desired processing options, and start. The engine transcribes the video, analyzes transcript windows, then renders selected moments. Keep enough disk space for source and output files.</p><Button onClick={() => navigate("live")}>File processing setup</Button></Panel>
-      <Panel title="Selected Gemini model & automatic fallback" description="Your selected model is always tried first. Temporary failures are retried, then the engine moves to the next available model."><p>The exact Gemini model selected in Settings &gt; AI provider gets up to three attempts first. If it keeps failing, StreamSnip moves to the next available Gemini model and tries that model up to three times. It makes one ordered pass through available Gemini models, then uses configured fallback providers (local Ollama first, followed by configured Hugging Face or custom API). A fallback is announced in Activity and does not overwrite your selection: your chosen Gemini model is tried first again on the next clip/task.</p><p>For the best fallback coverage, install Ollama and download a model, or configure another provider in Settings &gt; AI provider.</p></Panel>
+      <Panel title="Selected Gemini model & automatic fallback" description="Your selected model is always tried first. Temporary failures are retried, then the engine moves to the next available model."><p>The exact Gemini model selected in Live Studio &gt; AI provider gets up to three attempts first. If it keeps failing, StreamSnip moves to the next available Gemini model and tries that model up to three times. It makes one ordered pass through available Gemini models, then uses configured fallback providers (local Ollama first, followed by configured Hugging Face or custom API). A fallback is announced in Activity and does not overwrite your selection: your chosen Gemini model is tried first again on the next clip/task.</p><p>For the best fallback coverage, install Ollama and download a model, or configure another provider in Live Studio &gt; AI provider.</p></Panel>
       <Panel title="Creators & multi-source capture" description="Save channels and manage independent live captures."><p>Add a Twitch or YouTube channel in Creators. Select multiple saved channels in Live Studio to capture up to ten sources at once, or start/stop a single capture from Creators. Each capture uses its creator-specific framing and caption settings. All rendered clips are in Library/out and all source recordings are in Library/src. Removing a profile does not delete existing media.</p><Button onClick={() => navigate("creators")}>Manage creators</Button></Panel>
       <Panel title="Transcription & captions" description="Speech recognition and visual subtitle rendering."><p>Faster-Whisper uses your PC and compatible NVIDIA GPU acceleration. Larger models can improve recognition but use more VRAM and time. Facecam (pink) and game capture (cyan) are independent source-frame regions in Live Studio. Caption placement offers Top, Upper third, Middle, Lower third, and Bottom presets; Custom caption exposes manual size, color, stroke, alignment, and nudge controls.</p><Button onClick={() => navigate("live")}>Configure framing and captions</Button></Panel>
       <Panel title="Clip library & metadata" description="Find, edit, and organize generated clips."><p>Clips include a video and matching text metadata. Gemini, Ollama, Hugging Face, and compatible custom models generate both title and description from the clip transcript. Built-in Hook words mode uses its strongest matched phrase as the title and a conservative transcript-based description. Search the library, preview, edit title/description, open the containing folder, or download. The Scheduled view records Zernio-confirmed scheduled posts and completed posts.</p><Button onClick={() => navigate("clips")}>Open clip library</Button></Panel>

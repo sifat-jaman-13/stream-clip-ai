@@ -94,39 +94,14 @@ jobs:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
           body: |
-            ## StreamSnip AI 4.3.21
+            ## StreamSnip AI 4.3.22
 
-            - Secured clip and thumbnail media routes with the app session token in both server implementations; the native WebView uses a host-only, HttpOnly, SameSite=Strict cookie for native video/image/range requests.
-            - Marked private clip and thumbnail responses `private, no-store` and authenticated GET/HEAD media probes.
-            - Prevented DNS-based SSRF and rebinding for hosted AI providers and Zernio: reject private/non-global resolutions, connect to validated IPs with hostname-based TLS verification, and reject cross-origin redirects.
-            - Required TLS 1.2 or newer with certificate and hostname verification; disabled environment proxies for protected outbound requests.
-            - Kept local Ollama/LAN HTTP support while rejecting link-local, multicast, reserved, unspecified, and public DNS targets.
-
-            - Long VODs now process through temporary stream-copy checkpoints; completed clips are retained after later-chunk failures and the original VOD is preserved.
-            - The FFmpeg segmenter pauses during each AI/render checkpoint and monitors temporary-disk reserve so a slow processing queue cannot fill the drive.
-            - Faster-Whisper honors language selection, retries once, and falls back to CPU INT8 when CUDA fails. Render falls back to software decode/x264 when hardware video processing fails.
-            - Facecam + game layout now supports landscape, square, and 4:5 output in addition to the portrait stack.
-            - Manual-review markers are committed before clips become visible; fallback metadata remains blocked from automatic publishing.
-            - Gemini quota errors stop model rotation immediately; transcript grounding no longer uses creator-specific phrase bans.
-            - Installer downloads stream to disk and are SHA-256 verified; updater confirmation is in-app and release links are restricted to the official repository.
-            - Clip-index caching, review-tab filtering, atomic custom words, retryable thumbnail state, and regression tests are improved.
-
-            - Delete all now targets only the active Ready or Manual Review tab; review clips are never silently included in the Ready delete operation.
-            - Live Studio uses the saved before/after highlight context settings for clip bounds instead of hardcoded values.
-            - Creator profiles cannot be removed while their background monitor or associated Live Studio capture is active; stop controls remain available.
-            - Fixed exclamation-mark profanity obfuscation (for example, sh!t) so it is normalized and censored.
-            - Added regressions for tab-scoped deletion, configured capture context, active-capture profile protection, and profanity normalization.
-
-            - Fixed native WebView2 bridge initialization by exposing only the native close action, preventing the UI from stalling while pywebview inspects the shell object graph.
-            - Quit (without a blocking confirmation dialog) and the Windows X request backend shutdown asynchronously; the native shell exits after the server/engine stops, with a bounded process-tree stop for hung cleanup.
-            - Fixed early clip audio by preserving video timestamps, removing per-stream timestamp resets and forced 30 fps re-timestamping, and applying a measured audio sample delay.
-            - Fixed clip selection across search changes, ensured debounced settings are flushed on navigation and before transcriber saves, and removed stale account posting toggles after disconnect.
-            - Kept review-marked clips out of the post-ready Clips tab and aligned the visible list with the ready-clip count; review items remain available in Manual review.
-            - Fixed legacy creator folder routes, sanitized ASS custom font names, corrected metadata validation text, and replaced fixed fallback descriptions with transcript-derived review copy.
-            - Removed automatic facecam detection and its OpenCV/YuNet/DirectML runtime and model; retained the manual facecam/gameplay region editor, source-frame preview, saved creator framing, and FFmpeg layouts.
-            - Added upgrade cleanup for the old standalone DirectML bootstrap script and YuNet license notice while preserving all font licenses.
-            - Added regressions for lease recovery, settings persistence, selection scoping, connection cleanup, transcript-grounded fallback metadata, and manual-only framing packaging.
-            - Preserved the existing Library, single-instance launch, and one native window; no second browser or fresh data profile is created.
+            - Move the shared AI provider and transcription setup into dedicated Live Studio tabs, alongside Capture, Framing, and Captions.
+            - Add twelve curated workspace themes with legacy theme-preference migration and locally saved appearance settings.
+            - Fix stale creator focus so deleted or invalid remembered IDs cannot mask a valid active or saved creator.
+            - Correct aggregate Live Studio status and clip counts when no individual creator is focused.
+            - Fix creator-card layout collisions by giving names, status pills, and Configure actions separate responsive grid tracks.
+            - Align the README, complete user guide, and GitHub Pages with the actual five-tab Live Studio workflow and current Settings responsibilities.
 
             ### Install
             Download StreamSnipAI-Setup.exe and the matching StreamSnipAI-Setup.exe.sha256 asset. Verify the SHA-256 checksum before running the installer. The installer is currently unsigned.

@@ -1,3 +1,21 @@
+## [4.3.22] - 2026-12-01
+
+### User interface
+- Move the shared AI provider and transcription configuration into dedicated tabs in Live Studio. Settings is now focused on appearance, shared media folders, and general application housekeeping.
+- Add twelve curated workspace themes with canonical IDs and migration support for legacy Odysseus theme preferences. Preserve the selected theme, accent, font, and text size locally.
+- Resolve Live Studio creator focus against the current saved creator list so stale remembered IDs cannot hide a valid selected or active creator.
+- Show aggregate live-capture status and total live clips when no individual creator is focused, without misreporting another creator's capture as the focused source.
+- Prevent creator names, status pills, and Configure actions from overlapping. Creator cards use responsive grid tracks, ellipsis for long metadata, and a stacked action row at narrow widths.
+
+### Documentation
+- Align README, in-app Help references, the complete user guide, and GitHub Pages with the five Live Studio setup tabs and the twelve available themes.
+- Correct stale Settings navigation instructions and document the current shared-versus-creator-specific configuration model.
+
+### Verification
+- Python suite: **566 passed, 38 subtests passed**.
+- Dashboard: **21 tests passed**, lint **0 warnings / 0 errors**, TypeScript production build passed.
+- Theme contrast audit: **all 12 palettes passed** the configured text and accent contrast floors.
+
 ## [4.3.21] - 2026-12-01
 
 ### Security

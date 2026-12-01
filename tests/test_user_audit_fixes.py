@@ -254,7 +254,11 @@ class UserAuditFixTests(unittest.TestCase):
             with patch.object(autoclip, "_enqueue_live_segment") as enqueue:
                 count = engine.recover_pending_live_segments()
         self.assertEqual(count, 1)
-        enqueue.assert_called_once_with(engine, pending)
+        enqueue.assert_called_once()
+        queued_engine, queued_path = enqueue.call_args.args
+        self.assertIs(queued_engine, engine)
+        # Windows may expose the same TEMP directory via its short 8.3 alias.
+        self.assertEqual(queued_path.resolve(), pending.resolve())
 
     def test_window_lease_expiry_does_not_abort_active_capture_or_processing(self):
         class FakeTimer:

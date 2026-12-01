@@ -374,3 +374,26 @@ def test_clip_responses_are_never_shared_or_cached(tmp_path):
 
     assert status == 200
     assert headers["cache-control"] == "private, no-store"
+
+
+def test_thumbnail_responses_are_private_and_not_cached(tmp_path, monkeypatch):
+    clip = tmp_path / "known_clip.mp4"
+    thumbnail = tmp_path / "known_clip.jpg"
+    clip.write_bytes(b"video bytes")
+    thumbnail.write_bytes(b"jpeg bytes")
+
+    handler = object.__new__(autoclip.AppRoutes)
+    handler.headers = {"Host": "127.0.0.1:8765", "X-Token": autoclip.TOKEN}
+    handler.path = "/clip-thumbnails/known_clip.mp4"
+    handler.close_connection = False
+    captured = {}
+    handler._send = lambda code, body, ctype="application/json; charset=utf-8", extra_headers=None: (
+        captured.update({"code": code, "body": body, "ctype": ctype, "headers": extra_headers or {}})
+        or "sent"
+    )
+    monkeypatch.setattr(autoclip, "find_clip_path", lambda _name: clip)
+    monkeypatch.setattr(autoclip, "cached_clip_thumbnail_path", lambda _clip: thumbnail)
+
+    assert handler.do_GET() == "sent"
+    assert captured["code"] == 200
+    assert captured["headers"]["Cache-Control"] == "private, no-store"

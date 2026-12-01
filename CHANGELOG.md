@@ -3,10 +3,11 @@
 ### Security
 - Require the StreamSnip session token for clip media and thumbnail reads in both the FastAPI middleware and legacy route adapter. The native WebView exchanges its bridge-issued token for a host-only, HttpOnly, SameSite=Strict media cookie. Cookie-authenticated media requests must carry a same-origin Fetch Metadata signal; video, image, range, and download elements continue to work without tokens in media URLs.
 - Validate every resolved IP for hosted AI and Zernio URLs; reject DNS answers containing private, loopback, link-local, or otherwise non-global addresses. Connect to the validated IP while retaining the original hostname for TLS verification, and revalidate redirects to prevent DNS rebinding between validation and connection.
-- Keep HTTP available only for explicitly local Ollama/LAN/Docker endpoints; disable environment proxies for protected requests so proxy-side DNS cannot bypass destination pinning.
+- Keep HTTP available only for explicitly local Ollama/LAN/Docker endpoints; reject link-local metadata addresses, bypass environment proxies, and disallow cross-origin redirects so DNS changes or redirects cannot send credentials or video payloads to another destination.
+- Mark clip and thumbnail responses `private, no-store` to prevent local media from entering shared caches.
 
 ### Verification
-- Full Python suite: **560 passed, 29 subtests passed**.
+- Full Python suite: **565 passed, 29 subtests passed**.
 - Dashboard: **9 tests passed**, lint **0 warnings / 0 errors**, TypeScript production build passed.
 
 ## [4.3.20] - 2026-12-01

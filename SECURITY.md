@@ -28,9 +28,9 @@ Never include real API keys, tokens, private videos, account IDs, or complete lo
 StreamSnip AI is designed as a single-user local application.
 
 - The native desktop engine forcibly binds its API to `127.0.0.1`, `localhost`, or `::1`.
-- State-changing requests require a per-process token; clip and thumbnail reads require the same session token. The browser receives a host-only, HttpOnly, SameSite=Strict session cookie after presenting its app token; cookie-authenticated media requests must also be marked same-origin by Fetch Metadata.
-- Hosted AI and Zernio endpoints must resolve exclusively to globally routable IP addresses. The client connects to a validated IP directly, retains hostname-based TLS verification, and reapplies the checks after redirects. Environment proxies are bypassed for these protected requests so the proxy cannot resolve a different destination.
-- HTTP is permitted only for explicitly configured local Ollama, private-LAN, or single-label local-service endpoints; a local provider hostname that resolves outside private/local address ranges is rejected.
+- State-changing requests require a per-process token; clip and thumbnail reads require the same session token. The browser receives a host-only, HttpOnly, SameSite=Strict session cookie after presenting its app token; cookie-authenticated media requests must also be marked same-origin by Fetch Metadata. Clip and thumbnail responses are `private, no-store` so local media is not shared through caches.
+- Hosted AI and Zernio endpoints must resolve exclusively to globally routable IP addresses. The client connects to a validated IP directly, retains hostname-based TLS verification, and rechecks DNS immediately before connecting. Cross-origin redirects are rejected so API credentials and uploaded video bodies cannot be forwarded to another service. Environment proxies are bypassed for these protected requests so the proxy cannot resolve a different destination.
+- HTTP is permitted only for explicitly configured local Ollama, private-LAN, or single-label local-service endpoints. Resolved local-provider addresses must be private or loopback; link-local, multicast, unspecified, reserved, and public targets are rejected, including cloud metadata link-local addresses.
 - The app is not designed to be exposed directly to the public internet or an untrusted LAN.
 - Hosted AI and Zernio send data to third-party services only when those features are selected/configured.
 

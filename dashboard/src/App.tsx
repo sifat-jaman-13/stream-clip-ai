@@ -692,8 +692,6 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
       w: Number(settings.game_area_w ?? 52.8), h: Number(settings.game_area_h ?? 100),
     });
   }
-  const [facecamResult, setFacecamResult] = useState<RecordLike | null>(null);
-  const [detectingFacecam, setDetectingFacecam] = useState(false);
   const [drag, setDrag] = useState<{ region: "facecam" | "game"; mode: "move" | "resize"; startX: number; startY: number; box: typeof facecamBox } | null>(null);
   const [pinnedCreatorId, setSelectedCreatorId] = useState("");
   const activeCaptureCreatorId = workspace.creators.find((creator) => isCreatorCaptureActive(creator, workspace))?.id || "";
@@ -725,7 +723,6 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
     setTarget(creator.target);
     setFrame("");
     setOutputPreview("");
-    setFacecamResult(null);
     setDrag(null);
     setSetupTab("framing");
   };
@@ -808,7 +805,6 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
     setMode(value);
     setOutputPreview("");
     setFrame("");
-    setFacecamResult(null);
     if (value !== "live") setCreatorSettingsLoadedId("");
     update({ mode: value });
   };
@@ -998,33 +994,11 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
           {setupTab === "capture" ? <CaptureSettings workspace={workspace} /> : null}
           {setupTab === "captions" ? (mode === "live" && !creatorProfileLoaded ? <div className="facecam-empty"><Clapperboard size={22}/><strong>{selectedCreator ? "Loading captions for " + selectedCreator.name : "Choose a creator first"}</strong><small>Each creator has separate caption styles and placement.</small></div> : <CaptionSettings workspace={workspace} mode={mode} target={target} />) : null}
           {setupTab === "framing" ? (
-            (mode === "live" && !creatorProfileLoaded ? <div className="facecam-empty"><Video size={22}/><strong>{selectedCreator ? "Loading framing for " + selectedCreator.name : "Choose a creator first"}</strong><small>The previous creator preview is cleared. This creator profile loads before editing.</small></div> : <Panel title="Facecam detection and layout" description="Find the webcam from multiple video frames, then inspect and adjust its exact region before rendering.">
+            (mode === "live" && !creatorProfileLoaded ? <div className="facecam-empty"><Video size={22}/><strong>{selectedCreator ? "Loading framing for " + selectedCreator.name : "Choose a creator first"}</strong><small>The previous creator preview is cleared. This creator profile loads before editing.</small></div> : <Panel title="Manual facecam and gameplay framing" description="Load a source frame, then position and resize the facecam and gameplay regions before rendering.">
       <div className="facecam-toolbar">
-        <div><strong>Automatic facecam finder</strong><small>Local YuNet face detection + stable-border analysis. No cloud AI required.</small></div>
-        <div className="facecam-toolbar-actions">
-          <Button onClick={() => void preview()} disabled={!sourceTarget.trim() || !!busy}><Eye size={15}/>Load framing preview</Button>
-          <Button kind="primary" onClick={async () => {
-            if (!sourceTarget.trim() || detectingFacecam || !!busy) return;
-            setDetectingFacecam(true); setFacecamResult(null);
-            try {
-              const previewResult = await post<{ image: string }>("facecam-frame", "/api/frame", { mode, target: sourceTarget });
-              if (previewResult?.image) setFrame(previewResult.image);
-              const result = await post<RecordLike>("facecam-detect", "/api/facecam/detect", { mode, target: sourceTarget });
-              if (result) {
-                setFacecamResult(result);
-                if (result.found && result.cam) setFacecamBox({ x: result.cam.x * 100, y: result.cam.y * 100, w: result.cam.w * 100, h: result.cam.h * 100 });
-              }
-            } catch (error) {
-              const message = error instanceof Error ? error.message : String(error);
-              setFacecamResult({ found: false, error: true, reason: message });
-              window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
-                tone: "error", title: "Facecam detection failed", message,
-              } }));
-            } finally { setDetectingFacecam(false); }
-          }} disabled={!sourceTarget.trim() || detectingFacecam || !!busy}><WandSparkles size={15}/>{detectingFacecam ? "Analyzing frames…" : "Find facecam automatically"}</Button>
-        </div>
+        <div><strong>Framing preview</strong><small>Use the pink facecam region and cyan gameplay region to set the crop for this creator.</small></div>
+        <Button onClick={() => void preview()} disabled={!sourceTarget.trim() || !!busy}><Eye size={15}/>Load framing preview</Button>
       </div>
-      {facecamResult ? <div className={"facecam-result " + (facecamResult.found ? "found" : "not-found")}><StatusPill tone={facecamResult.found ? "success" : "warning"}>{facecamResult.error ? "Detection failed" : facecamResult.found ? "Facecam detected" : "No confident match"}</StatusPill><span>{facecamResult.found ? "Method: " + String(facecamResult.method || "multi-frame analysis") + " · " + String(facecamResult.inference_device || "CPU") + " · Confidence: " + Math.round(Number(facecamResult.confidence || 0) * 100) + "%" : String(facecamResult.reason || "Try another section of the video or adjust the region manually.")}</span></div> : null}
       {frame ? <div className="facecam-editor-wrap"><div className="facecam-editor-stage" style={{ aspectRatio: `${frameSize.width} / ${frameSize.height}`, maxWidth: `min(100%, ${(440 * frameSize.width / frameSize.height).toFixed(1)}px)` }} onPointerMove={(event) => {
         if (!drag) return;
         const rect = event.currentTarget.getBoundingClientRect();
@@ -1044,9 +1018,9 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
         </div>
       </div><small className="facecam-editor-hint"><b>Pink:</b> facecam (top panel). <b>Cyan:</b> gameplay capture (bottom panel). Drag either box to move; use its corner handle to resize.</small>
       <div className="facecam-editor-actions">
-        <Button onClick={() => { setFacecamBox({ x: 70, y: 4, w: 29, h: 37 }); setGameBox({ x: 23.6, y: 0, w: 52.8, h: 100 }); setOutputPreview(""); setFacecamResult(null); }}>Reset both regions</Button>
+        <Button onClick={() => { setFacecamBox({ x: 70, y: 4, w: 29, h: 37 }); setGameBox({ x: 23.6, y: 0, w: 52.8, h: 100 }); setOutputPreview(""); }}>Reset both regions</Button>
         <Button kind="primary" onClick={() => void saveFraming()} disabled={workspace.saving || (mode === "live" && !creatorProfileLoaded)}>Save framing</Button>
-      </div></div> : <div className="facecam-empty"><Video size={22}/><strong>Load a frame to set up both regions</strong><small>Automatic detection finds the facecam; the game capture region can be moved and resized independently.</small></div>}
+      </div></div> : <div className="facecam-empty"><Video size={22}/><strong>Load a frame to set up both regions</strong><small>Move and resize the facecam and game capture regions independently.</small></div>}
       <div className="facecam-layout-values"><span>Facecam <b>{facecamBox.x.toFixed(1)}%, {facecamBox.y.toFixed(1)}% · {facecamBox.w.toFixed(1)} × {facecamBox.h.toFixed(1)}%</b></span><span>Game <b>{gameBox.x.toFixed(1)}%, {gameBox.y.toFixed(1)}% · {gameBox.w.toFixed(1)} × {gameBox.h.toFixed(1)}%</b></span></div>
     </Panel>)
           ) : null}
@@ -2032,7 +2006,7 @@ function HelpPage({ navigate }: { navigate: (page: PageId) => void }) {
         <li><strong>Connect your sources.</strong> Add Twitch or YouTube profiles in Creators, then open Live Studio and check the creators you want to capture together (up to ten). Choose Video file / VOD instead to process one local video.</li>
         <li><strong>Set up AI.</strong> In Settings &gt; AI provider, choose Gemini (recommended API provider), add your Google AI Studio API key, choose a model, and use Test provider. Keep a model that passes; it remains selected for future jobs.</li>
         <li><strong>Choose transcription.</strong> In Settings &gt; Transcriber model, choose the app-wide Faster-Whisper engine, model, and language. Speech recognition runs locally; the speech model may download the first time.</li>
-        <li><strong>Set framing and captions.</strong> Load a still frame in Facecam detection and layout. Drag the pink facecam box and cyan game-capture box independently, then save both regions. In Captions, choose one of five location presets or switch to Custom caption and review the placement preview.</li>
+        <li><strong>Set framing and captions.</strong> Open the Framing tab in Live Studio and load a still frame. Drag the pink facecam box and cyan game-capture box independently, then save both regions. In Captions, choose one of five location presets or switch to Custom caption and review the placement preview.</li>
         <li><strong>Start processing.</strong> Press Start selected for the checked live creators, or Start capture for one focused creator or local video. Watch capture activity in Live Studio and Activity.</li>
         <li><strong>Review and publish.</strong> Open Clip library, edit the TXT-backed title/description, then use Publisher to manage Zernio destinations.</li>
       </ol>

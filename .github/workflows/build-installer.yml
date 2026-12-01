@@ -94,7 +94,7 @@ jobs:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
           body: |
-            ## StreamSnip AI 4.3.18
+            ## StreamSnip AI 4.3.19
 
             - Long VODs now process through temporary stream-copy checkpoints; completed clips are retained after later-chunk failures and the original VOD is preserved.
             - The FFmpeg segmenter pauses during each AI/render checkpoint and monitors temporary-disk reserve so a slow processing queue cannot fill the drive.
@@ -117,8 +117,8 @@ jobs:
             - Fixed clip selection across search changes, ensured debounced settings are flushed on navigation and before transcriber saves, and removed stale account posting toggles after disconnect.
             - Kept review-marked clips out of the post-ready Clips tab and aligned the visible list with the ready-clip count; review items remain available in Manual review.
             - Fixed legacy creator folder routes, sanitized ASS custom font names, corrected metadata validation text, and replaced fixed fallback descriptions with transcript-derived review copy.
-            - Facecam auto-detection now runs YuNet on DirectML for a physical GPU, disables silent CPU fallback, and reports a clear error if GPU inference cannot initialize. Manual facecam/gameplay resizing and saved creator framing remain available.
-            - Added regressions for lease recovery, settings persistence, selection scoping, connection cleanup, transcript-grounded fallback metadata, and GPU detection/runtime failure handling.
+            - Removed automatic facecam detection and its OpenCV/YuNet/DirectML runtime and model; retained the manual facecam/gameplay region editor, source-frame preview, saved creator framing, and FFmpeg layouts.
+            - Added regressions for lease recovery, settings persistence, selection scoping, connection cleanup, transcript-grounded fallback metadata, and manual-only framing packaging.
             - Preserved the existing Library, single-instance launch, and one native window; no second browser or fresh data profile is created.
 
             ### Install

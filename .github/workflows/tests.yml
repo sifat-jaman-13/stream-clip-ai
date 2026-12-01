@@ -43,7 +43,6 @@ jobs:
           "pytest>=8"
           "fastapi>=0.115,<1.0"
           "uvicorn>=0.34,<1.0"
-          "opencv-contrib-python-headless>=4.10,<5"
       - name: Verify Windows no-ensurepip runtime bootstrap
         if: runner.os == 'Windows'
         shell: pwsh
@@ -63,7 +62,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "The copied pip module did not load inside the isolated runtime." }
 
       - name: Compile Python modules
-        run: python -m py_compile autoclip.py api_server.py ai_highlights.py post_metadata.py zernio_poster.py zernio_connections.py facecam_detect.py secret_store.py desktop_shell.py
+        run: python -m py_compile autoclip.py api_server.py ai_highlights.py post_metadata.py zernio_poster.py zernio_connections.py secret_store.py desktop_shell.py
 
       - name: Run regression suite
         run: python -m pytest -q

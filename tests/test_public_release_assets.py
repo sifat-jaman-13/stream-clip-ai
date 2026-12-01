@@ -81,7 +81,8 @@ class PublicReleaseAssetTests(unittest.TestCase):
 
     def test_third_party_notices_are_packaged_for_the_pywebview_shell(self):
         notices = ROOT / "licenses" / "third-party"
-        self.assertTrue((notices / "YuNet-MIT.txt").is_file())
+        readme = (notices / "README.md").read_text(encoding="utf-8")
+        self.assertFalse((notices / "YuNet-MIT.txt").exists())
         self.assertTrue((notices / "JetBrains-Mono-OFL.txt").is_file())
         self.assertTrue((notices / "README.md").is_file())
         self.assertFalse((ROOT / "LICENSE-NeonClipping.txt").exists())
@@ -93,8 +94,10 @@ class PublicReleaseAssetTests(unittest.TestCase):
         self.assertIn('DestDir: "{app}\\licenses\\third-party"', installer)
         self.assertIn("webview", spec)
         self.assertNotIn("NeonClipping", spec + installer)
+        self.assertIn("JetBrains-Mono-OFL.txt", readme)
+        self.assertNotIn("YuNet", readme)
         gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
-        self.assertIn("!models/face_detection_yunet_2023mar.onnx", gitignore)
+        self.assertNotIn("face_detection_yunet_2023mar.onnx", gitignore)
         self.assertIn("custom_words.txt", gitignore)
 
     def test_windows_desktop_bundle_excludes_unused_platforms_and_source_maps(self):
@@ -151,25 +154,55 @@ class PublicReleaseAssetTests(unittest.TestCase):
             self.assertIn(f'name: "{family}"', app)
         self.assertIn('return "jetbrains-mono";', app)
 
-    def test_facecam_detection_uses_opencv_yunet_without_a_compiled_helper(self):
-        source = (ROOT / "facecam_detect.py").read_text(encoding="utf-8")
-        requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
-        self.assertIn("cv2.FaceDetectorYN.create", source)
-        self.assertIn("CPU (no physical GPU detected)", source)
-        self.assertIn("DirectML GPU (CPU fallback disabled)", source)
-        self.assertIn("opencv-contrib-python-headless", requirements)
-        gpu_runtime = (ROOT / "facecam_gpu.py").read_text(encoding="utf-8")
-        gpu_worker = (ROOT / "facecam_gpu_worker.py").read_text(encoding="utf-8")
+    def test_auto_facecam_detection_and_model_assets_are_removed_but_manual_framing_remains(self):
+        app = (ROOT / "dashboard" / "src" / "App.tsx").read_text(encoding="utf-8")
+        backend = (ROOT / "autoclip.py").read_text(encoding="utf-8")
+        requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8").lower()
+        project = (ROOT / "pyproject.toml").read_text(encoding="utf-8").lower()
         installer = (ROOT / "installer" / "StreamSnipAI.iss").read_text(encoding="utf-8")
         setup = (ROOT / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")
-        self.assertIn("session.disable_cpu_ep_fallback", gpu_worker)
-        self.assertIn("DmlExecutionProvider", gpu_worker)
-        self.assertIn("facecam_gpu.py", installer)
-        self.assertIn("facecam_gpu_worker.py", installer)
-        self.assertIn("Install-FacecamGPUInferenceRuntime", setup)
-        self.assertIn("CPU fallback is disabled", gpu_runtime)
-        self.assertNotIn("FacecamInference.exe", source)
-        self.assertFalse((ROOT / "tools" / "FacecamInference").exists())
+        notices = (ROOT / "licenses" / "third-party" / "README.md").read_text(encoding="utf-8")
+
+        self.assertNotIn("Find facecam automatically", app)
+        self.assertNotIn("/api/facecam/detect", app)
+        self.assertNotIn("facecamResult", app)
+        self.assertNotIn("detectingFacecam", app)
+        self.assertIn("Load framing preview", app)
+        self.assertIn("setFacecamBox", app)
+        self.assertIn("setGameBox", app)
+        self.assertIn("Save framing", app)
+
+        self.assertNotIn("def detect_facecam(", backend)
+        self.assertNotIn("/api/facecam/detect", backend)
+        self.assertIn('if path == "/api/frame":', backend)
+        self.assertIn("def grab_frame(", backend)
+
+        self.assertNotIn("opencv", requirements)
+        self.assertNotIn("opencv", project)
+        self.assertNotIn("facecam_detect", project)
+        self.assertNotIn("facecam_gpu", project)
+        self.assertNotIn("face_detection_yunet", project)
+        self.assertNotIn("Install-FacecamGPUInferenceRuntime", setup)
+        self.assertNotIn("'cv2'", setup)
+        self.assertNotIn("facecam_gpu_runtime.ps1", installer)
+        self.assertNotIn('Source: "..\\facecam_', installer)
+        self.assertIn('Type: filesandordirs; Name: "{app}\\facecam-runtime"', installer)
+        self.assertIn('Type: files; Name: "{app}\\facecam-gpu-status.json"', installer)
+        self.assertNotIn("YuNet", notices)
+        self.assertIn("pip uninstall", setup)
+        self.assertIn("opencv-contrib-python-headless", setup)
+        self.assertIn('Type: files; Name: "{app}\\facecam-gpu-status.json"', installer)
+
+        for relative in (
+            "facecam_detect.py",
+            "facecam_gpu.py",
+            "facecam_gpu_worker.py",
+            "installer/facecam_gpu_runtime.ps1",
+            "tests/test_facecam_detect.py",
+            "models/face_detection_yunet_2023mar.onnx",
+            "licenses/third-party/YuNet-MIT.txt",
+        ):
+            self.assertFalse((ROOT / relative).exists(), relative)
 
     def test_secret_store_is_packaged_and_version_is_consistent(self):
         try:

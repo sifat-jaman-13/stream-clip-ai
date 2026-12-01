@@ -102,7 +102,7 @@ Use a role-based native desktop scale with a 14-DIP body baseline: Small 13, Med
 - Dashboard uses one live seven-stage source-to-publish rundown, then recent clips and creator monitors. Do not use a four-metric hero strip.
 - Live Studio uses a single source field, a real 16:9 preview, five pre-capture setup tabs, and a persistent bottom Start/Stop action bar.
 - Live Studio follows one canonical order: source, configuration, session status, then Start/Stop.
-- Capture, Framing, AI provider, Transcription, and Captions are always available as visible tabs inside Live Studio before capture starts. Framing exposes automatic GPU-first facecam detection and separate draggable/resizable facecam and gameplay regions. They do not belong in global Settings.
+- Capture, Framing, AI provider, Transcription, and Captions are always available as visible tabs inside Live Studio before capture starts. Framing exposes a source-frame preview with separate draggable/resizable facecam and gameplay regions. They do not belong in global Settings.
 - Keep the source URL as the canonical source for source preview and creator-handle detection.
 - Keep a persistent capture action bar at the bottom of the Studio content.
 - Global Settings contains application-wide storage and appearance only.

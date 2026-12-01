@@ -53,7 +53,7 @@ def constant_time_text_equal(supplied, expected):
     return secrets.compare_digest(left, right)
 
 
-APP_VERSION = "4.3.18"
+APP_VERSION = "4.3.19"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -7411,38 +7411,6 @@ def browse_file():
 def browse_folder():
     return _browse_dialog(True)
 
-def detect_facecam(mode, target):
-    """Run local multi-frame YuNet detection on a VOD or a short live sample."""
-    import facecam_detect
-    target = (target or "").strip().strip('"')
-    if mode == "file":
-        source = pathlib.Path(target)
-        if not source.is_file():
-            raise ValueError("Choose an existing video file before detecting its facecam.")
-        return facecam_detect.detect(source)
-    target = normalize_stream_target(target)
-    if not re.match(r"https?://", target):
-        raise ValueError("Choose a Twitch or YouTube channel before detecting its facecam.")
-    if not streamlink_available():
-        raise ValueError("Streamlink is required to sample a live channel.")
-    stream = run(streamlink_cmd() + [target, STREAM_QUALITY, "--stream-url"],
-                 capture_output=True, text=True, env=streamlink_env(), timeout=45)
-    if stream.returncode != 0 or not (stream.stdout or "").strip():
-        raise ValueError("The selected creator is not live or the stream is unavailable.")
-    stream_url = stream.stdout.strip().splitlines()[-1].strip()
-    with tempfile.TemporaryDirectory(prefix="streamsnip-facecam-") as folder:
-        sample = pathlib.Path(folder) / "live-sample.mp4"
-        sample_encoder = (["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "28", "-b:v", "0"]
-                          if has_nvenc() else ["-c:v", "libx264", "-preset", "ultrafast"])
-        result = run([ffmpeg_exe(), "-y", "-v", "error", *ffmpeg_cuda_decode_args(), "-i", stream_url,
-                      "-t", "22", "-an", *sample_encoder,
-                      "-pix_fmt", "yuv420p", str(sample)],
-                     capture_output=True, timeout=55)
-        if result.returncode != 0 or not sample.is_file() or sample.stat().st_size < 100_000:
-            raise ValueError("Could not record a short live sample. Check that the creator is still live.")
-        return facecam_detect.detect(sample)
-
-
 def grab_frame(mode, target):
     """One JPEG frame (as a data URL) from the live stream or a video file - used by the facecam-area picker."""
     import base64
@@ -8231,16 +8199,6 @@ class AppRoutes:
                     )})
                 if path == "/api/frame":
                     return self._send(200, {"image": grab_frame(str(body.get("mode", "live")), str(body.get("target", "")))})
-                if path == "/api/facecam/detect":
-                    try:
-                        detection = detect_facecam(str(body.get("mode", "live")), str(body.get("target", "")))
-                    except Exception as exc:
-                        import facecam_gpu
-                        if isinstance(exc, facecam_gpu.FacecamGPUUnavailable):
-                            CORE.push("Facecam GPU inference unavailable: " + str(exc))
-                            return self._send(503, {"code": "FACECAM_GPU_UNAVAILABLE", "error": str(exc)})
-                        raise
-                    return self._send(200, detection)
                 if path == "/api/browse":
                     return self._send(200, {"path": browse_file()})
                 if path == "/api/browse_folder":

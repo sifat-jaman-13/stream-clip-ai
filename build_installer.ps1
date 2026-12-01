@@ -74,7 +74,6 @@ foreach ($required in @(
     (Join-Path $PSScriptRoot "api_server.py"),
     (Join-Path $PSScriptRoot "desktop_shell.py"),
     (Join-Path $PSScriptRoot "assets\app-icon.ico"),
-    (Join-Path $PSScriptRoot "models\face_detection_yunet_2023mar.onnx"),
     (Join-Path $PSScriptRoot "installer\setup_windows.ps1"),
     (Join-Path $PSScriptRoot "installer\uninstall_windows.ps1"),
     (Join-Path $PSScriptRoot "requirements.txt")

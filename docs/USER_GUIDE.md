@@ -179,7 +179,7 @@ Open **Captions** to set that creator's subtitle mode/style, font, colors, posit
 
 **Shared defaults are separate from creator profiles:** the AI provider/model, Faster-Whisper model and language, clipping thresholds, and profanity filter apply across creators and local videos. Creator profiles store visual framing and caption appearance only. Until custom Framing and Captions are saved, the profile can still capture using the built-in visual defaults.
 
-Facecam detection is local and GPU-first when a supported GPU provider is available; CPU is used when no compatible GPU is present. Detection can still miss faces or choose an imperfect crop, so review the result and adjust the manual regions when needed.
+Facecam detection runs locally. When a physical GPU is detected, the app uses its isolated DirectML runtime and disables CPU fallback; if GPU inference cannot initialize, Live Studio reports the error instead of silently switching to CPU. CPU YuNet is used only when no physical GPU is detected. Detection can still miss faces or choose an imperfect crop, so review the result and adjust the manual regions when needed.
 
 ### 7. Start and stop capture
 
@@ -314,7 +314,7 @@ The local FastAPI engine binds to loopback and uses a per-process session token 
 
 ### Clip audio is ahead of the streamer
 
-- Update to StreamSnip AI 4.3.14 or newer.
+- Update to StreamSnip AI 4.3.15 or newer.
 - The renderer now keeps the source video timestamps, avoids forcing a new 30 fps timeline, and applies a measured sample delay when the captured segment's audio packets lead video.
 - Do not add a guessed global delay or manually re-encode the clip; render a fresh clip from the source segment after updating.
 

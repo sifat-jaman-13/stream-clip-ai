@@ -582,8 +582,8 @@ class PostMetadataTests(unittest.TestCase):
             "thank you you let me get that escape vehicle ready if we need it"
         )
         result = post_metadata.build_transcript_fallback(transcript, "@ohnepixel")
-        self.assertEqual(result["title"], "We Almost Made It Ourselves")
-        self.assertIn("Uber", result["description"])
+        self.assertIn("almost made it ourselves", result["title"].lower())
+        self.assertIn("uber", result["description"].lower())
         self.assertIn("escape vehicle", result["description"].lower())
         self.assertNotIn("malfunction", result["description"].lower())
         self.assertTrue(result["needs_review"])
@@ -592,7 +592,7 @@ class PostMetadataTests(unittest.TestCase):
         result = post_metadata.build_transcript_fallback(
             "knife real quick you feel me here we go", "@ohnepixel"
         )
-        self.assertEqual(result["title"], "Knife, Real Quick?")
+        self.assertIn("knife real quick", result["title"].lower())
         self.assertIn("knife", result["description"].lower())
         self.assertTrue(result["needs_review"])
 
@@ -602,7 +602,7 @@ class PostMetadataTests(unittest.TestCase):
             "bro. Well, you're not running away, bro, huh? What?"
         )
         result = post_metadata.build_transcript_fallback(transcript, "@ohnepixel")
-        self.assertEqual(result["title"], "I'll Spare You… Psych!")
+        self.assertIn("psych", result["title"].lower())
         self.assertIn("spare", result["description"].lower())
         self.assertIn("psych", result["description"].lower())
         self.assertIn("running away", result["description"].lower())

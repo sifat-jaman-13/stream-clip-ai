@@ -45,6 +45,8 @@ Source: "..\post_metadata.py"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "..\zernio_poster.py"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "..\zernio_connections.py"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "..\facecam_detect.py"; DestDir: "{app}\source"; Flags: ignoreversion
+Source: "..\facecam_gpu.py"; DestDir: "{app}\source"; Flags: ignoreversion
+Source: "..\facecam_gpu_worker.py"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "..\secret_store.py"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "..\requirements.txt"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "..\assets\*"; DestDir: "{app}\source\assets"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -54,6 +56,7 @@ Source: "..\dashboard\dist\*"; DestDir: "{app}\source\dashboard\dist"; Flags: ig
 ; Setup uses a compatible existing Python first and keeps app-owned data under LOCALAPPDATA.
 Source: "setup_windows.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "python315_support.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "facecam_gpu_runtime.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "uninstall_windows.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
@@ -71,6 +74,8 @@ Type: files; Name: "{localappdata}\StreamSnip AI\desktop-shell.json"
 Type: filesandordirs; Name: "{app}\runtime"
 Type: filesandordirs; Name: "{app}\runtime.previous"
 Type: filesandordirs; Name: "{app}\python-base"
+Type: filesandordirs; Name: "{app}\facecam-runtime"
+Type: files; Name: "{app}\facecam-gpu-status.json"
 Type: filesandordirs; Name: "{app}\source"
 Type: filesandordirs; Name: "{app}\shell"
 Type: filesandordirs; Name: "{app}\desktop"

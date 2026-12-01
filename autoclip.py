@@ -38,7 +38,7 @@ from post_metadata import (
     DEFAULT_GEMINI_COPY_MODEL, build_transcript_fallback, generate_social_copy,
 )
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.3.14"
+APP_VERSION = "4.3.15"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -7545,7 +7545,15 @@ class AppRoutes:
                 if path == "/api/frame":
                     return self._send(200, {"image": grab_frame(str(body.get("mode", "live")), str(body.get("target", "")))})
                 if path == "/api/facecam/detect":
-                    return self._send(200, detect_facecam(str(body.get("mode", "live")), str(body.get("target", ""))))
+                    try:
+                        detection = detect_facecam(str(body.get("mode", "live")), str(body.get("target", "")))
+                    except Exception as exc:
+                        import facecam_gpu
+                        if isinstance(exc, facecam_gpu.FacecamGPUUnavailable):
+                            CORE.push("Facecam GPU inference unavailable: " + str(exc))
+                            return self._send(503, {"code": "FACECAM_GPU_UNAVAILABLE", "error": str(exc)})
+                        raise
+                    return self._send(200, detection)
                 if path == "/api/browse":
                     return self._send(200, {"path": browse_file()})
                 if path == "/api/browse_folder":

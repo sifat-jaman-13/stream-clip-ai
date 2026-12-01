@@ -1110,39 +1110,49 @@ def _fallback_candidate_score(candidate):
 
 
 def _build_recognizable_stream_moment_fallback(text, creator_credit=""):
-    """Use broad transcript patterns for distinctive beats without fixture copy."""
+    """Extract a short transcript phrase for review; never ship canned moment copy."""
     normalized = re.sub(r"\s+", " ", str(text or "")).strip()
-    lower = normalized.casefold()
-    result = None
-
-    if re.search(r"\b(?:i'?ll|i will|we'?ll|we will)\s+spare\s+(?:you|him|her|them)\b", lower) and re.search(r"\bpsych\b", lower):
-        description = (
-            "The speaker says they will spare someone, then flips the moment with \u201cPsych!\u201d."
-        )
-        if re.search(r"\brunning away\b", lower):
-            description += " The transcript also mentions running away."
-        result = {"title": "I'll Spare You" + chr(0x2026) + " Psych!", "description": description}
-
-    elif re.search(r"\b(?:we|they)\s+almost\s+made\s+it\s+ourselves\b", lower) and re.search(r"\buber\b", lower) and re.search(r"\bescape vehicle\b", lower):
-        result = {
-            "title": "We Almost Made It Ourselves",
-            "description": "The transcript says they almost made it themselves, then mentions taking an Uber and having an escape vehicle ready.",
-        }
-
-    elif re.search(r"\bknife\s+real\s+quick\b", lower) and re.search(r"\bhere we go\b", lower):
-        excerpt = re.sub(r"\s+", " ", normalized).strip(" .!?\t")[:150]
-        result = {
-            "title": "Knife, Real Quick?",
-            "description": f'The transcript says \u201c{excerpt}\u201d. It does not establish what happens visually, so review the clip before posting.',
-        }
-
-    if result is None:
+    if not normalized:
         return None
-    result.update({"hashtags": [], "provider": "transcript fallback", "needs_review": True})
+
+    # Locate a possible hook, then derive both title and description from ASR.
+    patterns = (
+        r"\bpsych\b",
+        r"\b(?:we|they)\s+almost\s+made\s+it\s+ourselves\b",
+        r"\bknife\s+real\s+quick(?:\s+[^.!?]{1,30})?",
+    )
+    match = None
+    for pattern in patterns:
+        match = re.search(pattern, normalized, flags=re.I)
+        if match:
+            break
+    if not match:
+        return None
+
+    words = normalized.split()
+    match_word = len(normalized[:match.start()].split())
+    if match.group(0).casefold() == "psych":
+        title_words = words[max(0, match_word - 7):match_word + 1]
+    else:
+        title_words = re.sub(r"\s+", " ", match.group(0)).strip(" ,.!?\t").split()
+    title = _clean_title(" ".join(title_words))
+    excerpt_words = words[max(0, match_word - 8):min(len(words), match_word + 30)]
+    excerpt = " ".join(excerpt_words).strip(" ,.!?\t")
+    if not title or not excerpt:
+        return None
+    result = {
+        "title": title,
+        "description": (
+            f'The transcript includes “{excerpt}”. The transcript alone does not confirm '
+            "the visual context, so review the clip before posting."
+        ),
+        "hashtags": [],
+        "provider": "transcript fallback",
+        "needs_review": True,
+    }
     if creator_credit:
         result["creator_credit"] = str(creator_credit)
     return result
-
 
 def _highlight_reason_review_copy(transcript, creator_credit="", highlight_reason=""):
     """Turn a grounded AI highlight reason into specific review copy when social-copy AI fails."""

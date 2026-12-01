@@ -94,14 +94,12 @@ jobs:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
           body: |
-            ## StreamSnip AI 4.3.22
+            ## StreamSnip AI 4.3.23
 
-            - Move the shared AI provider and transcription setup into dedicated Live Studio tabs, alongside Capture, Framing, and Captions.
-            - Add twelve curated workspace themes with legacy theme-preference migration and locally saved appearance settings.
-            - Fix stale creator focus so deleted or invalid remembered IDs cannot mask a valid active or saved creator.
-            - Correct aggregate Live Studio status and clip counts when no individual creator is focused.
-            - Fix creator-card layout collisions by giving names, status pills, and Configure actions separate responsive grid tracks.
-            - Align the README, complete user guide, and GitHub Pages with the actual five-tab Live Studio workflow and current Settings responsibilities.
+            - Fix the Dashboard showing an idle session while independent Live Studio creator captures were active.
+            - Add per-creator capture start timestamps to the local API, preserve them during graceful stop, and clear them when capture workers finish.
+            - Show active creator names, elapsed time, and aggregate in-session clips/chunks on the Dashboard.
+            - Preserve the original single-source/VOD session workflow and parallel multi-creator capture support.
 
             ### Install
             Download StreamSnipAI-Setup.exe and the matching StreamSnipAI-Setup.exe.sha256 asset. Verify the SHA-256 checksum before running the installer. The installer is currently unsigned.

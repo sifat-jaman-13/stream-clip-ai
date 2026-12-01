@@ -1620,6 +1620,20 @@ class RegressionTests(unittest.TestCase):
 
         core_push.assert_called_once_with("retry transcript recovered")
 
+    def test_creator_worker_completion_clears_capture_start_timestamp(self):
+        core = object.__new__(autoclip.Core)
+        core.lock = threading.RLock()
+        core.creators = {"creator_a": {"id": "creator_a", "name": "Creator A"}}
+        core.creator_status = {
+            "creator_a": {"phase": "recording", "status": "Recording", "capture_started_at": 1234.5}
+        }
+        core.push = MagicMock()
+
+        core.emit_creator("creator_a", "done", None)
+
+        self.assertEqual(core.creator_status["creator_a"]["phase"], "offline")
+        self.assertNotIn("capture_started_at", core.creator_status["creator_a"])
+
     def test_quit_stops_all_active_creator_engines(self):
         core = object.__new__(autoclip.Core)
         core.lock = autoclip.threading.RLock()
@@ -1944,6 +1958,15 @@ class RegressionTests(unittest.TestCase):
                 self.assertEqual(core.creator_engines["creator_a"].cfg["creator_id"], "creator_a")
                 self.assertEqual(core.creator_engines["creator_b"].cfg["creator_id"], "creator_b")
                 self.assertEqual(sum(worker.is_alive() for worker in core.creator_workers.values()), 2)
+                for creator_id in ("creator_a", "creator_b"):
+                    started_at = core.creator_status[creator_id]["capture_started_at"]
+                    self.assertGreater(started_at, 0)
+                with patch.object(autoclip, "_clip_index", return_value=[]):
+                    live_creators = {item["id"]: item for item in core.list_creators()}
+                self.assertEqual(live_creators["creator_a"]["capture_started_at"],
+                                 core.creator_status["creator_a"]["capture_started_at"])
+                self.assertEqual(live_creators["creator_b"]["capture_started_at"],
+                                 core.creator_status["creator_b"]["capture_started_at"])
             finally:
                 core.stop_creators(["creator_a", "creator_b"], force=True)
                 for worker in core.creator_workers.values():
@@ -2056,12 +2079,17 @@ class RegressionTests(unittest.TestCase):
             workers[creator_id] = types.SimpleNamespace(is_alive=lambda: True)
         core.creator_engines = engines
         core.creator_workers = workers
-        core.creator_status = {creator_id: {"phase": "recording", "clips": 0} for creator_id in engines}
+        core.creator_status = {
+            creator_id: {"phase": "recording", "clips": 0, "chunks": 2, "capture_started_at": 1234.5}
+            for creator_id in engines
+        }
 
         result = core.stop_creators(["creator_a"], force=False)
         self.assertEqual(result["stopping"], ["creator_a"])
         engines["creator_a"].stop.assert_called_once_with(force=False)
         engines["creator_b"].stop.assert_not_called()
+        self.assertEqual(core.creator_status["creator_a"]["capture_started_at"], 1234.5)
+        self.assertEqual(core.creator_status["creator_a"]["chunks"], 2)
 
     def test_live_studio_keeps_valid_focused_creator_and_rejects_stale_pins(self):
         root = Path(__file__).resolve().parents[1]

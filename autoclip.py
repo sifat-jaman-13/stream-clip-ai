@@ -53,7 +53,7 @@ def constant_time_text_equal(supplied, expected):
     return secrets.compare_digest(left, right)
 
 
-APP_VERSION = "4.3.22"
+APP_VERSION = "4.3.23"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -5509,8 +5509,11 @@ class Core:
                             capture_active = normalize_stream_target(profile.get("target", "")) == capture_target
                         except (TypeError, ValueError):
                             capture_active = False
+                worker = self.creator_workers.get(creator_id)
+                worker_running = bool(worker and worker.is_alive())
                 result.append({**profile, **status,
-                               "running": bool(self.creator_workers.get(creator_id) and self.creator_workers[creator_id].is_alive()),
+                               "running": worker_running,
+                               "capture_started_at": status.get("capture_started_at") if worker_running else None,
                                "capture_active": bool(capture_active),
                                "capture_stopping": bool(capture_active and getattr(active_engine, "stop_flag", False))})
             return result
@@ -5691,7 +5694,11 @@ class Core:
                 self.creator_engines[creator_id] = engine
                 self.creator_workers[creator_id] = thread
                 self.creator_status[creator_id] = {
-                    "phase": "waiting", "status": "Starting capture...", "clips": 0,
+                    "phase": "waiting",
+                    "status": "Starting capture...",
+                    "clips": 0,
+                    "chunks": 0,
+                    "capture_started_at": time.time(),
                 }
 
             started = []
@@ -5786,8 +5793,9 @@ class Core:
             if getattr(engine, "stop_flag", False):
                 return {"ok": True, "stopping": True}
             engine.stop(force=bool(force))
-            self.creator_status[creator_id] = {"phase": "stopping", "status": "Stopping monitor...",
-                                               "clips": self.creator_status.get(creator_id, {}).get("clips", 0)}
+            status = dict(self.creator_status.get(creator_id, {}))
+            status.update({"phase": "stopping", "status": "Stopping monitor..."})
+            self.creator_status[creator_id] = status
         return {"ok": True, "stopping": True}
 
     def stop_creator_capture(self, creator_id, force=False):
@@ -5877,6 +5885,7 @@ class Core:
             elif kind == "done":
                 state["phase"], state["status"] = "offline", "Monitor stopped."
                 state.pop("progress", None)
+                state.pop("capture_started_at", None)
         if kind == "log":
             self.push(f"[{profile['name']}] {payload}")
         elif kind == "clip":

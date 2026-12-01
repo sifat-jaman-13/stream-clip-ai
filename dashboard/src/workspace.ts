@@ -152,6 +152,7 @@ export function useWorkspace() {
   const [clipOffset, setClipOffsetState] = useState(0);
 
   const lastId = useRef(0);
+  const logGeneration = useRef(0);
   const settingsRef = useRef<AppSettings | null>(null);
   const aiRef = useRef<AISettings>(emptyAI);
   const settingsTimer = useRef<number | null>(null);
@@ -161,13 +162,18 @@ export function useWorkspace() {
   const refresh = useCallback(async () => {
     if (refreshInFlight.current) return;
     refreshInFlight.current = true;
+    const requestedLogGeneration = logGeneration.current;
     try {
       const result = await loadDashboard(clipTabState, lastId.current, clipOffset);
       setState(result.state);
       setCreators(result.creators);
-      if (result.state.last_id > lastId.current) lastId.current = result.state.last_id;
-      if (result.state.logs.length) {
-        setLogs((current) => [...current, ...result.state.logs].slice(-500));
+      if (logGeneration.current === requestedLogGeneration) {
+        if (result.state.last_id > lastId.current) lastId.current = result.state.last_id;
+        if (result.state.logs.length) {
+          setLogs((current) => [...current, ...result.state.logs].slice(-500));
+        }
+      } else {
+        setState((current) => ({ ...result.state, logs: [], last_id: current.last_id }));
       }
       setError("");
     } catch (reason) {
@@ -422,6 +428,14 @@ export function useWorkspace() {
     return result;
   }, []);
 
+  const clearLogs = useCallback(async () => {
+    await apiPost<{ ok: boolean }>("/api/log/clear", {});
+    logGeneration.current += 1;
+    lastId.current = 0;
+    setLogs([]);
+    setState((current) => ({ ...current, logs: [], last_id: 0 }));
+  }, []);
+
   const setClipTab = useCallback((tab: "clips" | "scheduled" | "review") => {
     setClipTabState(tab);
     setClipOffsetState(0);
@@ -449,6 +463,7 @@ export function useWorkspace() {
     clipTab: clipTabState,
     clipOffset,
     refresh,
+    clearLogs,
     loadConfig,
     updateSettings,
     saveSettings,

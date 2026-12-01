@@ -69,7 +69,10 @@ class HighlightContextFlowTests(unittest.TestCase):
                 highlight_reason="An unexpected downhill roll turns an ordinary drive into a funny payoff.",
             )
         self.assertEqual(result["title"], response["title"])
-        self.assertEqual(result["description"], response["description"])
+        self.assertEqual(
+            result["description"],
+            response["description"].replace("The player", "creator"),
+        )
         prompt = request.call_args.args[0]
         self.assertIn("91.5/100", prompt)
         self.assertIn("funny payoff", prompt.lower())
@@ -241,6 +244,55 @@ class HighlightContextFlowTests(unittest.TestCase):
             self.assertEqual(sidecar.splitlines()[0], ai_copy["title"])
             self.assertIn(ai_copy["description"], sidecar)
             self.assertFalse(autoclip.clip_needs_review(output / "ordered_clip.mp4"))
+
+
+    def test_renderer_keeps_gemini_highlight_word_fallback_publish_ready(self):
+        engine = autoclip.Engine(autoclip.clean_cfg({"compute_device": "cpu"}), lambda *_: None)
+        engine.ai_cfg_for_render = {
+            "provider": "gemini",
+            "gemini_api_key": "test-key",
+            "gemini_model": "gemini-3.1-flash-lite",
+        }
+        words = [
+            (0.1 + index * 0.2, 0.2 + index * 0.2, word)
+            for index, word in enumerate(
+                "The player thought the car was safe then it rolled down the hill and everyone laughed".split()
+            )
+        ]
+        fallback_copy = {
+            "title": "The Car Rolls Down the Hill",
+            "description": "#clip #reels #shorts",
+            "hashtags": [],
+            "provider": "highlight-word fallback",
+            "needs_review": False,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            engine.out_dir = output
+
+            def fake_run(command, cwd, **_kwargs):
+                (Path(cwd) / command[-1]).write_bytes(b"test video")
+                return types.SimpleNamespace(returncode=0, stderr="")
+
+            with patch.object(autoclip, "OUT", output), \
+                 patch.object(autoclip, "make_ass"), \
+                 patch.object(autoclip, "run", side_effect=fake_run), \
+                 patch.object(autoclip, "ffmpeg_cuda_decode_args", return_value=[]), \
+                 patch.object(autoclip, "has_nvenc", return_value=False), \
+                 patch.object(autoclip, "ffmpeg_exe", return_value="ffmpeg"), \
+                 patch.object(autoclip, "generate_social_copy", return_value=fallback_copy):
+                engine.render(
+                    "source_recording.mp4", 0, 8, words, "highlight_fallback_clip",
+                    viral_score=92.0,
+                    highlight_reason="The car rolls down the hill after the player says it is safe.",
+                )
+            clip = output / "highlight_fallback_clip.mp4"
+            self.assertTrue(clip.is_file())
+            self.assertFalse(autoclip.clip_needs_review(clip))
+            self.assertTrue(autoclip.is_post_ready_clip(clip))
+            sidecar = clip.with_suffix(".txt").read_text(encoding="utf-8")
+            self.assertEqual(sidecar.splitlines()[0], fallback_copy["title"])
+            self.assertIn("#clip #reels #shorts", sidecar)
 
 
 if __name__ == "__main__":

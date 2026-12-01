@@ -8,7 +8,7 @@ import {
   Users, Video, WandSparkles, X, Zap,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { apiDownload, apiPost } from "./api";
+import { apiDownload, apiGetText, apiPost, notifyApp } from "./api";
 import { useWorkspace, type AppSettings, type Workspace } from "./workspace";
 import MultiZernioConnections from "./features/publishing/MultiZernioConnections";
 import type { Clip, Creator, LogEntry } from "./types";
@@ -1637,7 +1637,19 @@ function ActivityPage({ workspace, busy, post }: { workspace: Workspace; busy: s
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const visibleLogs = filtered.slice().reverse().slice((pageNumber - 1) * pageSize, pageNumber * pageSize);
   return <div className="page-stack">
-    <PageHeading title="Activity" description="Messages from capture, transcription, rendering, creator monitors, and publishing." actions={<Button kind="secondary" onClick={() => void apiDownload("/api/log/download", "streamsnip.log").catch(() => undefined)}><Download size={15} />Download log</Button>} />
+    <PageHeading title="Activity" description="Messages from capture, transcription, rendering, creator monitors, and publishing." actions={<div className="activity-actions">
+      <Button kind="secondary" onClick={() => void apiGetText("/api/log/download").then(async (value) => {
+        await navigator.clipboard.writeText(value);
+        notifyApp("success", "Activity log copied", "The complete runtime log is on your clipboard.");
+      }).catch((error) => notifyApp("error", "Copy log failed", error instanceof Error ? error.message : "Clipboard access was unavailable."))}><Copy size={15} />Copy log</Button>
+      <Button kind="secondary" onClick={() => void apiDownload("/api/log/download", "streamsnip.log").catch(() => undefined)}><Download size={15} />Download log</Button>
+      <Button kind="secondary" disabled={!!busy} onClick={() => {
+        if (window.confirm("Clear all Activity logs? This cannot be undone. Saved clips and recordings will not be affected.")) {
+          void workspace.clearLogs().then(() => notifyApp("success", "Activity logs cleared", "The Activity history and downloadable log were cleared."))
+            .catch((error) => notifyApp("error", "Clear logs failed", error instanceof Error ? error.message : "The logs could not be cleared."));
+        }
+      }}><Trash2 size={15} />Clear logs</Button>
+    </div>} />
     <Panel title="Engine events" description={quantity(filtered.length, "message") + " shown."} action={<div className="activity-toolbar">
       <div className="activity-filter-tabs" role="tablist" aria-label="Activity filter">
         <button type="button" role="tab" aria-selected={view === "all"} className={view === "all" ? "selected" : ""} onClick={() => { setView("all"); setPageNumber(1); }}>All events</button>

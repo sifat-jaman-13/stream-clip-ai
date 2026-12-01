@@ -86,12 +86,14 @@ test("legacy website theme preferences migrate to canonical palette IDs", () => 
   assert.match(docsScript, /odysseas\s*:\s*"odysseus-paper"/);
 });
 
-test("Live Studio exposes all five pre-capture setup tabs and keeps AI setup out of Settings", () => {
-  assert.match(appSource, /id:\s*"capture",\s*label:\s*"Capture"/);
-  assert.match(appSource, /id:\s*"framing",\s*label:\s*"Framing"/);
-  assert.match(appSource, /id:\s*"ai",\s*label:\s*"AI provider"/);
-  assert.match(appSource, /id:\s*"transcription",\s*label:\s*"Transcription"/);
-  assert.match(appSource, /id:\s*"captions",\s*label:\s*"Captions"/);
+test("AI Setup is a global navigation page containing both app-wide providers, not a creator tab", () => {
+  assert.match(appSource, /"ai-setup":\s*\{ title:\s*"AI Setup"/);
+  assert.match(appSource, /\{ id:\s*"ai-setup", label:\s*"AI Setup"/);
+  assert.match(appSource, /page === "ai-setup" \? <AISetupPage workspace=\{workspace\} \/>/);
+  assert.match(appSource, /function AISetupPage[\s\S]*?<AISettings workspace=\{workspace\} \/>[\s\S]*?<SpeechSettings workspace=\{workspace\} \/>/);
+  assert.match(appSource, /type StudioSetupTab = "capture" \| "framing" \| "captions"/);
+  assert.doesNotMatch(appSource, /id: "ai", label: "AI provider"|id: "transcription", label: "Transcription"/);
+  assert.match(appSource, /navigate\("ai-setup"\)/);
   const settingsStart = appSource.indexOf("function SettingsPage(");
   const settingsEnd = appSource.indexOf("function GeneralSettings(", settingsStart);
   const settingsComponent = appSource.slice(settingsStart, settingsEnd);
@@ -104,13 +106,12 @@ test("aggregate Live Studio status never claims idle while sources are capturing
   assert.doesNotMatch(appSource, /selectedCreatorCapturing \? "Live" : "\?"/);
 });
 
-test("Help and the User Guide send shared AI and transcription setup to Live Studio", () => {
+test("Help and the User Guide direct shared AI and transcription setup to AI Setup", () => {
   assert.doesNotMatch(appSource, /Settings &gt; AI provider|Settings &gt; Transcriber model/);
-  assert.match(appSource, /Live Studio &gt; AI provider/);
-  assert.match(appSource, /Live Studio &gt; Transcription/);
-  assert.doesNotMatch(userGuide, /Settings > AI provider|Settings > Transcriber model/);
-  assert.match(userGuide, /Live Studio > AI provider/);
-  assert.match(userGuide, /Live Studio > Transcription/);
+  assert.match(appSource, /AI Setup/);
+  assert.doesNotMatch(appSource, /Live Studio &gt; AI provider|Live Studio &gt; Transcription/);
+  assert.doesNotMatch(userGuide, /Live Studio > AI provider|Live Studio > Transcription/);
+  assert.match(userGuide, /AI Setup/);
 });
 
 test("language validation labels describe the actual two-to-three-letter rule", () => {

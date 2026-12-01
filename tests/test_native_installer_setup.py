@@ -263,7 +263,11 @@ class DesktopShellInstallerTests(unittest.TestCase):
         self.assertIn("Test-PythonDependencyCompatibility", install)
         self.assertIn("find_spec('venv')", venv)
         self.assertIn("find_spec('virtualenv')", venv)
-        self.assertIn('"--no-seed"', venv)
+        self.assertIn('"--pip", "26.3"', venv)
+        support = (root / "installer" / "python315_support.ps1").read_text(encoding="utf-8")
+        bootstrap = support.split("function Install-StreamSnipBootstrapPip", 1)[1]
+        self.assertIn("$RuntimePython -m pip --version", bootstrap)
+        self.assertIn("The isolated runtime already has a working pip bootstrap.", bootstrap)
         self.assertIn("New-StreamSnipVirtualEnvironment $python $runtime", setup)
         self.assertNotIn("Clear-StalePythonRegistration", setup)
 

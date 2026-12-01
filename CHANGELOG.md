@@ -1,3 +1,10 @@
+## [4.3.29] - 2026-12-02
+
+### Reliable first-install Python runtime creation
+- Let the pinned virtualenv bootstrap seed pip 26.3 directly into app-local runtimes instead of relying on a manual package copy for embedded Python.
+- Keep the verified pip-copy fallback for standard venv environments that intentionally omit pip.
+- Retain GPU-first adapter detection, NVIDIA CUDA acceleration when available, and CPU fallback on CPU-only or unsupported-GPU Windows systems.
+
 ## [4.3.28] - 2026-12-02
 
 ### Reliable app-local Python and ONNX Runtime bootstrap

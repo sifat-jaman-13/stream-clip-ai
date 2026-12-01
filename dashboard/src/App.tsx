@@ -1152,12 +1152,12 @@ function CreatorsPage({ workspace, busy, post, navigate, onCaptureCreator }: { w
             {creator.running ? <Button size="small" kind="primary" onClick={() => void post("stop-" + creator.id, "/api/creators/stop", { id: creator.id })} disabled={!!busy || creator.phase === "stopping"}><Square size={13}/>{creator.phase === "stopping" ? "Finishing..." : "Stop capture"}</Button> : !captureActive ? <Button size="small" kind="primary" onClick={() => void post("start-" + creator.id, "/api/creators/start", { id: creator.id })} disabled={!!busy}><Play size={13}/>Start capture</Button> : null}
             {!captureRunning ? <Button size="small" onClick={() => { onCaptureCreator(creator.id); navigate("live"); }}><Radio size={13}/>Configure capture</Button> : <Button size="small" onClick={() => navigate("live")}><Radio size={13}/>View capture</Button>}
             {captureActive && !creator.running ? <Button size="small" kind="warning" onClick={() => void post("stop-capture-" + creator.id, "/api/creators/stop-capture", { id: creator.id, force: false })} disabled={!!busy || !!creator.capture_stopping}><Square size={13}/>{creator.capture_stopping ? "Finishing..." : "Stop capture"}</Button> : null}
-            <Button size="small" kind="danger" onClick={() => setRemoving(creator)} disabled={!!busy}><Trash2 size={13} />Remove</Button>
+            <Button size="small" kind="danger" onClick={() => setRemoving(creator)} disabled={!!busy || captureRunning}><Trash2 size={13} />Remove</Button>
           </div>
         </div>;
       })}
     </div> : <EmptyState icon={Users} title="No creator sources yet" description="Add a Twitch or YouTube channel to start an independent monitor. Clips and source recordings use the two shared Library folders." action={<Button kind="primary" onClick={() => setFormOpen(true)}><Plus size={15} />Add creator</Button>} />}
-    {removing ? <div className="inline-confirm"><span>Remove {removing.name}? Creator settings will be removed; existing clips and source recordings in the shared folders will be kept.</span><Button size="small" kind="danger" onClick={() => { void post("remove-" + removing.id, "/api/creators/remove", { id: removing.id }).then(() => setRemoving(null)); }}>Remove creator</Button><Button size="small" onClick={() => setRemoving(null)}>Cancel</Button></div> : null}
+    {removing ? <div className="inline-confirm"><span>Remove {removing.name}? Creator settings will be removed; existing clips and source recordings in the shared folders will be kept. Stop its capture first if active.</span><Button size="small" kind="danger" disabled={!!busy || creators.some((item) => item.id === removing.id && (item.running || isCreatorCaptureActive(item, workspace)))} onClick={() => { void post("remove-" + removing.id, "/api/creators/remove", { id: removing.id }).then((result) => { if (result) setRemoving(null); }); }}>Remove creator</Button><Button size="small" onClick={() => setRemoving(null)}>Cancel</Button></div> : null}
   </div>;
 }
 
@@ -1242,7 +1242,7 @@ function ClipLibraryPage({ workspace, published, navigate, query, setQuery, sele
     const singleName = selectedClip?.name || "";
     const manyNames = selectedForQuery.slice();
     await releaseClipPlayers();
-    if (deleteAll) await post("delete-all", "/api/delete_all", { clip_tab: published ? "scheduled" : "clips" });
+    if (deleteAll) await post("delete-all", "/api/delete_all", { clip_tab: published ? "scheduled" : workspace.clipTab === "review" ? "review" : "clips" });
     else if (manyNames.length === 1) await post("delete-one", "/api/delete", {
       name: manyNames[0], remove_delivery_history: published,
     });

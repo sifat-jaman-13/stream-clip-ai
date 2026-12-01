@@ -1,3 +1,15 @@
+## [4.3.17] - 2026-12-01
+
+### Fixed
+- Delete all respects the current Ready or Manual Review tab. The API scopes the deletion set by tab, and review-marked media cannot be swept up by deleting Ready clips.
+- Live Studio clip boundaries now use the configured seconds before and after the highlight. Defaults match the UI (20 seconds before, 15 seconds after), are validated/persisted rather than overwritten, and may extend past the legacy 30-second default up to the 60-second safety cap to preserve the requested context.
+- Creator removal is blocked while its background monitor or matching Live Studio capture is active. The UI disables removal for active captures, and the backend remains authoritative if the state changes.
+- Corrected the profanity normalizer regex so exclamation-mark substitutions inside words are normalized (for example, sh!t → shit) and censored.
+
+### Tests
+- Added regression coverage for Ready/Review delete-all scoping, configured pre/post-roll capture, active Live Studio creator removal, and exclamation-obfuscated profanity.
+- Full Python suite: **518 passed, 1 skipped, 21 subtests passed**; dashboard lint and production build passed.
+
 ## [4.3.16] - 2026-12-01
 
 ### Fixed

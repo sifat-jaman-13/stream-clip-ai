@@ -1712,7 +1712,7 @@ class RegressionTests(unittest.TestCase):
                     (two["clips_per_chunk"], two["chunk_min"], two["clip_duration"],
                      two["pre"], two["post"], two["min_score"],
                      two["capture_bitrate_kbps"], two["delete_rec"]),
-                    (5, 12, 45, 2, 43, 91, 12000, True),
+                    (5, 12, 45, autoclip.DEFAULTS["pre"], autoclip.DEFAULTS["post"], 91, 12000, True),
                 )
                 self.assertEqual((one["profanity_filter_enabled"], one["profanity_audio_mode"]), (False, "mute"))
                 self.assertEqual((two["profanity_filter_enabled"], two["profanity_audio_mode"]),
@@ -1821,6 +1821,56 @@ class RegressionTests(unittest.TestCase):
                 self.assertEqual((first_profile["layout"], first_profile["output_format"]),
                                  ("Blur background", "9:16"))
                 self.assertEqual((new_profile["layout"], new_profile["output_format"]), ("Fill (crop center)", "4:5"))
+
+    def test_delete_all_names_are_scoped_to_ready_or_manual_review_tab(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ready = Path(directory) / "ready.mp4"
+            review = Path(directory) / "review.mp4"
+            posted = Path(directory) / "posted.mp4"
+            for path in (ready, review, posted):
+                path.write_bytes(b"video")
+            autoclip.set_clip_needs_review(review, True)
+            indexed = [
+                {"name": path.name, "_path": str(path)}
+                for path in (ready, review, posted)
+            ]
+            self.assertEqual(
+                autoclip.delete_all_clip_names("clips", indexed=indexed,
+                    posted={"posted.mp4": {}}, scheduled={}),
+                ["ready.mp4"],
+            )
+            self.assertEqual(
+                autoclip.delete_all_clip_names("review", indexed=indexed,
+                    posted={}, scheduled={}),
+                ["review.mp4"],
+            )
+            self.assertEqual(
+                autoclip.delete_all_clip_names("scheduled", indexed=indexed,
+                    posted={"posted.mp4": {}}, scheduled={"pending.mp4": {}}),
+                ["pending.mp4", "posted.mp4"],
+            )
+
+    def test_creator_profile_cannot_be_removed_during_its_live_studio_capture(self):
+        core = object.__new__(autoclip.Core)
+        core.lock = threading.RLock()
+        core.creators = {"creator_a": {
+            "id": "creator_a", "name": "Creator A",
+            "target": "https://www.twitch.tv/creator_a",
+        }}
+        core.creator_workers = {}
+        core.creator_status = {}
+        core.creator_engines = {}
+        core.engine = types.SimpleNamespace(cfg={
+            "mode": "live", "creator_id": "creator_a",
+            "target": "https://www.twitch.tv/creator_a",
+        })
+        core.running = True
+        core._save_creator_profiles = MagicMock()
+        core.push = MagicMock()
+        with self.assertRaisesRegex(ValueError, "Stop this creator's Live Studio capture"):
+            core.remove_creator("creator_a")
+        self.assertIn("creator_a", core.creators)
+        core._save_creator_profiles.assert_not_called()
 
     def test_creator_profiles_are_validated_and_persisted_locally(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -2238,6 +2288,13 @@ class RegressionTests(unittest.TestCase):
             engine = autoclip.Engine(cfg, lambda *_: None)
             result = engine.transcribe(str(source))
         self.assertEqual(result, [(0.2, 0.7, "custom")])
+
+    def test_profanity_normalizes_exclamation_obfuscation(self):
+        self.assertEqual(autoclip._profanity_tokens("sh!t"), ["shit"])
+        censored = autoclip.censor_transcript_words(
+            [(1.0, 1.4, "sh!t")], enabled=True
+        )
+        self.assertEqual(censored[0][2], autoclip.PROFANITY_FILTER_MASK)
 
     def test_profanity_censor_does_not_hide_words_from_viral_scoring(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -3144,6 +3201,19 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(end - start, 30)
         self.assertLessEqual(start, 1)
         self.assertGreaterEqual(end, 1)
+
+    def test_capture_clip_bounds_use_saved_pre_and_post_highlight_settings(self):
+        cfg = autoclip.clean_cfg({
+            "mode": "file", "clip_duration": 30, "pre": 20, "post": 15,
+        })
+        self.assertEqual((cfg["pre"], cfg["post"]), (20, 15))
+        engine = autoclip.Engine(cfg, lambda *_: None)
+        engine.transcribe = MagicMock(return_value=[])
+        engine.find_peaks = MagicMock(return_value=([(50, 90.0)], 100))
+        engine.check = MagicMock()
+        engine.render = MagicMock()
+        engine._process("synthetic-source.mp4")
+        self.assertEqual(engine.render.call_args.args[1:3], (30, 65))
 
     def test_clip_bounds_puts_hook_after_fixed_two_second_lead_in(self):
         start, end = autoclip.clip_bounds(

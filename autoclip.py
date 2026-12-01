@@ -38,7 +38,7 @@ from post_metadata import (
     DEFAULT_GEMINI_COPY_MODEL, build_transcript_fallback, generate_social_copy,
 )
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.3.16"
+APP_VERSION = "4.3.17"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -1275,7 +1275,7 @@ def _release_instance_lock():
 DEFAULTS = {
     "mode": "live", "target": "",
     "rec_dir": "", "out_dir": "",
-    "clips_per_chunk": 2, "chunk_min": 5, "clip_duration": 30, "pre": 2, "post": 28, "min_score": 80,
+    "clips_per_chunk": 2, "chunk_min": 5, "clip_duration": 30, "pre": 20, "post": 15, "min_score": 80,
     "model": "distil-large-v3", "compute_device": "gpu",
     "transcriber_provider": "faster-whisper", "transcriber_command": "", "transcriber_language": "auto",
     "color": "Yellow", "position": "Lower third", "caption_size": 82, "words_per_line": 3, "font": "Impact",
@@ -1319,7 +1319,7 @@ def clean_cfg(raw):
         if isinstance(v, float) and not math.isfinite(v): v = c[k]
         c[k] = max(lo, min(hi, v))
     num("clips_per_chunk", 0, 10, int); num("chunk_min", 5, 15, int)
-    num("clip_duration", 10, 60, int); c["pre"] = 2; c["post"] = c["clip_duration"] - 2
+    num("clip_duration", 10, 60, int); num("pre", 3, 90, int); num("post", 3, 90, int)
     num("capture_bitrate_kbps", 8000, 50000, int)
     num("min_score", 0, 100, float); num("caption_size", 60, 150, int); num("words_per_line", 1, 4, int)
     num("subtitle_font_size", 60, 180, int); num("subtitle_nudge", -400, 400, int)
@@ -1644,6 +1644,29 @@ def delete_clip_local_media(
         "history_removed": history_removed,
         "local_media_removed": local_exists,
     }
+
+
+def delete_all_clip_names(tab, indexed=None, posted=None, scheduled=None):
+    """Return exactly the local/history items represented by the requested library tab."""
+    indexed = _clip_index() if indexed is None else indexed
+    posted = load_posted_registry() if posted is None else posted
+    scheduled = load_scheduled_registry() if scheduled is None else scheduled
+    posted_names, scheduled_names = set(posted), set(scheduled)
+    if tab == "posted":
+        return sorted(posted_names)
+    if tab == "scheduled":
+        return sorted(posted_names | scheduled_names)
+    if tab not in {"clips", "review"}:
+        raise ValueError("Unsupported delete-all library tab.")
+    names = []
+    for item in indexed:
+        name = str(item.get("name") or "")
+        if not name or name in posted_names or name in scheduled_names:
+            continue
+        is_review = clip_needs_review(pathlib.Path(item.get("_path", "")))
+        if (tab == "review" and is_review) or (tab == "clips" and not is_review):
+            names.append(name)
+    return sorted(set(names))
 
 
 def delete_clip_batch(
@@ -2848,7 +2871,7 @@ def _profanity_tokens(value):
     """Normalize common typed/ASR obfuscations, then tokenize whole words only."""
     text = str(value or "").casefold().replace("’", "'")
     # Translate symbols only when they appear inside a word, not sentence punctuation.
-    text = re.sub(r"(?<=\\w)!(?=\\w)", "i", text)
+    text = re.sub(r"(?<=\w)!(?=\w)", "i", text)
     # Common keyboard substitutions: sh1t, a$$, f0ck and similar.
     text = text.translate(str.maketrans({"1": "i", "0": "o", "3": "e",
                                          "4": "a", "5": "s", "7": "t",
@@ -4114,11 +4137,14 @@ class Engine:
         for i, (p, sc) in enumerate(peaks, 1):
             self.check()
             clip_duration = int(self.cfg.get("clip_duration", DEFAULTS["clip_duration"]))
-            # Put the selected high-virality moment at the opening hook:
-            # exactly two seconds of lead-in, then the chosen total duration.
+            before = int(self.cfg.get("pre", DEFAULTS["pre"]))
+            after = int(self.cfg.get("post", DEFAULTS["post"]))
+            # The selected pre/post context defines the desired window. Preserve it
+            # when it exceeds the legacy clip-duration default, with a 60s safety cap.
+            clip_limit = min(60, max(clip_duration, before + after))
             start, end = clip_bounds(
-                p, dur, 2, max(1, clip_duration - 2), raw_words,
-                limit=clip_duration, align_to_speech=False,
+                p, dur, before, after, raw_words,
+                limit=clip_limit, align_to_speech=False,
             )
             base_name = f"{stem}_{stamp}_clip{i}"
             name = base_name
@@ -4979,6 +5005,29 @@ class Core:
             worker = self.creator_workers.get(creator_id)
             if worker and worker.is_alive():
                 raise ValueError("Stop this creator's live monitor before removing it.")
+            live_engine = getattr(self, "engine", None)
+            live_cfg = getattr(live_engine, "cfg", {}) or {}
+            if live_engine and getattr(self, "running", False) and live_cfg.get("mode") == "live":
+                active_id = str(live_cfg.get("creator_id") or "").strip()
+                matches = active_id == creator_id if active_id else False
+                if not active_id:
+                    try:
+                        def target_key(value):
+                            parsed = urllib.parse.urlsplit(normalize_stream_target(str(value or "")))
+                            host = (parsed.hostname or "").lower()
+                            if host.startswith("www."):
+                                host = host[4:]
+                            path = parsed.path.rstrip("/")
+                            if host.endswith("twitch.tv"):
+                                path = path.lower()
+                            return parsed.scheme.lower(), host, parsed.port, path, parsed.query
+                        matches = target_key(live_cfg.get("target")) == target_key(
+                            self.creators.get(creator_id, {}).get("target")
+                        )
+                    except (TypeError, ValueError):
+                        matches = False
+                if matches:
+                    raise ValueError("Stop this creator's Live Studio capture before removing it.")
             profile = self.creators.pop(creator_id, None)
             self.creator_status.pop(creator_id, None)
             self.creator_workers.pop(creator_id, None)
@@ -7409,19 +7458,10 @@ class AppRoutes:
                     return self._send(200, {"ok": True})
                 if path == "/api/delete_all":
                     tab = str(body.get("clip_tab", "clips"))
-                    if tab not in {"clips", "posted", "scheduled"}: tab = "clips"
+                    if tab not in {"clips", "review", "posted", "scheduled"}: tab = "clips"
                     posted = load_posted_registry()
                     scheduled = load_scheduled_registry()
-                    if tab == "posted":
-                        names = sorted(posted)
-                    elif tab == "scheduled":
-                        # Include media-less archive cards so Delete all really empties the tab.
-                        names = sorted(set(posted) | set(scheduled))
-                    else:
-                        names = [
-                            item["name"] for item in _clip_index()
-                            if item["name"] not in posted and item["name"] not in scheduled
-                        ]
+                    names = delete_all_clip_names(tab, posted=posted, scheduled=scheduled)
                     remove_history_names = set(names) if tab in {"posted", "scheduled"} else set()
                     preserve_names = (
                         set(names).intersection(set(posted) | set(scheduled))

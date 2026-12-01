@@ -94,7 +94,13 @@ jobs:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
           body: |
-            ## StreamSnip AI 4.3.16
+            ## StreamSnip AI 4.3.17
+
+            - Delete all now targets only the active Ready or Manual Review tab; review clips are never silently included in the Ready delete operation.
+            - Live Studio uses the saved before/after highlight context settings for clip bounds instead of hardcoded values.
+            - Creator profiles cannot be removed while their background monitor or associated Live Studio capture is active; stop controls remain available.
+            - Fixed exclamation-mark profanity obfuscation (for example, sh!t) so it is normalized and censored.
+            - Added regressions for tab-scoped deletion, configured capture context, active-capture profile protection, and profanity normalization.
 
             - Fixed native WebView2 bridge initialization by exposing only the native close action, preventing the UI from stalling while pywebview inspects the shell object graph.
             - Quit (without a blocking confirmation dialog) and the Windows X request backend shutdown asynchronously; the native shell exits after the server/engine stops, with a bounded process-tree stop for hung cleanup.

@@ -4797,22 +4797,26 @@ class RegressionTests(unittest.TestCase):
             autoclip.parse_json_object(b"\xff")
 
 
-    def test_installer_reuses_python_315_without_unsupported_vad_runtime_dependency(self):
+    def test_installer_rejects_python_315_when_onnxruntime_wheel_is_unavailable(self):
         root = Path(__file__).resolve().parents[1]
         setup_script = (root / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")
         python_support = (root / "installer" / "python315_support.ps1").read_text(encoding="utf-8")
+        requirements = (root / "requirements.txt").read_text(encoding="utf-8")
         readme = (root / "README.md").read_text(encoding="utf-8")
         self.assertIn("New-StreamSnipRequirementsProfile", setup_script)
         self.assertIn("Install-StreamSnipDependencies", setup_script)
         self.assertIn("faster-whisper==1.2.1", python_support)
         self.assertIn("--no-deps", python_support)
-        self.assertIn("onnxruntime", python_support)
+        self.assertIn("onnxruntime", requirements)
         self.assertIn("3.15", python_support)
+        self.assertIn("Test-PythonDependencyCompatibility $python $requirements", setup_script)
+        self.assertIn("selecting another compatible Python", setup_script)
+        self.assertNotIn("Optional VAD's ONNX Runtime is omitted", python_support)
         self.assertIn('RuntimeSchema = "7"', setup_script)
         self.assertIn("pip uninstall", setup_script)
         self.assertIn("opencv-contrib-python-headless", setup_script)
         self.assertIn("Python 3.15", readme)
-        self.assertIn("ONNX Runtime-backed VAD dependency", readme)
+        self.assertIn("optional VAD filter", readme)
         self.assertIn("Python 3.14.10 runtime", readme)
 
 

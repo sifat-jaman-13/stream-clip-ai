@@ -1,3 +1,15 @@
+## [4.3.27] - 2026-12-02
+
+### ONNX Runtime and Python compatibility
+- Keep CPU ONNX Runtime as a required runtime dependency on every supported Python version; do not silently omit it on Python 3.15.
+- Before reusing an existing Python 3.15 runtime, verify that its package resolver can satisfy the complete dependency set.
+- If Python 3.15 has no compatible ONNX Runtime wheel, select another compatible installed interpreter; if none exists, install the app-local stable Python 3.14.10 runtime.
+- Rebuild an incompatible existing runtime using the installer's backup-and-rollback path, preserving the user's Library, clips, recordings, models, credentials, and creator profiles.
+
+### Verification
+- Added installer regression coverage for Python 3.15 dependency validation and interpreter fallback.
+- Confirmed the current ONNX Runtime Windows wheels support CPython 3.14 but not CPython 3.15. See the release notes and setup log for the selected interpreter.
+
 ## [4.3.26] - 2026-12-02
 
 ### Gemini metadata fallback

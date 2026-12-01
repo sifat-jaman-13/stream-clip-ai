@@ -3,7 +3,7 @@ psutil>=5.9,<8
 tzlocal>=5.4.5,<6
 tzdata>=2026.6
 faster-whisper==1.2.1; python_version < "3.15"
-onnxruntime>=1.20,<2; python_version < "3.15"
+onnxruntime>=1.20,<2
 av>=11
 ctranslate2>=4.0,<5
 huggingface-hub>=0.21

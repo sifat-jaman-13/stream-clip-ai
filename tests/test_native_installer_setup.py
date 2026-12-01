@@ -208,6 +208,32 @@ class DesktopShellInstallerTests(unittest.TestCase):
         self.assertIn("data_root", shell)
         self.assertIn("STREAMSNIP_DATA_DIR", shell)
 
+    def test_python_315_is_rejected_when_onnxruntime_wheel_is_unavailable(self):
+        root = Path(__file__).resolve().parents[1]
+        requirements = (root / "requirements.txt").read_text(encoding="utf-8")
+        support = (root / "installer" / "python315_support.ps1").read_text(encoding="utf-8")
+        setup = (root / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")
+        profile = support.split("function New-StreamSnipRequirementsProfile", 1)[1].split(
+            "function Install-StreamSnipDependencies", 1
+        )[0]
+        consistency = support.split("function Test-StreamSnipDependencyConsistency", 1)[1].split(
+            "function Install-StreamSnipBootstrapPip", 1
+        )[0]
+        runtime_reuse = setup.split("$python = Test-SupportedPython $runtimePython", 1)[1].split(
+            "if (-not $python -and", 1
+        )[0]
+
+        onnx_requirement = next(line for line in requirements.splitlines() if line.lower().startswith("onnxruntime"))
+        self.assertNotIn("python_version", onnx_requirement)
+        self.assertRegex(profile, r"faster-whisper")
+        filter_line = next(line for line in profile.splitlines() if "if ($line -match" in line)
+        self.assertIn("faster-whisper", filter_line)
+        self.assertNotIn("onnxruntime", filter_line)
+        self.assertIn("$lines.Add($line)", profile)
+        self.assertNotIn("Optional VAD's ONNX Runtime is omitted", consistency)
+        self.assertIn("Test-PythonDependencyCompatibility $python $requirements", runtime_reuse)
+        self.assertIn("Find-SupportedPython $requirements", setup)
+
     def test_mobile_menu_escape_restores_focus_to_its_toggle(self):
         script = (ROOT / "docs" / "assets" / "site.js").read_text(encoding="utf-8")
         self.assertIn('if (event.key === "Escape" && !menu.hidden)', script)

@@ -38,7 +38,7 @@ from post_metadata import (
     DEFAULT_GEMINI_COPY_MODEL, build_transcript_fallback, generate_social_copy,
 )
 from secret_store import ClosingSQLiteConnection, CredentialStore
-APP_VERSION = "4.3.15"
+APP_VERSION = "4.3.16"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -6527,7 +6527,13 @@ def list_clips(
         # independent of whether the local MP4 has been retained.
         selected_names = set(posted) | set(scheduled)
     else:
-        selected_names = set(by_name) - set(posted) - set(scheduled)
+        # The Clips tab represents post-ready media. Keep low-confidence
+        # metadata in the explicit Review tab so its count and visible rows agree.
+        selected_names = {
+            name for name, item in by_name.items()
+            if name not in posted and name not in scheduled
+            and not clip_needs_review(pathlib.Path(item.get("_path", "")))
+        }
 
     filtered = [item for name, item in by_name.items() if name in selected_names]
     if clip_tab == "posted":

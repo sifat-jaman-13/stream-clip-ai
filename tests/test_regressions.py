@@ -2534,6 +2534,28 @@ class RegressionTests(unittest.TestCase):
                 self.assertTrue(clip.is_file(), "the scheduled MP4 remains in shared Library/out")
                 self.assertEqual(core.posting["completed"], 1)
 
+    def test_review_clips_are_only_listed_in_review_tab_not_ready_clips(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "Library"
+            out = root / "out"
+            out.mkdir(parents=True)
+            ready = out / "abcdef12_live_ready_clip1.mp4"
+            review = out / "abcdef12_live_review_clip1.mp4"
+            ready.write_bytes(b"rendered ready clip")
+            review.write_bytes(b"rendered review clip")
+            autoclip.set_clip_needs_review(review, True)
+            with patch.multiple(
+                autoclip, _data_root=root, OUT=out, SRC=root / "src", REC=root / "src",
+                DATABASE_FILE=root / "streamsnip.db",
+                ZERNIO_IDEMPOTENCY_FILE=root / "zernio_idempotency.json",
+            ):
+                autoclip.invalidate_clip_cache()
+                clips = autoclip.list_clips(clip_tab="clips")
+                review_clips = autoclip.list_clips(clip_tab="review")
+                self.assertEqual([item["name"] for item in clips], [ready.name])
+                self.assertEqual([item["name"] for item in review_clips], [review.name])
+            autoclip.invalidate_clip_cache()
+
     def test_review_marker_blocks_manual_zernio_batch_until_copy_is_approved(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "Library"

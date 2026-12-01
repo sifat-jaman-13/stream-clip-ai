@@ -4,6 +4,7 @@ Credentials and account IDs can come from the app's ignored local publishing
 settings or environment variables. They must never be logged or committed.
 """
 import datetime as _dt
+from email.utils import parsedate_to_datetime
 import hashlib
 import inspect
 import json
@@ -47,12 +48,59 @@ def _local_timezone_name():
 
 
 def _utc_now():
-    """Read the current device clock as an aware UTC instant."""
-    return _dt.datetime.now(_dt.timezone.utc)
+    """Read current internet time from trusted HTTPS Date headers.
+
+    The request sends no user data. Two independent HTTPS clocks are queried;
+    when both respond they must agree within five seconds. One verified source
+    is accepted when the other is temporarily unavailable. There is deliberately
+    no silent local-clock fallback for scheduled posts.
+    """
+    endpoints = (
+        "https://www.cloudflare.com/",
+        "https://www.google.com/generate_204",
+    )
+    observations = []
+    failures = []
+    for endpoint in endpoints:
+        request = urllib.request.Request(
+            endpoint,
+            method="HEAD",
+            headers={"User-Agent": "StreamSnipAI time-sync"},
+        )
+        try:
+            with safe_urlopen(request, timeout=3) as response:
+                raw_date = response.headers.get("Date") or response.info().get("Date")
+            if not raw_date:
+                raise ValueError("The HTTPS time server omitted its Date header.")
+            parsed = parsedate_to_datetime(str(raw_date))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=_dt.timezone.utc)
+            observations.append(parsed.astimezone(_dt.timezone.utc))
+        except Exception as exc:
+            failures.append(f"{urlsplit(endpoint).hostname}: {exc}")
+
+    if not observations:
+        raise RuntimeError(
+            "Could not retrieve current internet time for Zernio scheduling. "
+            "Check your internet connection and try again."
+            + (" Details: " + "; ".join(failures) if failures else "")
+        )
+
+    if len(observations) > 1:
+        skew = abs((observations[0] - observations[1]).total_seconds())
+        if skew > 5:
+            raise RuntimeError(
+                "The internet time sources disagree by more than five seconds. "
+                "No Zernio schedule was submitted; check the connection and retry."
+            )
+        epoch = sum(value.timestamp() for value in observations) / len(observations)
+        return _dt.datetime.fromtimestamp(epoch, _dt.timezone.utc).replace(microsecond=0)
+
+    return observations[0].replace(microsecond=0)
 
 
 def _schedule_instant_utc(schedule_minutes, *, now=None):
-    """Calculate device-current-time plus the configured queue interval once."""
+    """Calculate trusted internet-current-time plus the queue interval once."""
     current = now or _utc_now()
     if current.tzinfo is None:
         current = current.replace(tzinfo=_dt.timezone.utc)

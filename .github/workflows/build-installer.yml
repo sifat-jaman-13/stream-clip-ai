@@ -94,13 +94,14 @@ jobs:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
           body: |
-            ## StreamSnip AI 4.3.24
+            ## StreamSnip AI 4.3.25
 
             - Fix the Dashboard showing an idle session while independent Live Studio creator captures were active.
             - Add per-creator capture start timestamps to the local API, preserve them during graceful stop, and clear them when capture workers finish.
             - Show active creator names, elapsed time, and aggregate in-session clips/chunks on the Dashboard; sort capturing creators above idle profiles.
             - Restore each saved Twitch/YouTube channel's framing and caption setup when it is selected again, without overwriting creator settings during capture start.
-            - Schedule Zernio posts using the device clock plus the queue interval and its IANA regional timezone; keep the same instant across accounts and safe retries.
+            - Base Zernio schedules on verified internet time from independent HTTPS Date sources, plus the queue interval; send local wall time with the device's IANA timezone.
+            - Reject unavailable or disagreeing time sources rather than silently using an inaccurate system clock; keep the same instant across selected accounts and safe retries.
             - Preserve the original single-source/VOD session workflow and parallel multi-creator capture support.
 
             ### Install

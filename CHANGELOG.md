@@ -1,3 +1,10 @@
+## [4.3.25] - 2026-12-02
+
+### Zernio internet-time scheduling
+- Base scheduled posts on the current internet time read from Cloudflare and Google HTTPS Date headers, then add the Publisher queue interval.
+- Compare independent time sources and accept one verified source when the other is temporarily unavailable; stop scheduling if neither can be reached or the sources differ by more than five seconds.
+- Continue sending local wall time with the device's IANA timezone, reuse one instant across selected accounts, and preserve it across safe retries.
+
 ## [4.3.24] - 2026-12-02
 
 ### Dashboard and saved creator profiles

@@ -140,11 +140,12 @@ test("Live Studio restores the saved profile for the channel URL before a stale 
   assert.equal(resolveFocusedCreatorId(creators, {
     settingsCreatorId: "previous",
     settingsTarget: "https://www.twitch.tv/loserfruit",
+    preferredId: "previous",
     currentTarget: "https://twitch.tv/ohnepixel/live",
   }), "same-channel");
 });
 
-test("Live Studio preserves explicit and active creator focus over a matching channel URL", () => {
+test("Live Studio preserves active creator focus but lets the current URL override stale pinned/preferred IDs", () => {
   const creators = [
     { id: "active", target: "https://www.twitch.tv/ohnepixel" },
     { id: "preferred", target: "https://www.twitch.tv/loserfruit" },
@@ -156,6 +157,10 @@ test("Live Studio preserves explicit and active creator focus over a matching ch
   }), "active");
   assert.equal(resolveFocusedCreatorId(creators, {
     pinnedId: "preferred",
+    preferredId: "preferred",
     currentTarget: "https://twitch.tv/ohnepixel/live",
+  }), "active");
+  assert.equal(resolveFocusedCreatorId(creators, {
+    pinnedId: "preferred",
   }), "preferred");
 });

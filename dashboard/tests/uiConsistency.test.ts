@@ -30,11 +30,11 @@ test("a stale pinned creator cannot hide a currently active creator", () => {
   }), "active");
 });
 
-test("a valid pinned creator remains focused ahead of other sources", () => {
+test("a valid pinned creator remains focused ahead of remembered settings when no capture is active", () => {
   assert.equal(resolveFocusedCreatorId(creators, {
     pinnedId: "preferred",
-    activeId: "active",
     preferredId: "saved",
+    settingsCreatorId: "saved",
   }), "preferred");
 });
 

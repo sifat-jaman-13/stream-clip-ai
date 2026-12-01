@@ -22,7 +22,7 @@ StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.23** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+**Current release: 4.3.24** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
 
 The native desktop shell runs as a single app instance, opens one embedded WebView2 window (not a separate browser), and uses the same local `Library` database for saved creators, clips, accounts, and schedules. Launching it again focuses the existing window. The WebView bridge exposes only its close action; **Quit** (without a blocking confirmation dialog) and the Windows **X** request backend shutdown asynchronously. The shell exits when the backend stops and force-terminates its process tree after a bounded grace period if cleanup hangs.
 
@@ -57,7 +57,7 @@ The native desktop shell runs as a single app instance, opens one embedded WebVi
 6. **Generate and validate post copy.** The AI writer creates a clip-specific title and description. Unusable or failed metadata is marked for manual review; it is not silently replaced with generic finished copy.
 7. **Review and publish.** Inspect the MP4 and its metadata in Clip Library. Publish or schedule through Zernio only when the clip is ready.
 
-The Dashboard also reflects the independent Live Studio creator workers: the Capture status card, session timer, and in-session clip/chunk counts update from active creator captures instead of relying only on the legacy single-session status. With multiple creators active, the Dashboard aggregates their clip/chunk counts and times the session from the earliest active source.
+The Dashboard also reflects the independent Live Studio creator workers: the Capture status card, session timer, and in-session clip/chunk counts update from active creator captures instead of relying only on the legacy single-session status. With multiple creators active, the Dashboard aggregates their clip/chunk counts and times the session from the earliest active source. Active creators are prioritized in the Creator activity panel even when many saved profiles exist, and switching workspaces resets the page scroll to keep the heading and summary cards visible.
 
 The scoring model reads transcript text; it does **not** inspect the video frames. It therefore cannot independently judge a visual play, facial reaction, or on-screen event that is not described in speech. Scores are editorial guidance, not a prediction of views or engagement.
 
@@ -65,7 +65,7 @@ The scoring model reads transcript text; it does **not** inspect the video frame
 
 | Area | What it does |
 | --- | --- |
-| Dashboard | Aggregate active Live Studio creator captures, display live source status and elapsed time, and total in-session clips and chunks. |
+| Dashboard | Aggregate active Live Studio creator captures, display live source status and elapsed time, total in-session clips and chunks, and keep active creator entries visible at the top of Creator activity. |
 | Live Studio | Five setup tabs: Capture, Framing, AI provider, Transcription, and Captions. Select up to 10 saved Twitch/YouTube creators, configure each profile, and start or stop selected sources together; uncustomized profiles use built-in visual defaults |
 | Native shell | One WebView2 window and one backend; duplicate launches activate the existing window. Quit waits for backend shutdown and avoids destroying WebView2 inside its bridge callback. |
 | Creators | Save Twitch and YouTube profiles, manage individual live captures and recorded-VOD folders, and keep each creator's framing/captions separate |
@@ -74,15 +74,15 @@ The scoring model reads transcript text; it does **not** inspect the video frame
 | Framing | Adjust facecam/gameplay regions manually; configure each creator's layout and output ratio |
 | Captions | Configure subtitle mode, animation, font, colour, placement, creator credit, and tag per creator |
 | Clip Library | Preview, inspect, edit metadata, download, open the shared output folder, and bulk-manage rendered clips |
-| Scheduled | Track Zernio-confirmed scheduled posts and completed publishing history |
-| Publisher | Connect up to five Zernio API-key slots, discover accounts, and choose publishing destinations |
+| Scheduled | Track Zernio-confirmed scheduled posts and completed publishing history, displayed in the device's local time |
+| Publisher | Connect up to five Zernio API-key slots, discover accounts, choose publishing destinations, and schedule using the PC clock plus its regional timezone |
 | Settings | Manage workspace appearance, shared media folders, and general application housekeeping. AI and transcription setup live in Live Studio. |
 | Hype words | Edit local scoring phrases; these phrases affect ranking only and are not inserted into captions or post copy |
 | Activity and Help | Review engine events and use the in-app setup/troubleshooting guide |
 
 ### Shared settings vs. creator settings
 
-AI provider/model and Faster-Whisper transcription settings are **application-wide** and shared by every creator. Configure them in the **AI provider** and **Transcription** tabs in Live Studio; they are not configured separately per channel. Creator profiles store visual settings such as framing, output ratio, caption style, and attribution. A creator that has not saved custom framing/captions can still start from Live Studio using the built-in visual defaults; saving custom settings overrides those defaults for that creator. Creator profiles do not own media directories.
+AI provider/model and Faster-Whisper transcription settings are **application-wide** and shared by every creator. Configure them in the **AI provider** and **Transcription** tabs in Live Studio; they are not configured separately per channel. Creator profiles store visual settings such as framing, output ratio, caption style, and attribution. When you select the same saved Twitch/YouTube channel again, Live Studio resolves the channel URL and automatically reloads that creator's saved framing and caption profile—even when the URL uses a different equivalent form (for example, a Twitch URL with or without `www` or `/live`). Starting that channel reads its profile directly and does not overwrite it with settings left over from another creator. A creator that has not saved custom framing/captions can still start from Live Studio using the built-in visual defaults; saving custom settings overrides those defaults for that creator. Creator profiles do not own media directories.
 
 ### AI providers and defaults
 
@@ -173,7 +173,7 @@ StreamSnip AI uses your own Zernio integration for social publishing. The curren
 
 **TikTok is not a supported destination in the current Zernio integration.** Do not assume that connecting a Zernio account enables every platform.
 
-You can publish a ready clip immediately with **Post**, schedule it with **Schedule**, or use **Auto schedule** for the ready queue. Optional auto-posting can submit eligible clips after processing when enabled. Review-marked clips are blocked until their metadata is approved.
+You can publish a ready clip immediately with **Post**, schedule it with **Schedule**, or use **Auto schedule** for the ready queue. Scheduled times are calculated from the PC's current system clock plus the configured queue interval and sent to Zernio as local wall time with the device's IANA regional timezone (for example, `Asia/Dhaka`). All selected accounts for one clip receive the same instant; a safe retry preserves the original time and timezone. Keep Windows date/time and regional settings correct for accurate scheduling. Optional auto-posting can submit eligible clips after processing when enabled. Review-marked clips are blocked until their metadata is approved.
 
 A clip moves to **Scheduled** only after Zernio confirms that a destination accepted the scheduled post. Completed posts are shown with **Posted** status. Failed or pending submissions are not reported as successful. Account availability, upload limits, API quotas, and delivery errors are controlled by Zernio and the destination platforms. Five API-key slots do not necessarily mean five separate quotas or workspaces.
 

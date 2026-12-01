@@ -1,3 +1,16 @@
+## [4.3.24] - 2026-12-02
+
+### Dashboard and saved creator profiles
+- Keep active Live Studio creators above idle saved profiles in Dashboard creator activity, including the currently recording channel when more than five profiles are configured.
+- Reset the page scroll position on workspace navigation so page headings and summary metrics remain visible.
+- Keep Dashboard capture state, progress, and elapsed time consistent while the state and creator APIs are polled concurrently.
+- Restore each saved Twitch/YouTube channel's own framing and caption profile when that same channel is selected again, including equivalent URL forms. Starting a saved creator no longer writes a stale shared-settings snapshot over that profile.
+
+### Zernio scheduling
+- Calculate each scheduled post from the device's current system clock plus the configured queue interval, then send the local wall-clock time and the device's IANA regional timezone.
+- Use one scheduled instant for all selected accounts for the same clip; retain the original instant and timezone when safely retrying an unknown API outcome.
+- Include the local region in Publisher scheduling guidance and install the timezone mapping/database dependencies.
+
 ## [4.3.23] - 2026-12-02
 
 ### Dashboard and live capture

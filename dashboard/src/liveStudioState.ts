@@ -19,23 +19,24 @@ export function resolveFocusedCreatorId(
   hints: CreatorFocusHints,
 ): string {
   const validIds = new Set(creators.map((creator) => creator.id));
-  const preferredIds = [
-    hints.pinnedId,
-    hints.activeId,
-    hints.preferredId,
-    hints.settingsCreatorId,
-  ];
+  // An active capture remains the strongest focus. Otherwise, a channel URL
+  // entered in Live Studio is authoritative over remembered IDs from the
+  // Creators page or a previous shared-settings snapshot.
+  const activeId = String(hints.activeId || "").trim();
+  if (activeId && validIds.has(activeId)) return activeId;
 
-  for (const candidate of preferredIds) {
-    const id = String(candidate || "").trim();
-    if (id && validIds.has(id)) return id;
-  }
-
-  for (const target of [hints.settingsTarget, hints.currentTarget]) {
+  for (const target of [hints.currentTarget, hints.settingsTarget]) {
     const key = creatorTargetKey(String(target || ""));
     if (!key) continue;
     const match = creators.find((creator) => creatorTargetKey(creator.target) === key);
     if (match) return match.id;
+  }
+
+  // Explicit card focus is still honored when there is no resolvable URL.
+  const preferredIds = [hints.pinnedId, hints.preferredId, hints.settingsCreatorId];
+  for (const candidate of preferredIds) {
+    const id = String(candidate || "").trim();
+    if (id && validIds.has(id)) return id;
   }
 
   return "";

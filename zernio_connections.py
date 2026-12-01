@@ -13,7 +13,11 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 
-from zernio_poster import ZernioPublisher, _notify_delivery_callback
+from zernio_poster import (
+    ZernioPublisher,
+    _notify_delivery_callback,
+    _schedule_instant_utc,
+)
 
 
 SUPPORTED_ZERNIO_PLATFORMS = {"facebook", "instagram", "youtube"}
@@ -412,6 +416,13 @@ class ZernioMultiPublisher:
         requested = account_refs if account_refs is not None else accounts
         if schedule_minutes is None:
             schedule_minutes = self.schedule_minutes
+        schedule_minutes = max(0, int(schedule_minutes or 0))
+        # All destination accounts for one clip must receive the same instant,
+        # even though multi-connection publishing sends separate API requests.
+        scheduled_for = (
+            _schedule_instant_utc(schedule_minutes).isoformat().replace("+00:00", "Z")
+            if schedule_minutes else None
+        )
         selected = self._selected_accounts(requested)
         if not selected:
             raise ValueError("Enable at least one connected Zernio account for posting.")
@@ -445,6 +456,7 @@ class ZernioMultiPublisher:
                     schedule_minutes=schedule_minutes,
                     accounts={platform: account_id},
                     caption_override=caption_override,
+                    scheduled_for=scheduled_for,
                 )
                 if isinstance(publish_result, dict) and publish_result.get("failed_platforms"):
                     raise RuntimeError("Zernio reported a failed destination.")

@@ -14,13 +14,21 @@ import MultiZernioConnections from "./features/publishing/MultiZernioConnections
 import type { Clip, Creator, LogEntry } from "./types";
 import { creatorInitial, quantity } from "./uiText";
 import { resolveFocusedCreatorId } from "./liveStudioState";
-import { resolveDashboardCapture } from "./dashboardCapture";
+import { prioritizeDashboardCreators, resolveDashboardCapture } from "./dashboardCapture";
 import { resolveThemeId, themes, type ThemeId } from "./theme";
 import { creatorTargetKey } from "./creatorTarget";
 import "./App.css";
 
 type PageId = "overview" | "live" | "creators" | "clips" | "published" | "publishing" | "words" | "activity" | "settings" | "help" | "about";
 type FontId = "jetbrains-mono" | "manrope" | "inter" | "segoe-ui" | "aptos" | "arial" | "tahoma" | "verdana" | "trebuchet-ms" | "consolas" | "georgia" | "times-new-roman";
+
+const DEVICE_TIME_ZONE = (() => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "device local timezone";
+  } catch {
+    return "device local timezone";
+  }
+})();
 type StudioSetupTab = "capture" | "framing" | "ai" | "transcription" | "captions";
 type RecordLike = Record<string, any>;
 type ToastDetail = { tone: "success" | "error" | "info"; title: string; message?: string };
@@ -234,7 +242,11 @@ export default function App() {
   const [toast, setToast] = useState<ToastDetail | null>(null);
   const themeControlRef = useRef<HTMLDivElement | null>(null);
   const globalSearchRef = useRef<HTMLInputElement | null>(null);
+  const pageContentRef = useRef<HTMLElement | null>(null);
 
+  useEffect(() => {
+    pageContentRef.current?.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  }, [page]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -466,7 +478,7 @@ export default function App() {
 
       {workspace.error ? <div className="connection-alert" role="alert"><AlertCircle size={16} /><span>{workspace.error}</span><button onClick={() => void workspace.refresh()}><RefreshCw size={14} />Retry</button></div> : null}
 
-      <main className="page-content">
+      <main className="page-content" ref={pageContentRef}>
         {page === "overview" ? <OverviewPage workspace={workspace} navigate={navigate} openClip={(clip) => { setSelectedClip(clip); navigate("clips"); }} /> : null}
         {page === "live" ? <LivePage workspace={workspace} busy={busy} post={post} navigate={navigate} preferredCreatorId={preferredCreatorId} /> : null}
         {page === "creators" ? <CreatorsPage workspace={workspace} busy={busy} post={post} navigate={navigate} onCaptureCreator={setPreferredCreatorId} /> : null}
@@ -566,7 +578,10 @@ function Toast({ toast, close }: { toast: ToastDetail; close: () => void }) {
 function OverviewPage({ workspace, navigate, openClip }: { workspace: Workspace; navigate: (page: PageId) => void; openClip: (clip: Clip) => void }) {
   const state = workspace.state;
   const recent = state.clips.slice(0, 5);
-  const creators = workspace.creators;
+  const creators = prioritizeDashboardCreators(
+    workspace.creators,
+    (creator) => Boolean(creator.running || creator.capture_stopping || isCreatorCaptureActive(creator, workspace)),
+  );
   const active = creators.filter((creator) => creator.running || isCreatorCaptureActive(creator, workspace));
   const capture = resolveDashboardCapture(state, creators);
   const captureElapsed = capture.elapsed === null ? "Live" : duration(capture.elapsed);
@@ -593,7 +608,7 @@ function OverviewPage({ workspace, navigate, openClip }: { workspace: Workspace;
             <Button kind="primary" onClick={() => navigate("live")}>{capture.running ? "View session" : "Configure capture"}<ArrowRight size={15} /></Button>
           </div>
           <WorkflowStrip phase={capture.phase} running={capture.running} />
-          {state.running ? <div className="progress-line"><div><span>{state.status}</span><b>{Math.max(0, Math.min(100, state.progress))}%</b></div><i><span style={{ width: Math.max(2, Math.min(100, state.progress)) + "%" }} /></i></div> : null}
+          {capture.running && (state.running || capture.progress > 0) ? <div className="progress-line"><div><span>{capture.status}</span><b>{Math.max(0, Math.min(100, capture.progress))}%</b></div><i><span style={{ width: Math.max(2, Math.min(100, capture.progress)) + "%" }} /></i></div> : null}
         </Panel>
         <Panel title="Recent clips" description="Latest output from your capture and VOD workflows." action={<Button kind="quiet" size="small" onClick={() => navigate("clips")}>Open library<ArrowUpRight size={14} /></Button>}>
           {recent.length ? <div className="recent-clip-list">{recent.map((clip) => <ClipCompact key={clip.name} clip={clip} click={() => openClip(clip)} />)}</div> : <EmptyState icon={Clapperboard} title="No clips yet" description="Generated clips appear here after the engine finds and renders a highlight." action={<Button onClick={() => navigate("live")}>Choose a source</Button>} />}
@@ -726,14 +741,9 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
       return;
     }
     try {
-      if (selectedCreator && ids.includes(selectedCreator.id)) {
-        await workspace.saveSettings({
-          ...(workspace.settings || settings),
-          mode: "live",
-          target: selectedCreator.target,
-          creator_id: selectedCreator.id,
-        });
-      }
+      // Creator visuals are already persisted in creator_settings. The start
+      // endpoint reads that saved profile directly; re-saving the shared UI
+      // snapshot here could overwrite a previously configured channel.
       await workspace.saveAI();
     } catch {
       window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
@@ -795,24 +805,47 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
     setOutputPreview("");
     setFrame("");
     if (value !== "live") setCreatorSettingsLoadedId("");
-    update({ mode: value });
+    if (value !== "live") {
+      // A VOD must not keep the creator_id from the last channel selected.
+      update({ mode: value, creator_id: "" });
+    } else {
+      // Live source edits are resolved against saved creator URLs. Do not
+      // autosave the shared config while a different channel profile is loading.
+      setTarget(preferredCreator?.target || "");
+    }
   };
   const changeTarget = (value: string) => {
     setTarget(value);
     setOutputPreview("");
-    update({ target: value });
+    // Live sources use creator-owned settings from creator_settings. Saving a
+    // typed URL here could attach the previous creator_id and overwrite its
+    // visual profile before the new channel finishes loading.
+    if (mode !== "live") update({ target: value, creator_id: "" });
   };
   const start = async () => {
     const source = sourceTarget.trim();
     if (!source || running || busy || !workspace.configLoaded) return;
-    const matchingCreator = mode === "live" && selectedCreator
-      && creatorTargetKey(selectedCreator.target) === creatorTargetKey(source)
-      ? selectedCreator
+    const sourceIdentity = mode === "live" ? creatorTargetKey(source) : "";
+    const matchingCreator = sourceIdentity
+      ? workspace.creators.find((creator) => creatorTargetKey(creator.target) === sourceIdentity)
       : undefined;
-    if (mode === "live" && (!matchingCreator || !creatorProfileLoaded)) {
+    if (mode === "live" && !matchingCreator) {
       setSetupTab("framing");
       window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
-        tone: "error", title: "Creator settings are not ready", message: "Load the selected creator profile before starting capture.",
+        tone: "error", title: "Saved creator not found", message: "Add this Twitch or YouTube channel in Creators first; saved channel setups are reused automatically.",
+      } }));
+      return;
+    }
+    if (mode === "live" && matchingCreator
+      && (selectedCreatorId !== matchingCreator.id || !creatorProfileLoaded)) {
+      if (selectedCreatorId !== matchingCreator.id) {
+        setSelectedCreatorId(matchingCreator.id);
+        setCreatorSettingsLoadedId("");
+        setTarget(matchingCreator.target);
+      }
+      setSetupTab("framing");
+      window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
+        tone: "success", title: "Loading saved creator setup", message: "Live Studio is restoring the saved framing and caption settings for " + matchingCreator.name + ". Start capture again once the profile is ready.",
       } }));
       return;
     }
@@ -829,7 +862,10 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
       return;
     }
     try {
-      await workspace.saveSettings(captureConfig);
+      // Independent live captures load their creator-owned settings from the
+      // database inside Core.start_creator. Save a shared settings snapshot
+      // only for the single-source/VOD engine.
+      if (!matchingCreator) await workspace.saveSettings(captureConfig);
       await workspace.saveAI();
     } catch {
       window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
@@ -1469,7 +1505,7 @@ function ClipLibraryPage({ workspace, published, navigate, query, setQuery, sele
       </div>
     </div> : null}
     {confirmAutoSchedule && !published ? <div className="inline-confirm" role="alert">
-      <span>Schedule all {quantity(workspace.state.ready_total ?? workspace.state.clip_total, "ready clip")} through the enabled Zernio accounts? The default spacing is 5 minutes when no interval is configured. Clips move here only after Zernio confirms acceptance.</span>
+      <span>Schedule all {quantity(workspace.state.ready_total ?? workspace.state.clip_total, "ready clip")} through the enabled Zernio accounts? The default spacing is 5 minutes when no interval is configured. Times use this device's current clock and {DEVICE_TIME_ZONE}. Clips move here only after Zernio confirms acceptance.</span>
       <Button kind="primary" size="small" onClick={() => void autoSchedule()} disabled={postingBlocked}>Schedule all</Button>
       <Button size="small" onClick={() => setConfirmAutoSchedule(false)}>Cancel</Button>
     </div> : null}
@@ -1522,12 +1558,12 @@ function PublishingPage({ workspace, clip, bulkNames, busy, post, openLibrary }:
     else if (clip) await post("publish-one", "/api/publishing/publish-one", { name: clip.name, title, description, account_refs: accountRefs });
   };
   return <div className="page-stack">
-    <PageHeading title="Publisher" description="Manage five Zernio connections and choose where your clips are published." actions={<Button onClick={() => void workspace.refreshPublishing()}><RefreshCw size={15} />Refresh status</Button>} />
+    <PageHeading title="Publisher" description={"Manage Zernio connections and schedule posts using this device's current clock and " + DEVICE_TIME_ZONE + "."} actions={<Button onClick={() => void workspace.refreshPublishing()}><RefreshCw size={15} />Refresh status</Button>} />
     <div className="publishing-layout">
       <div className="publishing-main">
         <MultiZernioConnections workspace={workspace} />
         <Panel title="Publisher defaults" description="These options apply to Zernio jobs.">
-          <div className="settings-grid"><Field label="YouTube visibility"><select value={visibility} onChange={(event) => setVisibility(event.target.value)}><option value="public">Public</option><option value="unlisted">Unlisted</option><option value="private">Private</option></select></Field><Field label="Queue interval (minutes)" hint="Auto schedule spaces clips by this interval. When set to 0, Auto schedule uses 5 minutes; per-video Publish sends immediately. Zernio controls account and workspace limits."><input type="number" min="0" step="1" value={schedule} onChange={(event) => setSchedule(event.target.value)} onBlur={() => setSchedule(String(Math.round(Math.max(0, Number(schedule) || 0))))} /></Field></div>
+          <div className="settings-grid"><Field label="YouTube visibility"><select value={visibility} onChange={(event) => setVisibility(event.target.value)}><option value="public">Public</option><option value="unlisted">Unlisted</option><option value="private">Private</option></select></Field><Field label="Queue interval (minutes)" hint={`Scheduled jobs use this device's current clock and regional timezone (${DEVICE_TIME_ZONE}) plus this interval. When set to 0, Auto schedule uses 5 minutes; per-video Publish sends immediately. Zernio controls account and workspace limits.`}><input type="number" min="0" step="1" value={schedule} onChange={(event) => setSchedule(event.target.value)} onBlur={() => setSchedule(String(Math.round(Math.max(0, Number(schedule) || 0))))} /></Field></div>
           <Toggle checked={autoPost} onChange={(value) => setAutoPostDraft({ value, base: Boolean(pub.auto_post) })} label="Automatically submit finished clips" description="When enabled, every new finished clip is sent to each account enabled above. The saved title and description go with the same video through each selected connection's own API key." />
           <div className="form-actions"><Button kind="primary" onClick={() => void saveSettings()} disabled={!!busy}><Check size={15} />Save Publisher defaults</Button></div>
         </Panel>

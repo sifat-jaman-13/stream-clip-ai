@@ -1932,10 +1932,19 @@ class RegressionTests(unittest.TestCase):
         core.creator_engines = {}
         core.engine = None
         core.running = False
-        core.get_creator_settings = MagicMock(return_value=autoclip.clean_cfg({
-            "framing_configured": True, "captions_configured": True,
-            "cam_x": 71, "caption_position": "middle",
-        }))
+        saved_profiles = {
+            "creator_a": {
+                "framing_configured": True, "captions_configured": True,
+                "cam_x": 71, "subtitle_position": "Center", "subtitle_style": "Neon",
+            },
+            "creator_b": {
+                "framing_configured": True, "captions_configured": True,
+                "cam_x": 28, "subtitle_position": "Top", "subtitle_style": "MrBeast",
+            },
+        }
+        core.get_creator_settings = MagicMock(
+            side_effect=lambda creator_id: autoclip.clean_cfg(saved_profiles[creator_id])
+        )
         core.push = MagicMock()
 
         class FakeEngine:
@@ -1955,8 +1964,16 @@ class RegressionTests(unittest.TestCase):
                 result = core.start_creators(["creator_a", "creator_b", "creator_a"])
                 self.assertEqual(result["started"], ["creator_a", "creator_b"])
                 self.assertEqual(result["already_running"], [])
-                self.assertEqual(core.creator_engines["creator_a"].cfg["creator_id"], "creator_a")
-                self.assertEqual(core.creator_engines["creator_b"].cfg["creator_id"], "creator_b")
+                creator_a_cfg = core.creator_engines["creator_a"].cfg
+                creator_b_cfg = core.creator_engines["creator_b"].cfg
+                self.assertEqual(creator_a_cfg["creator_id"], "creator_a")
+                self.assertEqual(creator_b_cfg["creator_id"], "creator_b")
+                self.assertEqual((creator_a_cfg["cam_x"], creator_a_cfg["subtitle_position"], creator_a_cfg["subtitle_style"]),
+                                 (71, "Center", "Neon"))
+                self.assertEqual((creator_b_cfg["cam_x"], creator_b_cfg["subtitle_position"], creator_b_cfg["subtitle_style"]),
+                                 (28, "Top", "MrBeast"))
+                self.assertEqual(core.get_creator_settings.call_args_list[0].args, ("creator_a",))
+                self.assertEqual(core.get_creator_settings.call_args_list[1].args, ("creator_b",))
                 self.assertEqual(sum(worker.is_alive() for worker in core.creator_workers.values()), 2)
                 for creator_id in ("creator_a", "creator_b"):
                     started_at = core.creator_status[creator_id]["capture_started_at"]

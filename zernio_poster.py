@@ -29,6 +29,60 @@ API_ROOT = "https://zernio.com/api/v1"
 SUPPORTED_SOCIAL_PLATFORMS = {"instagram", "facebook", "youtube"}
 
 
+def _local_timezone_name():
+    """Return the device's IANA region, not a fixed UTC offset or Windows zone label."""
+    try:
+        from tzlocal import get_localzone_name
+        from zoneinfo import ZoneInfo
+        name = str(get_localzone_name() or "").strip()
+        if not name:
+            raise ValueError("The local timezone name is empty.")
+        ZoneInfo(name)  # Validate that the bundled/system IANA database can resolve it.
+        return name
+    except Exception as exc:
+        raise RuntimeError(
+            "Could not determine this device's regional timezone for Zernio scheduling. "
+            "Check the Windows time zone and repair the timezone data component."
+        ) from exc
+
+
+def _utc_now():
+    """Read the current device clock as an aware UTC instant."""
+    return _dt.datetime.now(_dt.timezone.utc)
+
+
+def _schedule_instant_utc(schedule_minutes, *, now=None):
+    """Calculate device-current-time plus the configured queue interval once."""
+    current = now or _utc_now()
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=_dt.timezone.utc)
+    return (current.astimezone(_dt.timezone.utc) + _dt.timedelta(
+        minutes=max(0, int(schedule_minutes or 0))
+    )).replace(microsecond=0)
+
+
+def _schedule_local_fields(scheduled_for, timezone_name):
+    """Convert a stable UTC instant to Zernio's local wall-time + IANA timezone form."""
+    from zoneinfo import ZoneInfo
+
+    value = scheduled_for
+    if isinstance(value, str):
+        value = _dt.datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    if not isinstance(value, _dt.datetime):
+        raise ValueError("The scheduled time is not a valid ISO 8601 datetime.")
+    zone = ZoneInfo(str(timezone_name))
+    if value.tzinfo is None:
+        # Explicit naive inputs are interpreted in the selected device region.
+        value = value.replace(tzinfo=zone)
+    instant = value.astimezone(_dt.timezone.utc).replace(microsecond=0)
+    local = instant.astimezone(zone).replace(tzinfo=None)
+    return {
+        "scheduled_for": instant.isoformat().replace("+00:00", "Z"),
+        "scheduled_for_local": local.isoformat(timespec="seconds"),
+        "timezone": str(timezone_name),
+    }
+
+
 class ZernioAPIError(RuntimeError):
     """Structured API failure with the response envelope and headers intact."""
 
@@ -382,14 +436,25 @@ class ZernioPublisher:
                             identity_record = {
                                 "idempotency_key": str(uuid.uuid4()),
                                 "created_at": now,
-                                "scheduled_for": (
-                                    _dt.datetime.fromtimestamp(now, _dt.timezone.utc)
-                                    + _dt.timedelta(minutes=self.schedule_minutes)
-                                ).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-                                if self.schedule_minutes else None,
                                 "media_url": "",
                             }
-                            idempotency_state[identity_key] = identity_record
+                        if self.schedule_minutes:
+                            timezone_name = str(
+                                identity_record.get("timezone") or _local_timezone_name()
+                            )
+                            requested_time = (
+                                identity_record.get("scheduled_for")
+                                or scheduled_for
+                                or _schedule_instant_utc(self.schedule_minutes)
+                            )
+                            identity_record.update(
+                                _schedule_local_fields(requested_time, timezone_name)
+                            )
+                        else:
+                            identity_record["scheduled_for"] = None
+                            identity_record.pop("scheduled_for_local", None)
+                            identity_record.pop("timezone", None)
+                        idempotency_state[identity_key] = identity_record
                         self.idempotency_path.parent.mkdir(parents=True, exist_ok=True)
                         temp = self.idempotency_path.with_name(
                             f".{self.idempotency_path.name}.{uuid.uuid4().hex}.tmp"
@@ -402,7 +467,16 @@ class ZernioPublisher:
                 except OSError as exc:
                     raise RuntimeError(f"Could not persist the Zernio retry identity safely: {exc}") from exc
             stable_key = str(idempotency_key or identity_record.get("idempotency_key") or uuid.uuid4())
-            scheduled_for = scheduled_for or identity_record.get("scheduled_for")
+            # A persisted retry always keeps its original instant and region even if
+            # the Windows timezone or queue defaults change before the retry.
+            scheduled_for = identity_record.get("scheduled_for") or scheduled_for
+            schedule_fields = None
+            if self.schedule_minutes:
+                timezone_name = str(identity_record.get("timezone") or _local_timezone_name())
+                requested_time = scheduled_for or _schedule_instant_utc(self.schedule_minutes)
+                schedule_fields = _schedule_local_fields(requested_time, timezone_name)
+                if identity_key and identity_record:
+                    identity_record.update(schedule_fields)
             public_url = str(identity_record.get("media_url") or "")
             if not public_url:
                 public_url = self._upload(path)
@@ -430,11 +504,10 @@ class ZernioPublisher:
                 "platforms": platforms,
             }
             if self.schedule_minutes:
-                when = scheduled_for or (
-                    _dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(minutes=self.schedule_minutes)
-                ).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-                body["scheduledFor"] = when
-                body["timezone"] = "UTC"
+                if not schedule_fields:
+                    raise RuntimeError("Could not calculate a regional Zernio schedule time.")
+                body["scheduledFor"] = schedule_fields["scheduled_for_local"]
+                body["timezone"] = schedule_fields["timezone"]
             else:
                 body["publishNow"] = True
             result = self._json_request(

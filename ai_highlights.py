@@ -337,9 +337,9 @@ def _gemini(prompt, config):
                 _GEMINI_MODEL_CACHE.pop(next(iter(_GEMINI_MODEL_CACHE)))
             _GEMINI_MODEL_CACHE[cache_id] = list(cached_models)
     active = str(config.get("_gemini_active_model", "")).strip()
-    # The user's explicitly selected model must always get first refusal.
-    # A previously successful alternate is useful only after the selected model
-    # exhausts its retries, and must never silently outrank the current setting.
+    # Keep the last successful model first for this API key and configured
+    # selection. The configured model remains in the queue as the next fallback;
+    # changing the user's setting invalidates the old sticky preference.
     with _GEMINI_CACHE_IDS_LOCK:
         cached_choice = _GEMINI_ACTIVE_CACHE.get(cache_id)
     sticky_model = cached_choice[1] if cached_choice and cached_choice[0] == selected else ""

@@ -94,12 +94,12 @@ jobs:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
           body: |
-            ## StreamSnip AI 4.3.26
+            ## StreamSnip AI 4.3.27
 
             - Retry Gemini title-and-description generation three times, then try title-only generation twice. If Gemini still cannot provide usable copy, publish-ready fallback metadata uses selected-highlight words as the title and #clip #reels #shorts as the description; metadata failure alone no longer blocks an otherwise selected clip.
             - Prevent generic “the player” wording in Gemini copy. Use a transcript-identified person name only when explicit; otherwise use the configured streamer handle.
             - Add Activity Copy log, Download log, and confirmation-protected Clear logs controls. Copy and Download export redacted Activity entries; Clear logs resets Activity and diagnostic history without deleting user media or profiles.
-            - Install CPU ONNX Runtime for supported Python versions so Faster-Whisper can enable optional VAD filtering. This is independent of CUDA; Python 3.15 continues to omit ONNX Runtime where the optional wheel is unavailable.
+            - Require CPU ONNX Runtime for the app runtime. If Python 3.15 has no compatible wheel, the installer selects another compatible installed interpreter or installs app-local Python 3.14.10 instead of silently omitting VAD.
 
             ### Install
             Download StreamSnipAI-Setup.exe and the matching StreamSnipAI-Setup.exe.sha256 asset. Verify the SHA-256 checksum before running the installer. The installer is currently unsigned.

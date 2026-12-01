@@ -5,7 +5,7 @@ function New-StreamSnipRequirementsProfile([string]$Version,[string]$Requirement
     $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($raw in (Get-Content -LiteralPath $RequirementsPath)) {
         $line = [string]$raw
-        if ($line -match '(?i)^[ ]*(faster-whisper|onnxruntime)([<>=!~]|[ ]|$)') { continue }
+        if ($line -match '(?i)^[ ]*faster-whisper([<>=!~]|[ ]|$)') { continue }
         $trimmed = $line.Trim()
         if ($trimmed -and -not $seen.Add($trimmed)) { continue }
         $lines.Add($line)
@@ -32,10 +32,6 @@ function Install-StreamSnipDependencies([string]$RuntimePython,[string]$Requirem
 function Test-StreamSnipDependencyConsistency([string]$RuntimePython,[string]$Version) {
     $output = @(& $RuntimePython -m pip check 2>&1)
     if ($LASTEXITCODE -eq 0) { return $true }
-    if ([version]$Version -ge [version]"3.15" -and $output.Count -eq 1 -and ([string]$output[0]).Trim().StartsWith("faster-whisper ") -and ([string]$output[0]).Trim().EndsWith("requires onnxruntime, which is not installed.")) {
-        Write-Host "Optional VAD's ONNX Runtime is omitted on Python 3.15." -ForegroundColor Yellow
-        return $true
-    }
     throw ("The installed Python dependencies are inconsistent: " + ($output -join " "))
 }
 

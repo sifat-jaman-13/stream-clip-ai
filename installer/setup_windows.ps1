@@ -585,6 +585,16 @@ try {
     # installations. Reuse it when it is valid so an update is not blocked by
     # a broken global Python launcher or by a temporary-environment probe.
     $python = Test-SupportedPython $runtimePython
+    if ($python -and [version]$python.Version -ge [version]"3.15") {
+        # Revalidate a reused 3.15 runtime against the complete dependency set.
+        # If ONNX Runtime has no wheel for this interpreter, fall back to an
+        # installed compatible Python (commonly 3.14) instead of silently
+        # running without VAD.
+        if (-not (Test-PythonDependencyCompatibility $python $requirements)) {
+            Write-Host "The existing Python $($python.Version) cannot satisfy all required packages; selecting another compatible Python." -ForegroundColor Yellow
+            $python = $null
+        }
+    }
     if ($python) {
         $runtimePipCheck = & $runtimePython -m pip --version 2>$null
         $runtimePipCheckExit = $LASTEXITCODE

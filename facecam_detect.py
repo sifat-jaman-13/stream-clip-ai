@@ -25,8 +25,10 @@ import numpy as np
 
 try:
     import cv2
-except ImportError:      # the app lists opencv-python-headless; without it detection is simply unavailable
+except ImportError:      # the app lists opencv-contrib-python-headless; without it detection is unavailable
     cv2 = None
+
+import facecam_gpu
 
 BW, BH = 640, 360          # frames kept for face detection
 W, H = 320, 180            # frames used for the border search
@@ -317,9 +319,39 @@ def _borderless_face_from_detections(frame_faces):
     return rate, (x0 / BW, y0 / BH, bw_ / BW, bh_ / BH)
 
 
+def _letterbox_yunet(image):
+    """Fit BGR input into YuNet's fixed 320x320 tensor without distorting faces."""
+    height, width = image.shape[:2]
+    scale = min(320.0 / max(1, width), 320.0 / max(1, height))
+    resized_width = max(1, min(320, int(round(width * scale))))
+    resized_height = max(1, min(320, int(round(height * scale))))
+    resized = cv2.resize(image, (resized_width, resized_height), interpolation=cv2.INTER_LINEAR)
+    pad_x = (320 - resized_width) // 2
+    pad_y = (320 - resized_height) // 2
+    canvas = np.zeros((320, 320, 3), dtype=np.uint8)
+    canvas[pad_y:pad_y + resized_height, pad_x:pad_x + resized_width] = resized
+    return canvas, (scale, pad_x, pad_y, width, height)
+
+
+def _map_yunet_detections(detections, transform):
+    """Map YuNet boxes from the 320-square letterbox back to source-image pixels."""
+    scale, pad_x, pad_y, width, height = transform
+    mapped = []
+    for detection in detections:
+        x, y, box_w, box_h, score = (float(value) for value in detection[:5])
+        left = max(0.0, min(float(width), (x - pad_x) / scale))
+        top = max(0.0, min(float(height), (y - pad_y) / scale))
+        right = max(left, min(float(width), (x + box_w - pad_x) / scale))
+        bottom = max(top, min(float(height), (y + box_h - pad_y) / scale))
+        if right > left and bottom > top:
+            mapped.append((left, top, right - left, bottom - top, score))
+    return mapped
+
+
 def _build_gpu_facecam_batch(frames, cands):
-    """Return batched crop indices, full-frame indices, and the DirectML results."""
+    """Prepare candidate crops and full frames for the DirectML YuNet worker."""
     images = []
+    transforms = []
     candidate_indices = {}
     candidate_sizes = {}
     for candidate_index, cand in enumerate(cands):
@@ -332,47 +364,87 @@ def _build_gpu_facecam_batch(frames, cands):
                 continue
             min_side = min(crop.shape[:2])
             max_side = max(crop.shape[:2])
-            desired_scale = max(1.0, 192.0 / min_side)
-            scale = min(desired_scale, 640.0 / max_side)
+            desired_scale = max(1.0, 192.0 / max(1, min_side))
+            scale = min(desired_scale, 640.0 / max(1, max_side))
             if scale > 1:
                 crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+            prepared, transform = _letterbox_yunet(crop)
             candidate_indices[(candidate_index, frame_index)] = len(images)
             candidate_sizes[(candidate_index, frame_index)] = (crop.shape[1], crop.shape[0])
-            images.append(crop)
+            images.append(prepared)
+            transforms.append(transform)
 
     full_frame_indices = []
     for frame in frames:
+        prepared, transform = _letterbox_yunet(frame)
         full_frame_indices.append(len(images))
-        images.append(frame)
+        images.append(prepared)
+        transforms.append(transform)
 
-    result = _run_face_inference_batch(images)
-    if result is None:
-        return None
-    return result, candidate_indices, candidate_sizes, full_frame_indices
+    result = facecam_gpu.run_directml_batch(images, MODEL, Path(__file__).resolve().parent)
+    if len(result) != len(images):
+        raise facecam_gpu.FacecamGPUUnavailable("DirectML returned an incomplete facecam inference batch.")
+    mapped = [_map_yunet_detections(detections, transform)
+              for detections, transform in zip(result, transforms)]
+    return mapped, candidate_indices, candidate_sizes, full_frame_indices
 
 
 def detect_from_frames(frames):
-    """Detect facecam regions using the existing OpenCV YuNet model."""
+    """Detect a facecam; use DirectML on physical-GPU systems, CPU only without a GPU."""
     gray = _gray_small(frames)
     cands, game_motion = candidates(gray)
-    faces = Faces()
     scored = []
-    for candidate in cands:
-        if not is_live(candidate['calm']):
-            continue
-        rate = face_rate(frames, candidate, faces)
-        candidate['faces'] = rate
-        area = candidate['w'] * candidate['h'] / float(W * H)
-        score = (
-            rate * .6 + candidate['border'] * .3
-            + min(candidate['contrast'] / 40.0, 1) * .1
-            + min(area / .12, 1) * .12
-        )
-        if rate >= .35 and 0.015 <= area <= 0.32:
-            scored.append((score, candidate))
 
-    borderless = borderless_face(frames, faces)
-    inference_device = "CPU (OpenCV YuNet)"
+    if facecam_gpu.has_physical_gpu():
+        # GPU errors intentionally propagate. A machine with a physical GPU must
+        # never silently switch this workload to CPU inference.
+        detections, candidate_indices, candidate_sizes, full_frame_indices = _build_gpu_facecam_batch(frames, cands)
+        for candidate_index, candidate in enumerate(cands):
+            if not is_live(candidate['calm']):
+                continue
+            hits = 0
+            for frame_index in range(len(frames)):
+                image_index = candidate_indices.get((candidate_index, frame_index))
+                size = candidate_sizes.get((candidate_index, frame_index))
+                if image_index is None or size is None:
+                    continue
+                crop_width, crop_height = size
+                found = any(
+                    face[2] >= .16 * crop_width and face[3] >= .16 * crop_height
+                    for face in detections[image_index]
+                )
+                hits += int(found)
+            rate = hits / float(max(1, len(frames)))
+            candidate['faces'] = rate
+            area = candidate['w'] * candidate['h'] / float(W * H)
+            score = (
+                rate * .6 + candidate['border'] * .3
+                + min(candidate['contrast'] / 40.0, 1) * .1
+                + min(area / .12, 1) * .12
+            )
+            if rate >= .35 and 0.015 <= area <= 0.32:
+                scored.append((score, candidate))
+        full_faces = [detections[index] for index in full_frame_indices]
+        borderless = _borderless_face_from_detections(full_faces)
+        inference_device = "DirectML GPU (CPU fallback disabled)"
+    else:
+        faces = Faces()
+        for candidate in cands:
+            if not is_live(candidate['calm']):
+                continue
+            rate = face_rate(frames, candidate, faces)
+            candidate['faces'] = rate
+            area = candidate['w'] * candidate['h'] / float(W * H)
+            score = (
+                rate * .6 + candidate['border'] * .3
+                + min(candidate['contrast'] / 40.0, 1) * .1
+                + min(area / .12, 1) * .12
+            )
+            if rate >= .35 and 0.015 <= area <= 0.32:
+                scored.append((score, candidate))
+        borderless = borderless_face(frames, faces)
+        inference_device = "CPU (no physical GPU detected)"
+
     if scored:
         score, candidate = max(scored, key=lambda item: item[0])
         for _, other in sorted(scored, key=lambda item: -item[1]['w'] * item[1]['h']):

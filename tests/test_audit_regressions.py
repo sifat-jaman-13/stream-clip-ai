@@ -279,9 +279,12 @@ class AuditSourceRegressionTests(unittest.TestCase):
     def test_description_validation_message_matches_word_limit(self):
         source = (self.ROOT / "post_metadata.py").read_text(encoding="utf-8")
         self.assertIn("AI description must be a complete original explanation of 10-70 words.", source)
-        self.assertIn("def _build_recognizable_stream_moment_fallback", source)
-        self.assertNotIn("He says he'll spare the other person", source)
-        self.assertIn("The transcript says they almost made it themselves", source)
+        fallback = source.split("def _build_recognizable_stream_moment_fallback", 1)[1].split("def _highlight_reason_review_copy", 1)[0]
+        self.assertIn("The transcript includes", fallback)
+        self.assertIn("title_words", fallback)
+        self.assertNotIn("We Almost Made It Ourselves", fallback)
+        self.assertNotIn("Knife, Real Quick?", fallback)
+        self.assertNotIn("I'll Spare You", fallback)
 
 
 if __name__ == "__main__":

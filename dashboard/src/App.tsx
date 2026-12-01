@@ -1020,11 +1020,17 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
                 setFacecamResult(result);
                 if (result.found && result.cam) setFacecamBox({ x: result.cam.x * 100, y: result.cam.y * 100, w: result.cam.w * 100, h: result.cam.h * 100 });
               }
+            } catch (error) {
+              const message = error instanceof Error ? error.message : String(error);
+              setFacecamResult({ found: false, error: true, reason: message });
+              window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
+                tone: "error", title: "Facecam detection failed", message,
+              } }));
             } finally { setDetectingFacecam(false); }
           }} disabled={!sourceTarget.trim() || detectingFacecam || !!busy}><WandSparkles size={15}/>{detectingFacecam ? "Analyzing frames…" : "Find facecam automatically"}</Button>
         </div>
       </div>
-      {facecamResult ? <div className={"facecam-result " + (facecamResult.found ? "found" : "not-found")}><StatusPill tone={facecamResult.found ? "success" : "warning"}>{facecamResult.found ? "Facecam detected" : "No confident match"}</StatusPill><span>{facecamResult.found ? "Method: " + String(facecamResult.method || "multi-frame analysis") + " · Confidence: " + Math.round(Number(facecamResult.confidence || 0) * 100) + "%" : String(facecamResult.reason || "Try another section of the video or adjust the region manually.")}</span></div> : null}
+      {facecamResult ? <div className={"facecam-result " + (facecamResult.found ? "found" : "not-found")}><StatusPill tone={facecamResult.found ? "success" : "warning"}>{facecamResult.error ? "Detection failed" : facecamResult.found ? "Facecam detected" : "No confident match"}</StatusPill><span>{facecamResult.found ? "Method: " + String(facecamResult.method || "multi-frame analysis") + " · " + String(facecamResult.inference_device || "CPU") + " · Confidence: " + Math.round(Number(facecamResult.confidence || 0) * 100) + "%" : String(facecamResult.reason || "Try another section of the video or adjust the region manually.")}</span></div> : null}
       {frame ? <div className="facecam-editor-wrap"><div className="facecam-editor-stage" style={{ aspectRatio: `${frameSize.width} / ${frameSize.height}`, maxWidth: `min(100%, ${(440 * frameSize.width / frameSize.height).toFixed(1)}px)` }} onPointerMove={(event) => {
         if (!drag) return;
         const rect = event.currentTarget.getBoundingClientRect();

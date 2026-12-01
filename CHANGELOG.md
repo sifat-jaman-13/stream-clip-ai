@@ -1,3 +1,17 @@
+## [4.3.15] - 2026-12-01
+
+### Fixed
+- Replaced the transcript fallback's three canned moment titles/descriptions with transcript-derived title phrases and a short quoted context window. Fallback copy stays marked for manual review and no longer claims a visual event from ASR alone.
+- The pinned DirectML facecam helper now verifies pip is importable after bootstrap and performs a real YuNet model inference probe before reporting GPU readiness.
+- Facecam detection on a physical GPU uses DirectML with CPU execution-provider fallback disabled; initialization failures surface a clear error instead of silently switching to CPU.
+- Added facecam GPU runtime modules to the installer and packaged Python modules; preserved the manual facecam/gameplay framing editor and per-creator saved geometry.
+
+### Verification
+- Python regression and metadata tests: **92 passed**.
+- Full Python suite (`pytest tests -q`): **513 passed, 1 skipped, 21 subtests passed**.
+- Facecam detector tests: **13 passed, 1 skipped**; a real DirectML YuNet probe passed on the NVIDIA RTX 3060 Ti.
+- Dashboard tests: **9 passed**; TypeScript production build passed; lint: **0 warnings / 0 errors**.
+
 ## [4.3.14] - 2026-12-01
 
 ### Fixed
@@ -7,7 +21,7 @@
 - Disconnecting a Zernio connection clears its local account posting-toggle drafts.
 - Restored the legacy creator-folder API routes using the shared Library folders.
 - Sanitized custom ASS font names so commas and newlines cannot corrupt subtitle style fields.
-- Corrected the description validator message to match its 10?70 word limit and replaced fixed fallback descriptions with transcript-grounded patterns.
+- Corrected the description validator message to match its 10–70 word limit and replaced fixed fallback descriptions with transcript-grounded patterns.
 
 ### Tests
 - Full Python suite: **508 passed**, including 21 subtests.

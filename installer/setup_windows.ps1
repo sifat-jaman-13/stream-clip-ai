@@ -27,6 +27,7 @@ if (-not $setupMutexOwned) {
 }
 
 . (Join-Path $PSScriptRoot "python315_support.ps1")
+. (Join-Path $PSScriptRoot "facecam_gpu_runtime.ps1")
 $RuntimeSchema = "6"
 $transcriptStarted = $false
 $exitCode = 0
@@ -572,6 +573,8 @@ try {
         "zernio_poster.py",
         "zernio_connections.py",
         "facecam_detect.py",
+        "facecam_gpu.py",
+        "facecam_gpu_worker.py",
         "requirements.txt",
         "models\face_detection_yunet_2023mar.onnx",
         "dashboard\dist\index.html"
@@ -718,7 +721,15 @@ try {
             if ($nvidiaPresent) {
                 throw "An NVIDIA GPU is installed, but CTranslate2 cannot initialize CUDA. Repair the NVIDIA driver/CUDA runtime before using StreamSnip AI."
             }
-            Write-Host "No NVIDIA CUDA GPU was detected; StreamSnip AI will use CPU inference." -ForegroundColor Yellow
+            Write-Host "No NVIDIA CUDA GPU was detected; Whisper will use CPU inference." -ForegroundColor Yellow
+        }
+
+        # Facecam detection has its own isolated DirectML runtime. A physical
+        # GPU must use DirectML or report an explicit error; it never falls
+        # back to CPU YuNet. This does not change the main Python runtime.
+        $facecamGpuReady = Install-FacecamGPUInferenceRuntime -AppDir $AppDir -SourceDir $source
+        if (-not $facecamGpuReady) {
+            Write-Host "Facecam DirectML is not ready. Live Studio will show the exact GPU error instead of silently using CPU." -ForegroundColor Yellow
         }
 
         # Desktop shell uses STREAMSNIP_DATA_DIR=<Library>, so its active

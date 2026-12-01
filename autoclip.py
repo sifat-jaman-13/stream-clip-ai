@@ -3961,24 +3961,23 @@ class Engine:
             if sample_count < 8000:
                 return np.zeros(0)
             samples = np.memmap(audio_path, dtype=np.float32, mode="r", shape=(sample_count,))
-            values = []
-            for offset in range(0, sample_count, 8000):
-                chunk = samples[offset:min(sample_count, offset + 8000)]
-                if len(chunk):
-                    values.append(float(np.sqrt(np.mean(np.square(chunk, dtype=np.float64)))))
-            del samples
-            return np.asarray(values, dtype=float)
+            try:
+                values = []
+                for offset in range(0, sample_count, 8000):
+                    chunk = samples[offset:min(sample_count, offset + 8000)]
+                    if len(chunk):
+                        values.append(float(np.sqrt(np.mean(np.square(chunk, dtype=np.float64)))))
+                return np.asarray(values, dtype=float)
+            finally:
+                # Windows refuses to unlink a mapped file until the underlying
+                # mmap handle is explicitly closed. `del samples` alone is not
+                # deterministic while NumPy views still reference the mapping.
+                mapping = getattr(samples, "_mmap", None)
+                if mapping is not None:
+                    mapping.close()
+                del samples
         finally:
             audio_path.unlink(missing_ok=True)
-
-    # ---- moment detection
-    def rms_per_second(self, path):
-        cmd = [ffmpeg_exe(), "-v", "quiet", "-i", str(path), "-vn", "-ac", "1", "-ar", "8000", "-f", "f32le", "-"]
-        a = np.frombuffer(run(cmd, capture_output=True).stdout, dtype=np.float32)
-        n = len(a) // 8000
-        if n == 0:
-            return np.zeros(0)
-        return np.sqrt((a[: n * 8000].reshape(n, 8000) ** 2).mean(axis=1))
 
     def find_peaks(self, path, words):
         self.best_score = 0.0

@@ -1,3 +1,11 @@
+## [4.3.30] - 2026-12-02
+
+### Gemini copy retries and provider clarity
+- Document the exact three full-copy attempts, two title-only attempts, and hook-word title plus #clip #reels #shorts description fallback.
+- Clarify that the last successful Gemini model stays first for later jobs and rotates only after failure; correct the stale model-order comment.
+- Align the AI provider screen's initial Gemini model with the app's actual low-cost default, Gemini 3.1 Flash-Lite.
+- Clarify that Gemini remains the selected copy provider during metadata fallback; viral-moment analysis has its separate provider fallback path.
+
 ## [4.3.29] - 2026-12-02
 
 ### Reliable first-install Python runtime creation

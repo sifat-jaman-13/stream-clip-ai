@@ -94,7 +94,7 @@ jobs:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
           body: |
-            ## StreamSnip AI 4.3.29
+            ## StreamSnip AI 4.3.30
 
             - Retry Gemini title-and-description generation three times, then try title-only generation twice. If Gemini still cannot provide usable copy, publish-ready fallback metadata uses selected-highlight words as the title and #clip #reels #shorts as the description; metadata failure alone no longer blocks an otherwise selected clip.
             - Prevent generic “the player” wording in Gemini copy. Use a transcript-identified person name only when explicit; otherwise use the configured streamer handle.

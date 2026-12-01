@@ -106,7 +106,7 @@ const emptyAI: AISettings = {
   provider: "gemini",
   ollama_url: "http://127.0.0.1:11434",
   ollama_model: "",
-  gemini_model: "gemini-3.8-flash",
+  gemini_model: "gemini-3.1-flash-lite",
   huggingface_model: "deepseek-ai/DeepSeek-V4.1-Flash:fastest",
   custom_api_base: "https://api.openai.com/v1",
   custom_api_model: "",

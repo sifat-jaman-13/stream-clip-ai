@@ -7,10 +7,10 @@
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
   <meta name="theme-color" content="#0f0f0f" id="theme-color-meta">
-  <meta name="description" content="StreamSnip AI 4.3.31 is a local-first Windows creator studio for Twitch and YouTube. Dashboard live-capture status, active creators first, saved channel framing and captions restored by URL, and Zernio schedules based on verified internet time in your regional timezone.">
+  <meta name="description" content="StreamSnip AI 4.3.31 is a local-first Windows creator studio for Twitch and YouTube, with one app-wide AI Setup for AI providers and local transcription across every creator and VOD.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="StreamSnip AI 4.3.31 - Windows stream clipping studio">
-  <meta property="og:description" content="Capture up to ten Twitch and YouTube sources. The Dashboard prioritizes active captures, Live Studio restores saved framing and captions by channel URL, and Zernio schedules from verified internet time in your regional timezone.">
+  <meta property="og:description" content="Capture up to ten Twitch and YouTube sources. Configure AI and transcription once in the new app-wide AI Setup section; creator profiles keep only their visual settings.">
   <meta property="og:url" content="https://sifat-jaman-13.github.io/stream-clip-ai/">
   <meta property="og:image" content="https://sifat-jaman-13.github.io/stream-clip-ai/assets/streamsnipai-social-card.png">
   <meta name="twitter:image" content="https://sifat-jaman-13.github.io/stream-clip-ai/assets/streamsnipai-social-card.png">
@@ -179,40 +179,47 @@
     <section class="workflow-section section-pad" id="latest-release">
       <div class="section-shell">
         <div class="section-heading">
-          <div><span class="eyebrow">LATEST RELEASE · VERSION 4.3.31</span><h2>Three updates for a<br><em>more dependable publishing workflow.</em></h2></div>
-          <p>The latest release improves Gemini metadata recovery, Activity log controls, and speech VAD setup. Your existing creator profiles and media library remain intact.</p>
+          <div><span class="eyebrow">LATEST RELEASE · VERSION 4.3.31</span><h2>One shared AI setup.<br><em>A cleaner creator workflow.</em></h2></div>
+          <p>The latest release adds a dedicated app-wide AI Setup section for AI providers and transcription, alongside the existing Gemini recovery and reliability improvements. Your creator profiles and media library remain intact.</p>
         </div>
         <div class="workflow-track" aria-label="StreamSnip AI 4.3.31 release highlights">
           <article class="workflow-step">
             <span class="step-number">01</span>
+            <div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 6v5c0 4.8-3 8-7 10-4-2-7-5.2-7-10V6z"/><path d="M8 12h8M12 8v8"/></svg></div>
+            <h3>AI Setup is now app-wide</h3>
+            <p>Choose the AI provider, model and API key once, and configure Faster-Whisper engine, model and language in the same dedicated section. Every creator, simultaneous capture and local VOD uses these shared settings.</p>
+            <span class="step-tag">GLOBAL CONFIGURATION</span>
+          </article>
+          <article class="workflow-step">
+            <span class="step-number">02</span>
             <div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="5" rx="1"/><rect x="13" y="10" width="8" height="11" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/></svg></div>
             <h3>Gemini fallback keeps clips ready</h3>
             <p>After three full-copy attempts and two title-only attempts, a selected clip gets a highlight-word title and the default hashtag description instead of being blocked for missing copy.</p>
             <span class="step-tag">METADATA RECOVERY</span>
           </article>
           <article class="workflow-step">
-            <span class="step-number">02</span>
+            <span class="step-number">03</span>
             <div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h13M4 12h10M4 18h7M18 3l3 3-3 3"/></svg></div>
             <h3>Activity logs are manageable</h3>
             <p>Copy or download the redacted Activity history, or clear it after confirmation without deleting clips, source recordings, or saved creator profiles.</p>
             <span class="step-tag">COPY · DOWNLOAD · CLEAR</span>
           </article>
           <article class="workflow-step">
-            <span class="step-number">03</span>
+            <span class="step-number">04</span>
             <div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></div>
             <h3>Speech VAD dependency is included</h3>
             <p>The installer validates ONNX Runtime wheel support before selecting Python. If Python 3.15 cannot install it, setup selects another compatible interpreter or installs app-local Python 3.14.10 so VAD is not silently dropped.</p>
             <span class="step-tag">ONNX RUNTIME</span>
           </article>
           <article class="workflow-step">
-            <span class="step-number">04</span>
+            <span class="step-number">05</span>
             <div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg></div>
             <h3>Zernio starts from internet time</h3>
             <p>Schedule and Auto schedule read current UTC time from Cloudflare and Google HTTPS Date headers, then add the configured queue interval once.</p>
             <span class="step-tag">TRUSTED TIME</span>
           </article>
           <article class="workflow-step">
-            <span class="step-number">05</span>
+            <span class="step-number">06</span>
             <div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 6v5c0 4.8-3 8-7 10-4-2-7-5.2-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg></div>
             <h3>Regional time is checked</h3>
             <p>Zernio receives local wall time and the device's IANA timezone. One verified time source is enough; no source or a disagreement over five seconds blocks scheduling. Retries keep the same instant.</p>
@@ -261,7 +268,7 @@
               <div class="folder-branch"><div><span>OUT</span> Rendered clips · Library/out</div><div><span>SRC</span> Live recordings · Library/src</div></div>
               <div class="folder-root folder-root-second"><span class="folder-icon">▰</span><strong>Creator profiles</strong><small>Settings and attribution</small></div>
             </div>
-            <div class="capability-copy"><h3>Organise creators, share media storage.</h3><p>Creator profiles keep channel-specific framing, output ratio, and caption appearance, and can watch recorded-VOD folders. AI and transcription settings are shared across creators and are configured in the AI provider and Transcription tabs inside Live Studio; local Hype Words can add phrase-based scoring without a hosted AI key. Rendered clips use Library/out; live source recordings use Library/src.</p></div>
+            <div class="capability-copy"><h3>Organise creators, share media storage.</h3><p>Creator profiles keep channel-specific framing, output ratio, and caption appearance, and can watch recorded-VOD folders. AI provider/model/credentials and transcription engine/model/language are configured once in the top-level AI Setup section and apply across all creators and local VODs. Local Hype Words can add phrase-based scoring without a hosted AI key. Rendered clips use Library/out; live source recordings use Library/src.</p></div>
           </article>
           <article class="capability">
             <div class="capability-index">03 / REVIEW</div><div class="capability-visual clip-visual">
@@ -293,8 +300,8 @@
         <div class="workflow-track" aria-label="Important StreamSnip AI product details">
           <article class="workflow-step"><span class="step-number">01</span><h3>Five-minute minimum</h3><p>Live capture is processed in 5–15 minute chunks. Five minutes is the minimum context window.</p><span class="step-tag">CAPTURE</span></article>
           <article class="workflow-step"><span class="step-number">02</span><h3>AI score threshold: 80</h3><p>Candidate moments are scored for hook, clarity, entertainment, payoff, and social potential using transcript evidence.</p><span class="step-tag">HIGHLIGHTS</span></article>
-          <article class="workflow-step"><span class="step-number">03</span><h3>One shared AI setup</h3><p>Gemini is the default provider. Configure the shared AI provider and Faster-Whisper language/model in Live Studio&#39;s AI provider and Transcription tabs. CUDA falls back to CPU INT8 when it fails; creator framing and captions stay profile-specific.</p><span class="step-tag">LIVE STUDIO</span></article>
-          <article class="workflow-step"><span class="step-number">04</span><h3>Review before delivery</h3><p>Invalid or missing AI metadata is held for manual review. Zernio supports Facebook, Instagram, and YouTube—not TikTok.</p><span class="step-tag">PUBLISHING</span></article>
+          <article class="workflow-step"><span class="step-number">03</span><h3>One shared AI setup</h3><p>Gemini is the default provider. Configure the AI provider/model/API key and Faster-Whisper engine/model/language in the top-level AI Setup section. These settings apply to every creator and local VOD; CUDA falls back to CPU INT8 when needed, while framing and captions stay profile-specific.</p><span class="step-tag">AI SETUP</span></article>
+          <article class="workflow-step"><span class="step-number">04</span><h3>Review before delivery</h3><p>Gemini copy uses three full-copy attempts, two title-only attempts, then a hook-word title and default hashtags; a Gemini metadata failure alone does not block a selected clip. Other provider failures or insufficient transcript context may require review. Zernio supports Facebook, Instagram, and YouTube—not TikTok.</p><span class="step-tag">PUBLISHING</span></article>
         </div>
         <div class="workflow-note"><span class="note-mark">&#8618;</span><strong>Shared media folders.</strong><span>Rendered clips are stored in Library/out. Live source recordings and capture chunks are stored in Library/src. Use the app's folder controls to open both locations; Settings also lets you open the source-recordings folder and choose whether temporary live chunks are deleted after processing. Creator profiles do not create separate media folders.</span></div>
       </div>
@@ -324,7 +331,7 @@
       <div class="closing-shell">
         <div class="closing-eyebrow"><span class="live-dot"></span> READY WHEN YOU ARE</div>
         <h2>Make the moment<br><em>worth keeping.</em></h2>
-        <p>Get StreamSnip AI 4.3.31 for Windows, follow the full setup guide, or read the refreshed README and release history.</p>
+        <p>Get StreamSnip AI 4.3.31 for Windows, configure your app-wide AI and transcription preferences in AI Setup, follow the full setup guide, or read the refreshed README and release history.</p>
         <div class="closing-actions"><a class="button button-primary button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest/download/StreamSnipAI-Setup.exe">Download for Windows <span aria-hidden="true">↗</span></a><a class="button button-outline button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest">View all releases <span aria-hidden="true">→</span></a></div>
       </div>
     </section>

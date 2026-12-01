@@ -94,7 +94,13 @@ jobs:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
           body: |
-            ## StreamSnip AI 4.3.20
+            ## StreamSnip AI 4.3.21
+
+            - Secured clip and thumbnail media routes with the app session token in both server implementations; the native WebView uses a host-only, HttpOnly, SameSite=Strict cookie for native video/image/range requests.
+            - Marked private clip and thumbnail responses `private, no-store` and authenticated GET/HEAD media probes.
+            - Prevented DNS-based SSRF and rebinding for hosted AI providers and Zernio: reject private/non-global resolutions, connect to validated IPs with hostname-based TLS verification, and reject cross-origin redirects.
+            - Required TLS 1.2 or newer with certificate and hostname verification; disabled environment proxies for protected outbound requests.
+            - Kept local Ollama/LAN HTTP support while rejecting link-local, multicast, reserved, unspecified, and public DNS targets.
 
             - Long VODs now process through temporary stream-copy checkpoints; completed clips are retained after later-chunk failures and the original VOD is preserved.
             - The FFmpeg segmenter pauses during each AI/render checkpoint and monitors temporary-disk reserve so a slow processing queue cannot fill the drive.

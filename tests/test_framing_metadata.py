@@ -3,6 +3,8 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import autoclip
 import post_metadata
@@ -56,6 +58,35 @@ class FramingAndMetadataTests(unittest.TestCase):
         times = [second for second, _score in picks]
         for first, second in zip(times, times[1:]):
             self.assertGreaterEqual(second - first, 60)
+
+    def test_engine_defines_only_one_rms_per_second_implementation(self):
+        import ast
+        source = Path(autoclip.__file__).read_text(encoding="utf-8")
+        module = ast.parse(source)
+        engine_class = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == "Engine")
+        definitions = [node for node in engine_class.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "rms_per_second"]
+        self.assertEqual(len(definitions), 1)
+
+    def test_rms_analysis_uses_temporary_disk_backed_audio_not_stdout_buffer(self):
+        engine = object.__new__(autoclip.Engine)
+        samples = autoclip.np.concatenate((
+            autoclip.np.full(8000, 0.5, dtype=autoclip.np.float32),
+            autoclip.np.full(4000, 1.0, dtype=autoclip.np.float32),
+        ))
+        def fake_ffmpeg_run(command, **kwargs):
+            output_path = Path(command[-1])
+            output_path.write_bytes(samples.tobytes())
+            self.assertTrue(kwargs.get("capture_output"))
+            self.assertTrue(kwargs.get("text"))
+            return SimpleNamespace(returncode=0, stderr="")
+        with patch.object(autoclip, "run", side_effect=fake_ffmpeg_run) as ffmpeg_run:
+            values = engine.rms_per_second("long-vod.mp4")
+        self.assertEqual(values.shape, (2,))
+        self.assertAlmostEqual(float(values[0]), 0.5, places=5)
+        self.assertAlmostEqual(float(values[1]), 1.0, places=5)
+        command = ffmpeg_run.call_args.args[0]
+        self.assertEqual(command[-4:], ["-f", "f32le", "-y", command[-1]])
+        self.assertNotEqual(command[-1], "-")
 
     def test_new_default_viral_score_floor_is_80(self):
         self.assertEqual(autoclip.clean_cfg({})["min_score"], 80)

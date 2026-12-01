@@ -10,6 +10,7 @@
 - Add regressions for language handling, VOD checkpoint offsets, CUDA/NVENC fallback, review gating, clip-index caching, and retryable API/UI states.
 - Native Quit avoids the WebView2 bridge teardown deadlock; the shell exits after backend shutdown completes, and single-instance launch protection remains active.
 - Pause the VOD stream-copy segmenter while each checkpoint is transcribed/rendered and check temporary-disk reserve during chunking, preventing an AI backlog from silently filling the temp drive.
+- Keep long-VOD RMS audio analysis disk-backed instead of buffering hours of decoded audio in RAM, and explicitly close the NumPy memory map before deleting its temporary file on Windows.
 
 ## [4.3.17] - 2026-12-01
 

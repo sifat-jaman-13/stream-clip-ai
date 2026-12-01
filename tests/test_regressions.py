@@ -2063,19 +2063,18 @@ class RegressionTests(unittest.TestCase):
         engines["creator_a"].stop.assert_called_once_with(force=False)
         engines["creator_b"].stop.assert_not_called()
 
-    def test_live_studio_keeps_focused_creator_ahead_of_first_active_capture(self):
+    def test_live_studio_keeps_valid_focused_creator_and_rejects_stale_pins(self):
         root = Path(__file__).resolve().parents[1]
         app_source = (root / "dashboard" / "src" / "App.tsx").read_text(encoding="utf-8")
-        line = next(
-            (item for item in app_source.splitlines() if "const selectedCreatorId =" in item),
-            "",
-        )
-        self.assertTrue(line, "Live Studio must derive a focused creator id.")
-        self.assertLess(
-            line.index("pinnedCreatorId"),
-            line.index("activeCaptureCreatorId"),
-            "A user's explicit creator selection must remain focused while another creator is already capturing.",
-        )
+        focus_source = (root / "dashboard" / "src" / "liveStudioState.ts").read_text(encoding="utf-8")
+        self.assertIn("resolveFocusedCreatorId(workspace.creators", app_source)
+        self.assertIn("pinnedId: pinnedCreatorId", app_source)
+        self.assertIn("activeId: activeCaptureCreatorId", app_source)
+        self.assertIn("const validIds = new Set(creators.map((creator) => creator.id));", focus_source)
+        self.assertIn("hints.pinnedId", focus_source)
+        self.assertIn("hints.activeId", focus_source)
+        self.assertIn("if (id && validIds.has(id)) return id;", focus_source)
+        self.assertIn("hints.settingsTarget", focus_source)
 
     def test_live_studio_exposes_multi_creator_capture_controls(self):
         root = Path(__file__).resolve().parents[1]

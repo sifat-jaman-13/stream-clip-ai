@@ -16,7 +16,9 @@
     solarized:"#f6f2e8","rose-graphite":"#211c20",ember:"#1d1a16",slate:"#20262d"
   };
   const media = window.matchMedia("(prefers-color-scheme: dark)");
+  const aliases = { odysseus: "odysseus-dark", odysseas: "odysseus-paper" };
   let choice = root.dataset.themeChoice || "studio-dark";
+  choice = aliases[choice] || choice;
   if (!names[choice]) choice = "studio-dark";
 
   const renderTheme = () => {

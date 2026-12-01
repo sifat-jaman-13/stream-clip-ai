@@ -54,7 +54,14 @@ html[data-theme="nord"] {
   --accent:#88c0d0;--accent-hover:#9bd2e0;--accent-soft:#334f5b;--accent-ink:#111;
   --success:#a3be8c;--warning:#ebcb8b;--danger:#bf616a;--info:#81a1c1;
 }
-html[data-theme="odysseas"] {
+html[data-theme="odysseus-dark"] {
+  color-scheme: dark;
+  --bg:#282c34;--surface:#1b2028;--surface-soft:#252c36;--surface-hover:#303946;--sidebar-bg:#171c24;
+  --ink:#f0f2f6;--body:#d0d7e1;--muted:#9cdef2;--border:#3b4655;--border-strong:#566477;
+  --accent:#e06c75;--accent-hover:#ee7e86;--accent-soft:#4a2932;--accent-ink:#111;
+  --success:#83c99a;--warning:#e6c178;--danger:#e06c75;--info:#9cdef2;
+}
+html[data-theme="odysseus-paper"] {
   color-scheme: light;
   --bg:#edf0ec;--surface:#fffefa;--surface-soft:#f5f6f2;--surface-hover:#e9ede8;--sidebar-bg:#142838;
   --ink:#172631;--body:#42515a;--muted:#58676c;--border:#d9dfd9;--border-strong:#c6d0c8;

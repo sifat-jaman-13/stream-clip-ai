@@ -12,7 +12,11 @@ def test_single_react_frontend_and_pywebview_host_are_the_packaged_ui():
     assert r'Source: "..\dashboard\dist\*"' in installer
     assert r'Source: "..\dist\StreamSnipAI\*"' in installer
     assert "StreamSnip.Desktop" not in installer
-    assert "odysseus-dark" in app
+    themes = (ROOT / "dashboard" / "src" / "theme.ts").read_text(encoding="utf-8")
+    assert "resolveThemeId, themes, type ThemeId" in app
+    assert 'id: "odysseus-dark"' in themes
+    assert 'id: "odysseus-paper"' in themes
+    assert themes.count('id: "') == 12
     assert 'label: "Bundled fonts"' in app
 
 
@@ -56,14 +60,37 @@ def test_fastapi_backend_script_invokes_its_main_entry_point():
     assert "\n    main()" in app
 
 
-def test_help_quick_start_matches_app_wide_ai_and_transcriber_settings():
+def test_live_studio_owns_shared_ai_and_transcriber_setup_and_help_matches():
     app = (ROOT / "dashboard" / "src" / "App.tsx").read_text(encoding="utf-8")
     help_page = app.split("function HelpPage", 1)[1].split("function AboutPage", 1)[0]
-    assert "Settings &gt; AI provider" in help_page
-    assert "Settings &gt; Transcriber model" in help_page
+    live_page = app.split("function LivePage", 1)[1].split("function ToolRow", 1)[0]
+    settings_page = app.split("function SettingsPage", 1)[1].split("function GeneralSettings", 1)[0]
+    user_guide = (ROOT / "docs" / "USER_GUIDE.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+
+    for tab in (
+        'id: "capture", label: "Capture"',
+        'id: "framing", label: "Framing"',
+        'id: "ai", label: "AI provider"',
+        'id: "transcription", label: "Transcription"',
+        'id: "captions", label: "Captions"',
+    ):
+        assert tab in live_page
+
+    assert '<AISettings workspace={workspace} />' in live_page
+    assert '<SpeechSettings workspace={workspace} />' in live_page
+    assert "<AISettings" not in settings_page
+    assert "<SpeechSettings" not in settings_page
+
+    assert "Live Studio &gt; AI provider" in help_page
+    assert "Live Studio &gt; Transcription" in help_page
+    assert "Live Studio > AI provider" in user_guide
+    assert "Live Studio > Transcription" in user_guide
+    assert "Live Studio > AI provider" in readme
+    assert "Live Studio > Transcription" in readme
+
     assert "five location presets" in help_page
     assert "Top, Upper third, Middle, Lower third, and Bottom" in help_page
-    assert "In the AI tab" not in help_page
     assert "four location presets" not in help_page
 
 

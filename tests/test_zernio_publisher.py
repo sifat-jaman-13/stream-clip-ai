@@ -2,7 +2,6 @@ import io
 import datetime as dt
 import json
 import urllib.error
-from urllib.parse import urlsplit
 
 import pytest
 import zernio_poster
@@ -597,7 +596,7 @@ def test_utc_now_accepts_one_verified_https_clock_when_the_other_is_unavailable(
             return self
 
     def fake_safe_urlopen(request, timeout):
-        if urlsplit(request.full_url).hostname == "www.cloudflare.com":
+        if request.full_url == "https://www.cloudflare.com/":
             return Response()
         raise OSError("network path unavailable")
 

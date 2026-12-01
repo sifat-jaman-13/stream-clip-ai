@@ -26,6 +26,7 @@ The goal is not to promise viral results or publish everything automatically. Th
 
 ### What's new in 4.3.31
 
+- **New app-wide AI Setup section:** configure the AI provider/model/API key and transcription engine/model/language once for the entire app. These settings apply to every saved creator, simultaneous capture, and local VOD; they are no longer creator-specific or located in Live Studio.
 - **Gemini fallback no longer blocks selected clips for missing descriptions:** retry full copy three times, then title-only twice. If both fail, use selected-highlight words as the title and #clip #reels #shorts as the description. A metadata outage alone does not force Manual Review.
 - **Creator-aware wording:** Gemini is told not to call the streamer “the player”; it uses an explicitly identified transcript name or the configured streamer handle.
 - **Activity log controls:** copy the complete redacted Activity log, download it, or clear it after confirmation. Clearing logs does not delete clips, source recordings, creator profiles, or credentials.
@@ -61,7 +62,7 @@ The native desktop shell runs as a single app instance, opens one embedded WebVi
 3. **Transcribe locally.** Faster-Whisper honors the selected language (`auto`, `en`, `bn`, etc.). CUDA is used when it works; a CUDA initialization/transcription failure retries on CPU INT8. Custom-command transcribers may use locale tags such as `en-US`.
 4. **Score moments with AI.** The configured provider scores transcript candidates from 0–100 using hook, cold-viewer clarity, entertainment, payoff, and social potential. The default minimum score is **80**.
 5. **Create the clip.** The selected moment is rendered with the creator's framing and caption settings using FFmpeg.
-6. **Generate and validate post copy.** The AI writer creates a clip-specific title and description. Unusable or failed metadata is marked for manual review; it is not silently replaced with generic finished copy.
+6. **Generate and validate post copy.** The AI writer creates a clip-specific title and description. Gemini gets three full title-and-description attempts, followed by two title-only attempts. If Gemini still cannot provide usable copy, the selected highlight's hook words become the title and the description defaults to #clip #reels #shorts. A Gemini metadata failure alone does not block an otherwise selected clip; other provider failures or insufficient transcript context can still require manual review.
 7. **Review and publish.** Inspect the MP4 and its metadata in Clip Library. Publish or schedule through Zernio only when the clip is ready.
 
 The Dashboard also reflects the independent Live Studio creator workers: the Capture status card, session timer, and in-session clip/chunk counts update from active creator captures instead of relying only on the legacy single-session status. With multiple creators active, the Dashboard aggregates their clip/chunk counts and times the session from the earliest active source. Active creators are prioritized in the Creator activity panel even when many saved profiles exist, and switching workspaces resets the page scroll to keep the heading and summary cards visible.
@@ -94,7 +95,7 @@ AI provider/model and Faster-Whisper transcription settings are **application-wi
 
 ### AI providers and defaults
 
-- **Google Gemini** is the first-run default. Choose a Gemini model in **AI Setup > AI provider** and use **Test provider**; the engine retries and can fall back across models available to your API key when a model is temporarily unavailable. Model availability depends on Google and your API key.
+- **Google Gemini** is the first-run default. Choose a Gemini model in **AI Setup > AI provider** and use **Test provider**. The last successful Gemini model is tried first on later jobs; another available model is tried only after a failure. Copy generation retries three times for title plus description, then twice for title-only. If all Gemini copy attempts fail, the selected highlight words are used as the title and #clip #reels #shorts as the description. Model availability depends on Google and your API key.
 - **Ollama** runs through your local Ollama service and requires an installed model.
 - **Hugging Face** and a **custom OpenAI-compatible API** are additional configurable providers.
 - **Built-in Hook Words** is the offline option: local phrase matching helps rank moments without a hosted AI key. It is not equivalent to generative AI copywriting.
@@ -117,7 +118,7 @@ The scoring rubric considers:
 
 Shouting, profanity, repeated words, and generic hype do not earn a high score by themselves. Quiet, clever, or story-driven moments can still be strong candidates. The default threshold is **80**, and you can adjust it in Live Studio.
 
-The selected score and editorial reason are supplied to the metadata writer when a generative provider is selected. Built-in Hook Words mode uses its strongest matched phrase as the title and a conservative transcript-based description. Generated copy is checked for relevance and transcript grounding. If the provider fails or the copy does not pass validation, the clip is marked for manual review and held back from publishing until approved. A review marker is a safety state, not a claim that the metadata is ready.
+The selected score and editorial reason are supplied to the metadata writer when a generative provider is selected. Built-in Hook Words mode uses its strongest matched phrase as the title and a conservative transcript-based description. Generated copy is checked for relevance and transcript grounding. Gemini has a dedicated recovery path: three full-copy attempts, two title-only attempts, then a hook-word title with #clip #reels #shorts as the description. A Gemini metadata failure by itself does not send an otherwise selected clip to Manual Review. Other provider failures, missing/insufficient transcript context, or copy that cannot be safely grounded may still require manual review. A review marker is a safety state, not a claim that the metadata is ready.
 
 ## Install on Windows
 

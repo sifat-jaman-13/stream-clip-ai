@@ -3,25 +3,56 @@ import type { Creator, DashboardState } from "./types";
 declare global {
   interface Window {
     __STREAMSNIP_TOKEN__?: string;
+    pywebview?: {
+      api?: {
+        get_session_token?: () => Promise<string>;
+        close_window?: () => Promise<boolean>;
+      };
+    };
   }
 }
 
 let tokenPromise: Promise<string> | null = null;
 
+async function waitForNativeSessionBridge(): Promise<(() => Promise<string>) | null> {
+  const current = window.pywebview?.api?.get_session_token;
+  if (current) return current.bind(window.pywebview?.api);
+  const nativeExpected = new URLSearchParams(window.location.search).get("native") === "1";
+  if (!window.pywebview && !nativeExpected) return null;
+  await new Promise<void>((resolve) => {
+    const finish = () => resolve();
+    window.addEventListener("pywebviewready", finish, { once: true });
+    window.setTimeout(finish, 5000);
+  });
+  const ready = window.pywebview?.api?.get_session_token;
+  return ready ? ready.bind(window.pywebview?.api) : null;
+}
+
 async function getToken(): Promise<string> {
   if (window.__STREAMSNIP_TOKEN__) return window.__STREAMSNIP_TOKEN__;
   if (!tokenPromise) {
-    tokenPromise = fetch("/api/session", { cache: "no-store", headers: { "X-Requested-With": "StreamSnipAI" } })
-      .then(async (response) => {
-        if (!response.ok) throw new Error("Could not establish a local app session.");
-        const payload = (await response.json()) as { token: string };
-        window.__STREAMSNIP_TOKEN__ = payload.token;
-        return payload.token;
-      })
-      .catch((reason) => {
-        tokenPromise = null;
-        throw reason;
+    tokenPromise = (async () => {
+      const nativeBootstrap = await waitForNativeSessionBridge();
+      if (nativeBootstrap) {
+        const token = await nativeBootstrap();
+        if (!token) throw new Error("Could not establish the native app session.");
+        window.__STREAMSNIP_TOKEN__ = token;
+        return token;
+      }
+      // Browser-only development is supported on non-Windows platforms. The
+      // packaged Windows app must obtain its token through the native bridge.
+      const response = await fetch("/api/session", {
+        cache: "no-store",
+        headers: { "X-Requested-With": "StreamSnipAI" },
       });
+      if (!response.ok) throw new Error("Could not establish a local app session.");
+      const payload = (await response.json()) as { token: string };
+      window.__STREAMSNIP_TOKEN__ = payload.token;
+      return payload.token;
+    })().catch((reason) => {
+      tokenPromise = null;
+      throw reason;
+    });
   }
   return tokenPromise;
 }
@@ -238,8 +269,6 @@ const actionLabels: Record<string, string> = {
   "/api/creators/start-many": "Start selected creator captures",
   "/api/creators/stop-many": "Stop selected creator captures",
   "/api/creators/stop-capture": "Stop creator capture",
-  "/api/creators/watch-vods": "Start VOD folder watch",
-  "/api/creators/stop-vod-watch": "Stop VOD folder watch",
   "/api/delete": "Delete clip",
   "/api/delete_many": "Delete selected clips",
   "/api/delete_all": "Delete clips",
@@ -258,6 +287,10 @@ const quietSuccessPaths = new Set([
   "/api/quit", // The shutdown overlay is the success feedback for this action.
   "/api/window/open",
   "/api/window/closing",
+  "/api/publishing/accounts", // Account refresh is a read operation.
+  "/api/publishing/account", // Connection toggles update UI state directly.
+  "/api/publishing/disconnect", // Disconnect state is reflected in Publisher.
+  "/api/publishing/sync-posts", // Sync reports its own result in the page.
 ]);
 
 export function notifyApp(tone: AppToastTone, title: string, message = "") {
@@ -336,14 +369,15 @@ export async function apiPost<T>(path: string, body: unknown = {}): Promise<T> {
   }
 
   if (!quietSuccessPaths.has(path)) {
-    const message = path.startsWith("/api/publishing/")
+    const queuedPublishing = ["/api/publishing/publish", "/api/publishing/publish-one"].includes(path);
+    const message = queuedPublishing
       ? "Queued by the local engine. Check Activity for the final per-platform result."
       : path === "/api/start"
         ? "The capture engine accepted the start request."
         : path === "/api/stop"
           ? "The capture engine accepted the stop request."
           : "Completed successfully.";
-    notifyApp("success", label + " accepted", message);
+    notifyApp("success", label + (queuedPublishing ? " queued" : " completed"), message);
   }
   if (shouldReportSuccess) reportClientAction(token, "info", path, label + " accepted by the local API.");
   return payload as T;

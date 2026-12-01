@@ -5,6 +5,7 @@ import urllib.parse
 
 from ai_highlights import (
     AIProviderError, _extract_json, _json_request, ollama_models,
+    _ollama_generation_models,
     _gemini_available_models, _gemini_cache_id, _GEMINI_ACTIVE_CACHE,
     _GEMINI_MODEL_CACHE, _GEMINI_CACHE_IDS_LOCK,
     GEMINI_ATTEMPTS_PER_MODEL, RETIRED_GEMINI_MODELS,
@@ -95,7 +96,7 @@ def build_copy_prompt(transcript, creator_credit="", correction="", viral_score=
         "- Do not turn one complaint about NPCs driving into someone into repeated collisions, a crash, damage, or a series of impacts.\n"
         "- Do not infer a chase, being followed, a kiss, a confrontation, a win/loss, or any plot event unless the transcript or highlight reason explicitly establishes it. A playful line is not proof that the corresponding action happened.\n"
         "- Avoid empty clickbait and headlines that merely say something was crazy or unexpected.\n\n"
-        "DESCRIPTION — write ONE short, natural sentence (8–20 words preferred; 25 words maximum). "
+        "DESCRIPTION — write ONE short, natural sentence of 10–25 words total. "
         "Explain the selected moment clearly and naturally. Keep it punchy; do not pad it or repeat the title.\n"
         "- Do NOT copy the transcript as the description or turn it into a transcript dump.\n"
         "- Never quote a garbled, fragmentary, or nonsensical ASR phrase. A short spoken quote is optional only when it adds value; if used, copy it VERBATIM and CONTIGUOUSLY "
@@ -222,6 +223,10 @@ def _provider_response(prompt, config, log=lambda _message: None):
                     retryable = bool(exc.retryable or exc.quota)
                     if not retryable:
                         raise
+                    if exc.quota:
+                        if callable(log):
+                            log("Gemini copy quota/rate limit reached; stopping model rotation immediately and keeping this clip in Manual Review.")
+                        raise
                     detail = str(exc).lower()
                     model_unavailable = "http 404" in detail or (
                         "http 400" in detail and any(term in detail for term in (
@@ -248,11 +253,20 @@ def _provider_response(prompt, config, log=lambda _message: None):
         raise last_error or AIProviderError("Gemini did not return the required title and description.")
     if provider == "ollama":
         base = str(config.get("ollama_url", "http://127.0.0.1:11434")).rstrip("/")
-        models = ollama_models(base)
+        models = config.get("_ollama_model_list")
+        if not isinstance(models, list):
+            models = ollama_models(base)
+            config["_ollama_model_list"] = list(models)
+        models = _ollama_generation_models(models)
+        if not models:
+            raise AIProviderError("Ollama has no installed text-generation models; embedding-only models cannot write metadata.")
         selected = str(config.get("ollama_model", "")).strip()
-        model = selected if selected in models else (models[0] if models else "")
-        if not model:
-            raise AIProviderError("Ollama has no installed models.")
+        if selected and selected not in models:
+            raise AIProviderError(
+                f"Configured Ollama model '{selected}' is not installed or is not a text-generation model. "
+                "Select an installed chat/generation model in AI settings."
+            )
+        model = selected or models[0]
         if callable(log):
             log(f"Generating clip metadata locally with Ollama model {model}.")
         data = _json_request(base + "/api/generate", {
@@ -389,17 +403,20 @@ def _fallback_title_case(value):
             result.append(word)
             continue
         lower = core.lower()
-        converted = lower if index and lower in small else lower[0].upper() + lower[1:]
+        acronym_plural = core.isalpha() and core.endswith("s") and 2 <= len(core[:-1]) <= 5 and core[:-1].isupper() and not any(ch.lower() in "aeiou" for ch in core[:-1])
+        common_shouted_words = {"my", "oh", "he", "we", "to", "is", "it", "us", "no", "up", "do", "go", "so", "you", "are", "was", "the", "this", "that", "his", "her", "not"}
+        acronym = core.isalpha() and core.isupper() and 2 <= len(core) <= 4 and core.lower() not in common_shouted_words and not any(ch.lower() in "aeiou" for ch in core)
+        if acronym or acronym_plural:
+            converted = core
+        else:
+            converted = lower if index and lower in small else lower[0].upper() + lower[1:]
         result.append(word.replace(core, converted, 1))
-    title = " ".join(result)
-    title = title.replace("Npcs", "NPCs").replace("Gta", "GTA")
-    return title
+    return " ".join(result)
 
 
 def _correct_common_asr_terms(value):
-    text = str(value or "")
-    # Whisper sometimes collapses "Grand Prix" into a single phonetic token.
-    return re.sub(r"\bgrompre\b", "Grand Prix", text, flags=re.I)
+    """Preserve the actual transcript; avoid streamer/game-specific ASR rewrites."""
+    return str(value or "")
 
 
 def _clean_title(value):
@@ -438,11 +455,11 @@ def _clean_description(value):
 
 
 def _validate_description_length(description):
-    """Keep generated post descriptions short enough for a clean social caption."""
+    """Require a concise caption whose limits match the structure validator."""
     word_count = len(re.findall(r"\b[\w'-]+\b", str(description or "")))
-    if word_count < 5 or word_count > 25:
+    if word_count < 10 or word_count > 25:
         raise AIProviderError(
-            f"The description must be one short sentence of 5–25 words; received {word_count}."
+            f"The description must be one short sentence of 10–25 words; received {word_count}."
         )
 
 
@@ -458,18 +475,19 @@ def _validate_description_structure(description):
                 "The opening quote is a transcript dump; use one short verbatim line of at most 15 words."
             )
         follow_up = parts[1].strip() if len(parts) == 2 else ""
-        word_count = len(follow_up.split())
-        if word_count < 10 or word_count > 50:
+        total_words = len(re.findall(r"\b[\w'-]+\b", text))
+        follow_up_words = len(re.findall(r"\b[\w'-]+\b", follow_up))
+        if total_words < 10 or total_words > 25 or follow_up_words < 5:
             raise AIProviderError(
-                "AI description needs a complete explanatory sentence after the optional quote."
+                "AI description must total 10–25 words, including a quote, with at least 5 explanatory words."
             )
         if not re.search(r"[.!?](?:\s|$)", follow_up):
             raise AIProviderError("AI description's explanatory sentence is incomplete.")
     else:
-        word_count = len(text.split())
-        if word_count < 10 or word_count > 70:
+        word_count = len(re.findall(r"\b[\w'-]+\b", text))
+        if word_count < 10 or word_count > 25:
             raise AIProviderError(
-                "AI description must be a complete original explanation of 10-70 words."
+                "AI description must be one complete original sentence of 10-25 words."
             )
         if not re.search(r"[.!?](?:\s|$)", text):
             raise AIProviderError("AI description must contain a complete sentence.")
@@ -529,6 +547,12 @@ def _selected_anchor_terms(transcript, limit=10):
         "hate", "bro", "we", "love", "into", "car", "cars", "right", "here", "court", "that", "day", "let", "easy", "mustnt", "mustn't", "ficking", "bulls", "anything", "slip", "stream", "ill", "i'll", "dont", "don't", "can't", "that's", "one's", "fucking", "fuck", "shit", "embarrass",
         "y'all", "should", "buy", "embarrassed",
     }
+    # These are concrete clip subjects, not filler. Older creator-specific
+    # filtering removed them from every transcript and weakened grounding.
+    stop.difference_update({
+        "car", "cars", "court", "bulls", "ficking", "slip", "stream",
+        "embarrassed", "embarrass", "god", "fucking", "fuck", "shit",
+    })
     result = []
     seen = set()
     for word in re.findall(r"[A-Za-z0-9]+(?:[-'][A-Za-z0-9]+)*", _correct_common_asr_terms(transcript)):
@@ -609,16 +633,6 @@ def _validate_transcript_grounding(title, description, transcript, highlight_rea
             "The title used a generic clickbait template instead of naming the specific clip moment."
         )
 
-    if re.search(r"\bslipstream\s+slip\b", title_lower):
-        raise AIProviderError("The title repeats a fragment of the word Slipstream; write a clean headline.")
-
-    if (
-        "counting down" in title_lower
-        and re.search(r"\bone[, ]+two[, ]+three\b", source)
-        and "counting down" not in source
-    ):
-        raise AIProviderError("The title reverses the count spoken in the selected clip.")
-
     title_tokens = _grounding_tokens(title)
     if not title_tokens.intersection(selected_tokens):
         raise AIProviderError(
@@ -635,77 +649,41 @@ def _validate_transcript_grounding(title, description, transcript, highlight_rea
             f"The title does not contain at least {minimum_title_anchors} concrete details supported by this clip's transcript."
         )
 
-    unsupported_claims = {
-        "rare", "stole", "steal", "stolen", "robbed", "robs", "robbery",
-        "destroyed", "destroy", "murdered", "murder", "exposed", "caught",
-        "legendary", "world-record", "first-ever", "biggest", "fastest",
-        "crash", "crashed", "accident", "incident", "installed", "installation",
-        "attached", "fitted", "exploded", "explosion", "burned", "burnt", "smashed",
-        "wrecked", "item", "consequence", "devastating",
-        "malfunction", "malfunctioning", "malfunctioned", "mechanical",
-        "enemy", "enemies", "opponent", "opponents", "opposition", "looting", "loot", "gear",
-        "embarrassed", "chaos", "chaotic", "mayhem", "intense", "frantic", "dramatic", "shootout",
-        "recover", "recovered", "recovery", "stranded", "rescued", "rescue",
-    }
-    output_words = set(re.findall(r"[a-z0-9-]+", (title_lower + " " + str(description or "").lower())))
-    source_words = set(re.findall(r"[a-z0-9-]+", source))
-    unsupported = (output_words & unsupported_claims) - source_words
-    if unsupported:
-        raise AIProviderError(
-            "AI copy introduced unsupported details: " + ", ".join(sorted(unsupported)) + "."
-        )
-
-    quoted = re.match(r'^\s*[“"](.+?)[”"]', str(description or ""), flags=re.S)
-    if quoted:
-        quote_words = " ".join(re.findall(r"[a-z0-9']+", quoted.group(1).lower()))
+    description_text = str(description or "").lstrip()
+    opening_quote = description_text[:1]
+    quote_pairs = {chr(0x22): chr(0x22), chr(0x201C): chr(0x201D), chr(0x2018): chr(0x2019)}
+    if opening_quote in quote_pairs:
+        closing_quote = quote_pairs[opening_quote]
+        quote_body = description_text[1:].split(closing_quote, 1)
+        if len(quote_body) != 2:
+            raise AIProviderError("The opening quote is not closed.")
+        quote_words = " ".join(re.findall(r"[a-z0-9']+", quote_body[0].lower()))
         if len(quote_words.split()) < 4 or quote_words not in source:
             raise AIProviderError(
                 "The opening quote is not a verbatim, contiguous line from the clip transcript."
             )
 
-    description_lower = str(description or "").lower()
-    inferred_phrases = (
-        "screen", "shield", "reveal", "avoid seeing", "close eye", "keeping an eye",
-        "frantically", "desperately", "urgently", "to prevent", "so she can", "so he can",
-        "trying to hide", "tries to hide", "trying to protect", "tries to protect",
-        "complies", "complying", "keeping her eyes", "eyes off", "off the scene", "large group", "items",
-        "secret", "mystery", "tally", "maintain the", "manages to", "attempts to",
-        "scavenging", "stunned to find", "scrambles to collect", "upgrade his loadout",
-        "scattered on the ground", "overwhelming number of enemies", "turns gruesome",
-        "tense cinematic", "chaos of the encounter", "race kicks off", "crowd the track",
-        "frantic scramble", "total disaster", "aggressive ai drivers", "constant collisions",
-        "chaotic traffic", "takes a turn for the worse", "looting for gear",
-        "number's cool", "number is cool", "slipstream slip",
-        "poor moderation", "keep things running smoothly", "tension peaks",
-        "tense moment of realization", "immediate action", "reacts instantly",
-        "embarrassed state", "state of the match", "overcome the embarrassed",
-        "too many enemies", "enemies nearby", "opponents", "police activity",
-        "empty streets", "absence of police", "nearby enemies", "situation escalates",
-        "counting down", "tension breaks", "high-energy sequence", "sequence of anticipation",
-    )
-    unsupported_inference = [phrase for phrase in inferred_phrases
-                             if phrase in description_lower and phrase not in source]
-    if unsupported_inference:
-        raise AIProviderError(
-            "The description inferred an unstated visual detail or motive: "
-            + ", ".join(unsupported_inference) + ". Describe only what the transcript establishes."
-        )
-
     parts = [part.strip() for part in str(description or "").split("\n\n") if part.strip()]
     explanation = parts[-1] if len(parts) > 1 else (parts[0] if parts else "")
     explanation_tokens = _grounding_tokens(explanation)
-    if len(explanation_tokens.intersection(source_tokens)) < 2:
+    grounded_description_tokens = explanation_tokens.intersection(source_tokens)
+    if len(grounded_description_tokens) < 2:
         raise AIProviderError(
-            "The description is too generic or does not explain at least two details supported by this clip."
+            "The description is too generic or does not explain at least two transcript details supported by this clip."
+        )
+    unsupported_description_tokens = explanation_tokens - source_tokens
+    if explanation_tokens and len(unsupported_description_tokens) / len(explanation_tokens) > 0.65:
+        raise AIProviderError(
+            "Too much of the description is unsupported by the transcript; rewrite it with more source evidence."
         )
 
-    # Require multiple exact details from the selected beat across the description.
-    # Surrounding context can clarify setup, but cannot replace the clip's subject.
+    # Surrounding context may clarify setup, but the selected moment must still
+    # contribute at least two concrete details to the description.
     description_anchors = explanation_tokens.intersection(selected_tokens)
-    if len(description_anchors) < 3:
+    if len(description_anchors) < 2:
         raise AIProviderError(
             "The description does not use enough exact evidence from the selected clip. "
-            "Name at least three concrete details from the selected moment."
+            "Name at least two concrete details from the selected moment."
         )
 
     generic_phrases = (
@@ -825,11 +803,12 @@ def _generate_valid_copy(transcript, creator_credit, config, log, provider_label
     last_error = None
     provider = str(config.get("provider", "")).strip().lower()
     max_generations = 3
+    generation_attempt = 0
     # Give each model one corrected quality attempt before excluding it.
     quality_failures = {}
     config.pop("_gemini_copy_excluded_models", None)
     config.pop("_gemini_copy_models", None)
-    for generation_attempt in range(max_generations):
+    while generation_attempt < max_generations:
         prompt = build_copy_prompt(
             transcript, creator_credit, correction=correction,
             viral_score=viral_score, highlight_reason=highlight_reason,
@@ -903,6 +882,7 @@ def _generate_valid_copy(transcript, creator_credit, config, log, provider_label
                         f"AI post copy did not pass the quality/grounding checks; "
                         f"requesting corrected version {generation_attempt + 2}/{max_generations} ({exc})."
                     )
+                generation_attempt += 1
                 continue
             raise
         if callable(log):
@@ -919,6 +899,17 @@ def _generate_valid_copy(transcript, creator_credit, config, log, provider_label
 def generate_social_copy(transcript, creator_credit, config, log=lambda _message: None,
                          viral_score=None, highlight_reason="", context_transcript=""):
     transcript = re.sub(r"\s+", " ", str(transcript or "")).strip()
+    context_transcript = re.sub(r"\s+", " ", str(context_transcript or "")).strip()[:18000]
+    evidence_transcript = (transcript + " " + context_transcript).strip()
+    config = dict(config or {})
+    provider = str(config.get("provider", "gemini")).strip().lower()
+    if provider == "hooks":
+        result = build_hook_word_copy(
+            evidence_transcript, creator_credit, hook_terms=config.get("hook_terms", ())
+        )
+        if callable(log):
+            log("Generated an offline hook-word title and transcript-grounded description; manual review is required.")
+        return result
     if not transcript:
         result = build_transcript_fallback("", creator_credit, highlight_reason)
         result["provider"] = "built-in fallback"
@@ -926,8 +917,6 @@ def generate_social_copy(transcript, creator_credit, config, log=lambda _message
         if callable(log):
             log("No usable speech transcript; added safe default title and description. Manual review is required.")
         return result
-    context_transcript = re.sub(r"\s+", " ", str(context_transcript or "")).strip()[:18000]
-    evidence_transcript = (transcript + " " + context_transcript).strip()
     transcript_word_count = len(re.findall(r"[A-Za-z0-9']+", evidence_transcript))
     if transcript_word_count < 10:
         transcript_anchors = _grounding_tokens(evidence_transcript)
@@ -938,8 +927,6 @@ def generate_social_copy(transcript, creator_credit, config, log=lambda _message
             if callable(log):
                 log("Speech context is limited; using conservative fallback copy. Manual review is required.")
             return result
-    config = dict(config or {})
-    provider = str(config.get("provider", "gemini")).strip().lower()
     try:
         return _generate_valid_copy(
             transcript, creator_credit, config, log, provider,

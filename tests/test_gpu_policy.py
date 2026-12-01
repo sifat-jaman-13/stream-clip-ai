@@ -11,25 +11,24 @@ class GpuFirstPolicyTests(unittest.TestCase):
              patch.object(autoclip, "cuda_device_count", return_value=1):
             self.assertEqual(autoclip.preferred_speech_device(), "cuda")
 
-    def test_nvidia_gpu_without_working_cuda_never_silently_uses_cpu(self):
+    def test_nvidia_gpu_without_working_cuda_falls_back_to_cpu(self):
         with patch.object(autoclip, "nvidia_gpu_present", return_value=True), \
              patch.object(autoclip, "cuda_device_count", return_value=0):
-            with self.assertRaisesRegex(RuntimeError, "CPU fallback is disabled"):
-                autoclip.preferred_speech_device()
+            self.assertEqual(autoclip.preferred_speech_device(), "cpu")
 
     def test_cpu_is_selected_only_when_no_nvidia_gpu_is_present(self):
         with patch.object(autoclip, "nvidia_gpu_present", return_value=False), \
              patch.object(autoclip, "cuda_device_count", return_value=0):
             self.assertEqual(autoclip.preferred_speech_device(), "cpu")
 
-    def test_nvenc_failure_on_a_detected_nvidia_gpu_is_an_error_not_cpu_fallback(self):
+    def test_nvenc_failure_on_a_detected_nvidia_gpu_selects_software_encoding(self):
         old_nvenc = autoclip._nvenc
         autoclip._nvenc = None
         try:
             with patch.object(autoclip, "nvidia_gpu_present", return_value=True), \
                  patch.object(autoclip, "run", return_value=SimpleNamespace(returncode=1)):
-                with self.assertRaisesRegex(RuntimeError, "CPU video encoding is disabled"):
-                    autoclip.has_nvenc()
+                self.assertFalse(autoclip.has_nvenc())
+                self.assertIn("libx264", autoclip.render_encoder_args({"capture_bitrate_kbps": 8000}))
         finally:
             autoclip._nvenc = old_nvenc
 

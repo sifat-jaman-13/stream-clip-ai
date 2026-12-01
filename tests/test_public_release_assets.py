@@ -193,7 +193,9 @@ class PublicReleaseAssetTests(unittest.TestCase):
         self.assertIn('"/api/install_app_update"', handler)
         self.assertIn('"/api/quit"', handler)
         self.assertIn("release.can_install", handler)
-        self.assertIn("SHA-256 checksum", handler)
+        self.assertIn("SHA-256", app)
+        self.assertIn("update-confirm-dialog", app)
+        self.assertNotIn("window.confirm", handler)
         self.assertIn("pending_restart", handler)
         self.assertIn("Check & install update", app)
 

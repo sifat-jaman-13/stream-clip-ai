@@ -53,7 +53,7 @@ def constant_time_text_equal(supplied, expected):
     return secrets.compare_digest(left, right)
 
 
-APP_VERSION = "4.3.27"
+APP_VERSION = "4.3.28"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -228,7 +228,50 @@ def cuda_device_count():
         return 0
 
 _nvidia_gpu_cache = None
+_gpu_available_cache = None
 _cuda_hwaccel_cache = None
+
+
+def gpu_available():
+    """Detect an enabled Windows display adapter before selecting an inference backend."""
+    global _gpu_available_cache
+    if _gpu_available_cache is not None:
+        return _gpu_available_cache
+    if os.name == "nt":
+        powershell = shutil.which("powershell.exe") or str(
+            pathlib.Path(os.environ.get("SystemRoot", r"C:\Windows")) /
+            "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+        )
+        try:
+            probe = subprocess.run(
+                [powershell, "-NoProfile", "-NonInteractive", "-Command",
+                 "@(Get-CimInstance Win32_VideoController -ErrorAction Stop | Where-Object { $_.PNPDeviceID -notmatch '^ROOT' -and $_.Status -ne 'Error' }).Count"],
+                capture_output=True, text=True, timeout=8,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            _gpu_available_cache = (
+                probe.returncode == 0 and
+                int((probe.stdout or "0").strip() or "0") > 0
+            )
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            _gpu_available_cache = False
+        if not _gpu_available_cache:
+            nvidia_smi = shutil.which("nvidia-smi")
+            if nvidia_smi:
+                try:
+                    fallback = subprocess.run(
+                        [nvidia_smi, "-L"], capture_output=True, text=True, timeout=6,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    )
+                    _gpu_available_cache = (
+                        fallback.returncode == 0 and
+                        bool(re.search(r"(?im)^GPU\s+\d+\s*:", fallback.stdout or ""))
+                    )
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+    else:
+        _gpu_available_cache = cuda_device_count() > 0
+    return _gpu_available_cache
 
 
 def nvidia_gpu_present():
@@ -273,7 +316,11 @@ def nvidia_gpu_present():
 
 
 def preferred_speech_device():
-    """Prefer CUDA when CTranslate2 can use it; otherwise fall back to CPU."""
+    """Probe hardware first; use NVIDIA CUDA only when the adapter and runtime both work."""
+    if not gpu_available():
+        return "cpu"
+    if not nvidia_gpu_present():
+        return "cpu"
     return "cuda" if cuda_device_count() > 0 else "cpu"
 
 

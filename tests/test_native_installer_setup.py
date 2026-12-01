@@ -77,15 +77,22 @@ class DesktopShellInstallerTests(unittest.TestCase):
         requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
         self.assertIn("Install-StreamSnipDependencies $runtimePython $requirements $python.Version", setup)
         self.assertIn("Test-StreamSnipDependencyConsistency $runtimePython $python.Version", setup)
+        self.assertIn("find_spec(x) for x in ('numpy','faster_whisper','onnxruntime'", setup)
+        self.assertIn("import numpy, faster_whisper, onnxruntime", setup)
         self.assertIn("Ensure-SpeechModels $runtimePython $speechModelRoot", setup)
         self.assertIn('$speechModelRoot = if ($DesktopShell)', setup)
         self.assertIn('Join-Path $logRoot "Library\\models"', setup)
         self.assertIn("is_valid_model(destination)", setup)
         self.assertIn("ctranslate2.get_cuda_device_count()", setup)
         self.assertIn("CUDA runtime is ready for Whisper inference.", setup)
-        self.assertIn("An NVIDIA GPU is installed, but CTranslate2 cannot initialize CUDA.", setup)
-        self.assertIn("nvidia-cublas-cu12", requirements)
-        self.assertIn("nvidia-cuda-runtime-cu12", requirements)
+        self.assertIn("CUDA initialization failed; Whisper will use CPU INT8.", setup)
+        self.assertNotIn("throw \"An NVIDIA GPU is installed, but CTranslate2 cannot initialize CUDA", setup)
+        self.assertIn("$gpuAdapters = @(", setup)
+        self.assertLess(setup.index("$gpuAdapters = @("), setup.index("Find-SupportedPython $requirements"))
+        self.assertNotIn("nvidia-cublas-cu12", requirements)
+        pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn("nvidia-cublas-cu12", pyproject)
+        self.assertIn("nvidia-cuda-runtime-cu12", pyproject)
         self.assertIn("function Test-CudaWheelFiles", setup)
         self.assertIn("function Repair-CudaWheelDependencies", setup)
         self.assertIn("WHISPER_RUNTIME_SMOKE_PASS", setup)
@@ -127,7 +134,8 @@ class DesktopShellInstallerTests(unittest.TestCase):
 
         # The actual runtime still has isolated site-packages, but pip is copied
         # from the exact base interpreter instead of using ensurepip or pip --python.
-        self.assertIn('@("-m", "venv", "--without-pip", $runtime)', runtime_creation)
+        self.assertIn("New-StreamSnipVirtualEnvironment $python $runtime", runtime_creation)
+        self.assertIn("function New-StreamSnipVirtualEnvironment", setup)
         self.assertIn('& $runtimePython -m pip --version 2>$null | Out-Null', setup)
         self.assertIn("The existing StreamSnip AI runtime is missing pip; it will be rebuilt.", setup)
         self.assertNotIn('-m pip install --upgrade pip', setup)
@@ -233,6 +241,31 @@ class DesktopShellInstallerTests(unittest.TestCase):
         self.assertNotIn("Optional VAD's ONNX Runtime is omitted", consistency)
         self.assertIn("Test-PythonDependencyCompatibility $python $requirements", runtime_reuse)
         self.assertIn("Find-SupportedPython $requirements", setup)
+
+    def test_private_python_fallback_uses_verified_embeddable_runtime_and_virtualenv(self):
+        root = Path(__file__).resolve().parents[1]
+        setup = (root / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")
+        install = setup.split("function Install-PythonStable", 1)[1].split(
+            "function Invoke-Python", 1
+        )[0]
+        venv = setup.split("function New-StreamSnipVirtualEnvironment", 1)[1].split(
+            "function Install-PythonStable", 1
+        )[0]
+        self.assertIn("python-3.14.10-embed-amd64.zip", install)
+        self.assertIn("90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159", install)
+        self.assertIn("python314._pth", install)
+        self.assertIn("Lib\\site-packages", install)
+        self.assertIn("import site", install)
+        self.assertIn("get-pip.py", install)
+        self.assertIn("356e0d0de21cdc348c3394084d90939b85e4246c4d14c76aee6ca4f46646ea98", install)
+        self.assertIn("pip==26.3", install)
+        self.assertIn("virtualenv==21.15.14", install)
+        self.assertIn("Test-PythonDependencyCompatibility", install)
+        self.assertIn("find_spec('venv')", venv)
+        self.assertIn("find_spec('virtualenv')", venv)
+        self.assertIn('"--no-seed"', venv)
+        self.assertIn("New-StreamSnipVirtualEnvironment $python $runtime", setup)
+        self.assertNotIn("Clear-StalePythonRegistration", setup)
 
     def test_mobile_menu_escape_restores_focus_to_its_toggle(self):
         script = (ROOT / "docs" / "assets" / "site.js").read_text(encoding="utf-8")

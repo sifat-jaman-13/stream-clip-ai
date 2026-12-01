@@ -94,7 +94,7 @@ jobs:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
           body: |
-            ## StreamSnip AI 4.3.19
+            ## StreamSnip AI 4.3.20
 
             - Long VODs now process through temporary stream-copy checkpoints; completed clips are retained after later-chunk failures and the original VOD is preserved.
             - The FFmpeg segmenter pauses during each AI/render checkpoint and monitors temporary-disk reserve so a slow processing queue cannot fill the drive.
@@ -118,6 +118,7 @@ jobs:
             - Kept review-marked clips out of the post-ready Clips tab and aligned the visible list with the ready-clip count; review items remain available in Manual review.
             - Fixed legacy creator folder routes, sanitized ASS custom font names, corrected metadata validation text, and replaced fixed fallback descriptions with transcript-derived review copy.
             - Removed automatic facecam detection and its OpenCV/YuNet/DirectML runtime and model; retained the manual facecam/gameplay region editor, source-frame preview, saved creator framing, and FFmpeg layouts.
+            - Added upgrade cleanup for the old standalone DirectML bootstrap script and YuNet license notice while preserving all font licenses.
             - Added regressions for lease recovery, settings persistence, selection scoping, connection cleanup, transcript-grounded fallback metadata, and manual-only framing packaging.
             - Preserved the existing Library, single-instance launch, and one native window; no second browser or fresh data profile is created.
 

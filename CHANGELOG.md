@@ -1,3 +1,8 @@
+## [4.3.20] - 2026-12-01
+
+- Complete upgrade cleanup for previous installations by deleting the old AutoFaceCam DirectML bootstrap script and the YuNet model license notice.
+- Preserve all unrelated third-party font notices and the shared user Library.
+
 ## [4.3.19] - 2026-12-01
 
 - Remove automatic facecam detection and its YuNet model/license, OpenCV dependency, and isolated DirectML helper runtime. Keep manual facecam/gameplay preview, draggable/resizable creator regions, saved framing, and FFmpeg layouts.

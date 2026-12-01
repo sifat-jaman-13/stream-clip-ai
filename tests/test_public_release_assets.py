@@ -184,14 +184,15 @@ class PublicReleaseAssetTests(unittest.TestCase):
         self.assertNotIn("face_detection_yunet", project)
         self.assertNotIn("Install-FacecamGPUInferenceRuntime", setup)
         self.assertNotIn("'cv2'", setup)
-        self.assertNotIn("facecam_gpu_runtime.ps1", installer)
+        self.assertNotIn('Source: "facecam_gpu_runtime.ps1";', installer)
         self.assertNotIn('Source: "..\\facecam_', installer)
         self.assertIn('Type: filesandordirs; Name: "{app}\\facecam-runtime"', installer)
         self.assertIn('Type: files; Name: "{app}\\facecam-gpu-status.json"', installer)
+        self.assertIn('Type: files; Name: "{app}\\facecam_gpu_runtime.ps1"', installer)
+        self.assertIn('Type: files; Name: "{app}\\licenses\\third-party\\YuNet-MIT.txt"', installer)
         self.assertNotIn("YuNet", notices)
         self.assertIn("pip uninstall", setup)
         self.assertIn("opencv-contrib-python-headless", setup)
-        self.assertIn('Type: files; Name: "{app}\\facecam-gpu-status.json"', installer)
 
         for relative in (
             "facecam_detect.py",

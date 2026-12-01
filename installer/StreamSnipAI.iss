@@ -34,6 +34,8 @@ Type: files; Name: "{app}\source\facecam_gpu_worker.py"
 Type: files; Name: "{app}\source\models\face_detection_yunet_2023mar.onnx"
 Type: filesandordirs; Name: "{app}\facecam-runtime"
 Type: files; Name: "{app}\facecam-gpu-status.json"
+Type: files; Name: "{app}\facecam_gpu_runtime.ps1"
+Type: files; Name: "{app}\licenses\third-party\YuNet-MIT.txt"
 Type: files; Name: "{localappdata}\StreamSnip AI\native-engine.json"
 
 [Files]

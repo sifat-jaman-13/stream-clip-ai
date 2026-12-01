@@ -179,7 +179,8 @@ class UserAuditFixTests(unittest.TestCase):
             ai_highlights._validated_provider_url("http://example.com:11434")
 
     def test_connection_reset_during_json_response_is_retryable_provider_error(self):
-        with patch.object(ai_highlights.urllib.request, "urlopen", side_effect=ConnectionResetError("peer reset")):
+        with patch("url_security.socket.getaddrinfo", return_value=[(2, 1, 6, "", ("8.8.8.8", 443))]), \
+             patch.object(ai_highlights, "safe_urlopen", side_effect=ConnectionResetError("peer reset")):
             with self.assertRaises(ai_highlights.AIProviderError) as raised:
                 ai_highlights._json_request("https://api.example.com/v1", {"prompt": "test"})
         self.assertTrue(raised.exception.retryable)

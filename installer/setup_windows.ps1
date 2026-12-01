@@ -571,6 +571,7 @@ try {
         "post_metadata.py",
         "zernio_poster.py",
         "zernio_connections.py",
+        "url_security.py",
         "requirements.txt",
         "dashboard\dist\index.html"
     )

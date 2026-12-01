@@ -53,7 +53,7 @@ def constant_time_text_equal(supplied, expected):
     return secrets.compare_digest(left, right)
 
 
-APP_VERSION = "4.3.20"
+APP_VERSION = "4.3.21"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -7660,6 +7660,17 @@ class AppRoutes:
             return False
         return hostname.lower().rstrip(".") in ("127.0.0.1", "localhost", "::1")
 
+    def _session_token_ok(self):
+        if constant_time_text_equal(self.headers.get("X-Token", ""), TOKEN):
+            return True
+        if self.headers.get("Sec-Fetch-Site", "").strip().lower() != "same-origin":
+            return False
+        for item in self.headers.get("Cookie", "").split(";"):
+            name, separator, value = item.strip().partition("=")
+            if separator and name == "streamsnip_session":
+                return constant_time_text_equal(value, TOKEN)
+        return False
+
     def _send(self, code, body, ctype="application/json; charset=utf-8", extra_headers=None):
         if isinstance(body, (dict, list)):
             body = json.dumps(body).encode("utf-8")
@@ -7729,7 +7740,7 @@ class AppRoutes:
         self.send_header("Content-Length", str(length))
         if code == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", "private, no-store")
         self.end_headers()
         with open(p, "rb") as f:
             f.seek(start)
@@ -7745,6 +7756,9 @@ class AppRoutes:
                 return self._send(403, {"error": "bad host"})
             u = urllib.parse.urlparse(self.path)
             path = u.path
+            if path.startswith(("/clips/", "/clip-thumbnails/")) and not self._session_token_ok():
+                self.close_connection = True
+                return self._send(403, {"error": "forbidden"})
             if path == "/api/session":
                 native_host = os.environ.get("STREAMSNIP_NATIVE_HOST", "").strip() == "1"
                 bootstrap_secret = SESSION_BOOTSTRAP_SECRET or os.environ.get(
@@ -7753,12 +7767,14 @@ class AppRoutes:
                 bootstrap_ok = bool(bootstrap_secret) and constant_time_text_equal(
                     self.headers.get("X-StreamSnip-Bootstrap", ""), bootstrap_secret
                 )
+                established_session = self._session_token_ok()
                 if native_host:
-                    if not bootstrap_ok:
+                    if not bootstrap_ok and not established_session:
                         return self._send(403, {"error": "native app bootstrap required"})
                 elif os.name == "nt":
-                    return self._send(403, {"error": "native desktop session required"})
-                else:
+                    if not established_session:
+                        return self._send(403, {"error": "native desktop session required"})
+                elif not established_session:
                     if self.headers.get("Sec-Fetch-Site", "").strip().lower() != "same-origin":
                         return self._send(403, {"error": "same-origin app session required"})
                     origin = self.headers.get("Origin", "").strip()
@@ -7773,7 +7789,12 @@ class AppRoutes:
                         or parsed_origin.netloc.lower() != request_host
                     ):
                         return self._send(403, {"error": "same-origin app session required"})
-                return self._send(200, {"token": TOKEN})
+                return self._send(
+                    200, {"token": TOKEN},
+                    extra_headers={"Set-Cookie": (
+                        f"streamsnip_session={TOKEN}; Path=/; HttpOnly; SameSite=Strict"
+                    )},
+                )
             if path.startswith("/api/") and path != "/api/health":
                 if not constant_time_text_equal(self.headers.get("X-Token", ""), TOKEN):
                     self.close_connection = True
@@ -7900,11 +7921,11 @@ class AppRoutes:
                     # can retry after Retry-After without refreshing the page.
                     return self._send(
                         202, {"pending": True, "retry_after": 2},
-                        extra_headers={"Retry-After": "2", "Cache-Control": "no-store"},
+                        extra_headers={"Retry-After": "2", "Cache-Control": "private, no-store"},
                     )
                 return self._send(
                     200, thumbnail.read_bytes(), "image/jpeg",
-                    extra_headers={"Cache-Control": "public, max-age=3600"},
+                    extra_headers={"Cache-Control": "private, no-store"},
                 )
             if path.startswith("/clips/"):
                 return self._serve_clip(urllib.parse.unquote(path[7:]))

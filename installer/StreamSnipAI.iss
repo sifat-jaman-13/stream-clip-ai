@@ -52,6 +52,7 @@ Source: "..\ai_highlights.py"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "..\post_metadata.py"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "..\zernio_poster.py"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "..\zernio_connections.py"; DestDir: "{app}\source"; Flags: ignoreversion
+Source: "..\url_security.py"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "..\secret_store.py"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "..\requirements.txt"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "..\assets\*"; DestDir: "{app}\source\assets"; Flags: ignoreversion recursesubdirs createallsubdirs

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "stream-clip-ai"
-version = "4.3.20"
+version = "4.3.21"
 description = "Local-first StreamSnip creator studio with FastAPI, React, pywebview, Whisper, FFmpeg and Zernio publishing"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -81,7 +81,7 @@ Download = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
 Security = "https://github.com/sifat-jaman-13/stream-clip-ai/security/policy"
 
 [tool.setuptools]
-py-modules = ["autoclip", "api_server", "ai_highlights", "post_metadata", "zernio_poster", "zernio_connections", "secret_store", "desktop_shell"]
+py-modules = ["autoclip", "api_server", "ai_highlights", "post_metadata", "zernio_poster", "zernio_connections", "secret_store", "url_security", "desktop_shell"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

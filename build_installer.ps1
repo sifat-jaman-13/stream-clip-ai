@@ -72,6 +72,7 @@ foreach ($required in @(
     (Join-Path $dashboard "dist\index.html"),
     (Join-Path $PSScriptRoot "autoclip.py"),
     (Join-Path $PSScriptRoot "api_server.py"),
+    (Join-Path $PSScriptRoot "url_security.py"),
     (Join-Path $PSScriptRoot "desktop_shell.py"),
     (Join-Path $PSScriptRoot "assets\app-icon.ico"),
     (Join-Path $PSScriptRoot "installer\setup_windows.ps1"),

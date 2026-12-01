@@ -265,7 +265,7 @@ def test_json_request_reuses_idempotency_header_after_timeout(monkeypatch):
             raise urllib.error.URLError("timed out after request was sent")
         return Response()
 
-    monkeypatch.setattr("zernio_poster.urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("zernio_poster.safe_urlopen", fake_urlopen)
     monkeypatch.setattr("zernio_poster.time.sleep", lambda _seconds: None)
 
     result = publisher._json_request(
@@ -577,7 +577,7 @@ def test_json_request_preserves_429_response_envelope_and_headers(monkeypatch):
     def fail_request(_request, timeout):
         raise response_error
 
-    monkeypatch.setattr("zernio_poster.urllib.request.urlopen", fail_request)
+    monkeypatch.setattr("zernio_poster.safe_urlopen", fail_request)
     with pytest.raises(ZernioAPIError) as raised:
         publisher._json_request(
             "POST", url, {"content": "test"},
@@ -626,7 +626,7 @@ def test_scheduled_post_requires_a_matching_destination_status(tmp_path):
 def test_json_request_rejects_non_zernio_or_unsafe_urls_before_network_io(monkeypatch, url):
     publisher = ZernioPublisher(lambda _message: None, {"enabled": True, "api_key": "test-key"})
     monkeypatch.setattr(
-        "zernio_poster.urllib.request.urlopen",
+        "zernio_poster.safe_urlopen",
         lambda *_args, **_kwargs: pytest.fail("unsafe URL reached the network layer"),
     )
 
@@ -652,7 +652,7 @@ def test_upload_rejects_unsafe_presigned_urls_before_sending_video(tmp_path, mon
         "publicUrl": "https://media.example/clip.mp4",
     }
     monkeypatch.setattr(
-        "zernio_poster.urllib.request.urlopen",
+        "zernio_poster.safe_urlopen",
         lambda *_args, **_kwargs: pytest.fail("unsafe upload URL reached the network layer"),
     )
 
@@ -678,7 +678,11 @@ def test_upload_accepts_https_presigned_url_from_external_storage_host(tmp_path,
 
     captured = []
     monkeypatch.setattr(
-        "zernio_poster.urllib.request.urlopen",
+        "url_security.socket.getaddrinfo",
+        lambda hostname, port, **_kwargs: [(2, 1, 6, "", ("8.8.8.8", port))],
+    )
+    monkeypatch.setattr(
+        "zernio_poster.safe_urlopen",
         lambda request, timeout: captured.append((request, timeout)) or Response(),
     )
 

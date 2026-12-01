@@ -231,42 +231,79 @@ def create_app(
         if path == "/api/session":
             if request.method != "GET":
                 return JSONResponse(status_code=403, content={"error": "Session bootstrap is GET-only."})
-            bootstrap = request.headers.get("x-streamsnip-bootstrap", "")
-            if native_host:
-                # The native shell owns this one-time bootstrap secret. Browser
-                # fetch metadata and caller-controlled marker headers are not
-                # authentication and must never release the process token.
-                if not session_bootstrap_secret or not constant_time_equal(
-                    bootstrap, session_bootstrap_secret
-                ):
-                    return JSONResponse(status_code=403, content={"error": "Native app bootstrap required."})
-            elif os.name == "nt":
-                # Windows desktop builds require the native shell. A local HTTP
-                # process can spoof Origin/Sec-Fetch headers, so browser-only
-                # bootstrap is not a safe cross-user boundary on shared PCs.
-                return JSONResponse(status_code=403, content={"error": "Native desktop session required."})
-            else:
-                fetch_site = request.headers.get("sec-fetch-site", "").strip().lower()
-                if fetch_site != "same-origin":
-                    return JSONResponse(status_code=403, content={"error": "Same-origin app session required."})
-                origin = request.headers.get("origin", "").strip()
-                if not origin:
-                    return JSONResponse(status_code=403, content={"error": "Same-origin app session required."})
-                try:
-                    parsed_origin = urlsplit(origin)
-                except ValueError:
-                    return JSONResponse(status_code=403, content={"error": "Same-origin app session required."})
-                if (
-                    parsed_origin.scheme.lower() != request.url.scheme.lower()
-                    or parsed_origin.netloc.lower() != host.lower()
-                ):
-                    return JSONResponse(status_code=403, content={"error": "Same-origin app session required."})
-        elif path.startswith("/api/") and path != "/api/health" and request.method == "GET":
+            # The native shell gives the session token to its embedded page
+            # through the private bridge. That page may present the already
+            # established token here to receive its own browser-side HttpOnly
+            # cookie; it cannot use browser metadata to bootstrap a new token.
+            established_session = constant_time_equal(
+                request.headers.get("x-token", ""), token
+            )
+            if not established_session:
+                bootstrap = request.headers.get("x-streamsnip-bootstrap", "")
+                if native_host:
+                    # Only the native shell owns this one-time bootstrap secret.
+                    if not session_bootstrap_secret or not constant_time_equal(
+                        bootstrap, session_bootstrap_secret
+                    ):
+                        return JSONResponse(status_code=403, content={"error": "Native app bootstrap required."})
+                elif os.name == "nt":
+                    # A local HTTP process can spoof Origin/Sec-Fetch headers.
+                    return JSONResponse(status_code=403, content={"error": "Native desktop session required."})
+                else:
+                    fetch_site = request.headers.get("sec-fetch-site", "").strip().lower()
+                    if fetch_site != "same-origin":
+                        return JSONResponse(status_code=403, content={"error": "Same-origin app session required."})
+                    origin = request.headers.get("origin", "").strip()
+                    if not origin:
+                        return JSONResponse(status_code=403, content={"error": "Same-origin app session required."})
+                    try:
+                        parsed_origin = urlsplit(origin)
+                    except ValueError:
+                        return JSONResponse(status_code=403, content={"error": "Same-origin app session required."})
+                    if (
+                        parsed_origin.scheme.lower() != request.url.scheme.lower()
+                        or parsed_origin.netloc.lower() != host.lower()
+                    ):
+                        return JSONResponse(status_code=403, content={"error": "Same-origin app session required."})
+        elif request.method in {"GET", "HEAD"} and (
+            (path.startswith("/api/") and path != "/api/health")
+            or path.startswith("/clips/")
+            or path.startswith("/clip-thumbnails/")
+        ):
             supplied_token = request.headers.get("x-token", "")
-            if not constant_time_equal(supplied_token, token):
+            supplied_cookie = request.cookies.get("streamsnip_session", "")
+            cookie_is_same_origin = (
+                request.headers.get("sec-fetch-site", "").strip().lower() == "same-origin"
+            )
+            if not (
+                constant_time_equal(supplied_token, token)
+                or (
+                    constant_time_equal(supplied_cookie, token)
+                    and cookie_is_same_origin
+                )
+            ):
                 return JSONResponse(status_code=403, content={"error": "Forbidden."})
 
         response = await call_next(request)
+        if path == "/api/session" and response.status_code == 200:
+            # Media elements cannot attach X-Token headers. A host-only,
+            # HttpOnly, strict-samesite session cookie authenticates their
+            # same-origin range and thumbnail requests without putting the
+            # app token in URLs. The legacy adapter may already have supplied
+            # this exact cookie, so do not append a duplicate Set-Cookie.
+            existing_cookies = response.headers.getlist("set-cookie")
+            if not any(
+                item.partition("=")[0].strip().lower() == "streamsnip_session"
+                for item in existing_cookies
+            ):
+                response.set_cookie(
+                    "streamsnip_session",
+                    token,
+                    path="/",
+                    httponly=True,
+                    samesite="strict",
+                    secure=request.url.scheme.lower() == "https",
+                )
         response.headers.setdefault(
             "Content-Security-Policy",
             "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -326,7 +363,7 @@ def create_app(
 
         size = clip_path.stat().st_size
         content_type = "video/mp4" if name.endswith(".mp4") else "text/plain; charset=utf-8"
-        headers = {"Accept-Ranges": "bytes", "Cache-Control": "no-cache"}
+        headers = {"Accept-Ranges": "bytes", "Cache-Control": "private, no-store"}
         if size == 0:
             headers["Content-Length"] = "0"
             return Response(content=b"", media_type=content_type, headers=headers)

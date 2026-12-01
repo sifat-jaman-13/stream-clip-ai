@@ -1,3 +1,12 @@
+## [4.3.16] - 2026-12-01
+
+### Fixed
+- Keep low-confidence clips exclusively in the Manual review tab. The Clips tab now lists only post-ready clips, so its visible rows agree with the ready-clip count and review items are not mixed into the publishable queue.
+
+### Tests
+- Added a regression proving that an unreviewed clip appears in Manual review and is excluded from Clips, while a ready clip remains in Clips.
+- Full Python suite: **514 passed, 1 skipped, 21 subtests passed**; dashboard tests: **9 passed**; lint and production build passed.
+
 ## [4.3.15] - 2026-12-01
 
 ### Fixed

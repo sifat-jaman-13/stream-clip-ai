@@ -2,7 +2,6 @@
 import json
 import re
 import http.client
-import ipaddress
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -10,6 +9,8 @@ import queue
 import threading
 import secrets
 import time
+
+from url_security import SafeURLValidationError, is_explicit_local_host, safe_urlopen, validate_provider_url
 
 _GEMINI_MODEL_CACHE = {}
 _GEMINI_ACTIVE_CACHE = {}
@@ -53,41 +54,15 @@ class AIAnalysisCancelled(RuntimeError):
 
 
 def _is_local_network_host(hostname):
-    host = str(hostname or "").rstrip(".").lower()
-    if host in {"localhost", "host.docker.internal"} or host.endswith((".local", ".lan", ".internal")):
-        return True
-    if "." not in host and ":" not in host:
-        # Single-label names are commonly Docker Compose service names.
-        return bool(host)
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return bool(address.is_private or address.is_loopback or address.is_link_local)
+    return is_explicit_local_host(hostname)
 
 
 def _validated_provider_url(url):
-    """Require HTTPS remotely; permit HTTP for loopback, LAN, and Docker Ollama endpoints."""
+    """Validate provider URLs and reject hostnames resolving to non-public addresses."""
     try:
-        parsed = urllib.parse.urlsplit(str(url or "").strip())
-        hostname = (parsed.hostname or "").rstrip(".").lower()
-        _port = parsed.port
-    except ValueError as exc:
-        raise AIProviderError("AI provider endpoint URL is invalid.") from exc
-
-    scheme = parsed.scheme.lower()
-    if (
-        not hostname
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.fragment
-        or scheme not in {"https", "http"}
-        or scheme == "http" and not _is_local_network_host(hostname)
-    ):
-        raise AIProviderError(
-            "Remote AI provider endpoints must use HTTPS; HTTP is allowed for local, LAN, and Docker services."
-        )
-    return str(url).strip()
+        return validate_provider_url(url)
+    except SafeURLValidationError as exc:
+        raise AIProviderError(str(exc)) from exc
 
 
 def _json_request(url, payload=None, headers=None, timeout=90):
@@ -98,8 +73,10 @@ def _json_request(url, payload=None, headers=None, timeout=90):
     request = urllib.request.Request(url, data=data, headers=request_headers,
                                      method="GET" if data is None else "POST")
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
+        with safe_urlopen(request, timeout=timeout, allow_local_http=True) as response:
             return json.loads(response.read().decode("utf-8"))
+    except SafeURLValidationError as exc:
+        raise AIProviderError(str(exc)) from exc
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", "replace")[:1200]
         quota = exc.code == 429 or any(term in detail.lower() for term in

@@ -458,7 +458,9 @@ class APIServerTests(unittest.TestCase):
         app = self.create_app(find_clip_path=lookup)
         oversized_name = ("a" * 512) + ".txt"
 
-        status, _headers, body = asyncio.run(asgi_request(app, path=f"/clips/{oversized_name}"))
+        status, _headers, body = asyncio.run(asgi_request(
+            app, path=f"/clips/{oversized_name}", headers={"X-Token": "test-token"}
+        ))
 
         self.assertEqual(status, 404)
         self.assertEqual(json.loads(body), {"error": "not found"})
@@ -470,7 +472,7 @@ class APIServerTests(unittest.TestCase):
             clip.write_bytes(b"0123456789")
             app = self.create_app(find_clip_path=lambda _name: clip)
             status, headers, body = asyncio.run(asgi_request(
-                app, path="/clips/sample.mp4", headers={"Range": "bytes=2-5"}
+                app, path="/clips/sample.mp4", headers={"X-Token": "test-token", "Range": "bytes=2-5"}
             ))
         self.assertEqual(status, 206)
         self.assertEqual(headers["content-range"], "bytes 2-5/10")

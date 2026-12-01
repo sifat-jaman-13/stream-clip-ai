@@ -2758,7 +2758,7 @@ class RegressionTests(unittest.TestCase):
         publisher = ZernioPublisher(lambda _: None)
         response = MagicMock()
         response.__enter__.return_value.read.return_value = b""
-        with patch("zernio_poster.urllib.request.urlopen", return_value=response):
+        with patch("zernio_poster.safe_urlopen", return_value=response):
             result = publisher._json_request("POST", "https://zernio.com/api/v1/posts")
         self.assertEqual(result, {})
 
@@ -2769,7 +2769,7 @@ class RegressionTests(unittest.TestCase):
             __import__("socket").gaierror(11001, "getaddrinfo failed")
         )
         publisher = ZernioPublisher(lambda _: None)
-        with patch("zernio_poster.urllib.request.urlopen", side_effect=[dns_error, response]) as urlopen, \
+        with patch("zernio_poster.safe_urlopen", side_effect=[dns_error, response]) as urlopen, \
              patch("zernio_poster.time.sleep") as sleep:
             result = publisher._json_request("GET", "https://zernio.com/api/v1/accounts")
         self.assertEqual(result, {"data": []})
@@ -2781,7 +2781,7 @@ class RegressionTests(unittest.TestCase):
             __import__("socket").gaierror(11001, "getaddrinfo failed")
         )
         publisher = ZernioPublisher(lambda _: None)
-        with patch("zernio_poster.urllib.request.urlopen", side_effect=dns_error), \
+        with patch("zernio_poster.safe_urlopen", side_effect=dns_error), \
              patch("zernio_poster.time.sleep"):
             with self.assertRaisesRegex(RuntimeError, "DNS lookup failed after 3 attempts"):
                 publisher._json_request("GET", "https://zernio.com/api/v1/accounts")
@@ -3109,8 +3109,11 @@ class RegressionTests(unittest.TestCase):
                 return __import__("contextlib").nullcontext(MagicMock())
 
             with patch.object(autoclip.urllib.request, "urlopen", side_effect=fake_urlopen):
-                with patch.object(__import__("zernio_poster").urllib.request, "urlopen", side_effect=fake_urlopen):
-                    public_url = publisher._upload(video)
+                with patch.object(__import__("zernio_poster"), "safe_urlopen", side_effect=fake_urlopen):
+                    with patch("url_security.socket.getaddrinfo", side_effect=lambda hostname, port, **_kwargs: [
+                        (2, 1, 6, "", ("8.8.8.8", port))
+                    ]):
+                        public_url = publisher._upload(video)
 
             self.assertEqual(public_url, "https://cdn.invalid/video.mp4")
             self.assertEqual(uploaded["header"], "10")
@@ -3916,7 +3919,7 @@ class RegressionTests(unittest.TestCase):
     def test_ai_provider_json_requests_send_json_content_type(self):
         response = MagicMock()
         response.__enter__.return_value.read.return_value = b'{"models": []}'
-        with patch.object(ai_highlights.urllib.request, "urlopen", return_value=response) as urlopen:
+        with patch.object(ai_highlights, "safe_urlopen", return_value=response) as urlopen:
             ai_highlights._json_request("http://127.0.0.1:11434/api/tags", {"ok": True})
         self.assertEqual(urlopen.call_args.args[0].get_header("Content-type"), "application/json")
 
@@ -4768,7 +4771,7 @@ class RegressionTests(unittest.TestCase):
         )
         for url in unsafe_urls:
             with self.subTest(url=url):
-                with patch("ai_highlights.urllib.request.urlopen") as opener:
+                with patch("ai_highlights.safe_urlopen") as opener:
                     with self.assertRaisesRegex(ai_highlights.AIProviderError, "HTTPS"):
                         ai_highlights._json_request(url)
                     opener.assert_not_called()
@@ -4789,7 +4792,7 @@ class RegressionTests(unittest.TestCase):
             def read(self):
                 return b'{"models": []}'
 
-        with patch("ai_highlights.urllib.request.urlopen", return_value=Response()) as opener:
+        with patch("ai_highlights.safe_urlopen", return_value=Response()) as opener:
             result = ai_highlights._json_request("http://127.0.0.1:11434/api/tags")
         self.assertEqual(result, {"models": []})
         opener.assert_called_once()

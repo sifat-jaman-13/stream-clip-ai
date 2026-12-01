@@ -36,6 +36,17 @@ async function getToken(): Promise<string> {
       if (nativeBootstrap) {
         const token = await nativeBootstrap();
         if (!token) throw new Error("Could not establish the native app session.");
+        // The Python native shell bootstraps the API token outside WebView2's
+        // cookie jar. Present that established token from the browser once so
+        // the backend can issue the HttpOnly cookie used by native media tags.
+        const mediaSession = await fetch("/api/session", {
+          cache: "no-store",
+          credentials: "same-origin",
+          headers: { "X-Token": token },
+        });
+        if (!mediaSession.ok) {
+          throw new Error("Could not establish the browser media session.");
+        }
         window.__STREAMSNIP_TOKEN__ = token;
         return token;
       }

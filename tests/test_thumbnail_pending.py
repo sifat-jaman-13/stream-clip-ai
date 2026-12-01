@@ -13,7 +13,7 @@ class ThumbnailPendingTests(unittest.TestCase):
             clip.write_bytes(b"mp4")
             handler = object.__new__(autoclip.AppRoutes)
             handler.path = "/clip-thumbnails/sample_clip_01.mp4"
-            handler.headers = {"Host": "127.0.0.1:5353"}
+            handler.headers = {"Host": "127.0.0.1:5353", "X-Token": autoclip.TOKEN}
             handler._send = Mock(return_value="response")
             with patch.object(autoclip, "find_clip_path", return_value=clip), \
                  patch.object(autoclip, "cached_clip_thumbnail_path", return_value=None), \

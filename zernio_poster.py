@@ -6,7 +6,6 @@ settings or environment variables. They must never be logged or committed.
 import datetime as _dt
 import hashlib
 import inspect
-import ipaddress
 import json
 import os
 import pathlib
@@ -18,6 +17,8 @@ import urllib.error
 import urllib.request
 import uuid
 from urllib.parse import urlsplit
+
+from url_security import SafeURLValidationError, safe_urlopen, validate_public_https_url
 
 
 _IDEMPOTENCY_LOCK = threading.RLock()
@@ -45,40 +46,23 @@ def _truthy(value):
 
 
 def _validated_https_url(value, *, label):
-    """Accept HTTPS URLs only; reject credentials, local IPs, and local hostnames."""
-    text = str(value or "").strip()
+    """Accept HTTPS URLs only when DNS resolves exclusively to public IPs."""
     try:
-        parsed = urlsplit(text)
-        port = parsed.port
-        hostname = (parsed.hostname or "").rstrip(".").lower()
-    except ValueError as exc:
-        raise ValueError(f"Invalid {label}.") from exc
-
-    if (
-        parsed.scheme.lower() != "https"
-        or not hostname
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.fragment
-        or port not in (None, 443)
-        or hostname == "localhost"
-        or hostname.endswith((".localhost", ".local", ".internal"))
-    ):
-        raise ValueError(f"The {label} must be a public HTTPS URL.")
-
-    try:
-        address = ipaddress.ip_address(hostname)
-    except ValueError:
-        address = None
-    if address is not None and not address.is_global:
-        raise ValueError(f"The {label} must not point to a local or private address.")
-
-    return text
+        return validate_public_https_url(value, label=label)
+    except SafeURLValidationError as exc:
+        raise ValueError(f"The {label} is unsafe: {exc}") from exc
 
 
 def _validated_zernio_api_url(value):
     """Keep API-key-bearing requests on the official Zernio HTTPS API origin."""
-    text = _validated_https_url(value, label="Zernio HTTPS API endpoint")
+    # The API origin is fixed by the app; DNS is checked and pinned by safe_urlopen
+    # immediately before each connection, including redirects.
+    try:
+        text = validate_public_https_url(
+            value, label="Zernio HTTPS API endpoint", resolve_dns=False
+        )
+    except SafeURLValidationError as exc:
+        raise ValueError(f"Zernio API endpoint is unsafe: {exc}") from exc
     parsed = urlsplit(text)
     root = urlsplit(API_ROOT)
     root_path = root.path.rstrip("/")
@@ -174,7 +158,7 @@ class ZernioPublisher:
         endpoint = url.split(API_ROOT, 1)[-1].split("?", 1)[0] or "/"
         for attempt in range(3):
             try:
-                with urllib.request.urlopen(req, timeout=60) as res:  # nosec B310
+                with safe_urlopen(req, timeout=60) as res:
                     raw = res.read()
                 break
             except urllib.error.HTTPError as e:
@@ -295,7 +279,7 @@ class ZernioPublisher:
                                          headers={"Content-Type": "video/mp4",
                                                   "Content-Length": str(size)})
             try:
-                with urllib.request.urlopen(req, timeout=300):  # nosec B310
+                with safe_urlopen(req, timeout=300):
                     pass
             except urllib.error.HTTPError as e:
                 raise RuntimeError(f"Zernio media upload failed ({e.code}).") from e

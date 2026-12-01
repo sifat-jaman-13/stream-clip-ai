@@ -22,14 +22,14 @@ StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.27** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+**Current release: 4.3.28** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
 
-### What's new in 4.3.27
+### What's new in 4.3.28
 
 - **Gemini fallback no longer blocks selected clips for missing descriptions:** retry full copy three times, then title-only twice. If both fail, use selected-highlight words as the title and #clip #reels #shorts as the description. A metadata outage alone does not force Manual Review.
 - **Creator-aware wording:** Gemini is told not to call the streamer “the player”; it uses an explicitly identified transcript name or the configured streamer handle.
 - **Activity log controls:** copy the complete redacted Activity log, download it, or clear it after confirmation. Clearing logs does not delete clips, source recordings, creator profiles, or credentials.
-- **Optional speech VAD dependency:** supported Python runtimes install CPU ONNX Runtime so Faster-Whisper can use its optional VAD filter. If Python 3.15 cannot resolve an ONNX Runtime wheel, setup chooses another compatible installed interpreter or installs app-local Python 3.14.10. This is separate from CUDA and does not replace the GPU transcription runtime.
+- **Optional speech VAD dependency:** supported Python runtimes install CPU ONNX Runtime so Faster-Whisper can use its optional VAD filter. If Python 3.15 cannot resolve an ONNX Runtime wheel, setup chooses another compatible installed interpreter or installs an app-local embedded Python 3.14.10 runtime without changing Windows Python registrations. This is separate from CUDA and does not replace the GPU transcription runtime.
 
 The native desktop shell runs as a single app instance, opens one embedded WebView2 window (not a separate browser), and uses the same local `Library` database for saved creators, clips, accounts, and schedules. Launching it again focuses the existing window. The WebView bridge exposes only its close action; **Quit** (without a blocking confirmation dialog) and the Windows **X** request backend shutdown asynchronously. The shell exits when the backend stops and force-terminates its process tree after a bounded grace period if cleanup hangs.
 

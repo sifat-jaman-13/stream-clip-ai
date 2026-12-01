@@ -175,12 +175,15 @@ class AuditSourceRegressionTests(unittest.TestCase):
         self.assertIn(r'Relative = "Library\streamsnip.db"', uninstaller)
         self.assertIn(r'Relative = "Library\streamsnip.db-wal"', uninstaller)
 
-    def test_gpu_extra_matches_cuda_runtime_packages_used_by_installer(self):
+    def test_gpu_runtime_packages_are_optional_and_installed_only_for_nvidia(self):
         pyproject = (self.ROOT / "pyproject.toml").read_text(encoding="utf-8")
         requirements = (self.ROOT / "requirements.txt").read_text(encoding="utf-8")
+        setup = (self.ROOT / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")
+        gpu_extra = pyproject.split("[project.optional-dependencies]", 1)[1].split("[project.scripts]", 1)[0]
         for package in ("nvidia-cublas-cu12", "nvidia-cuda-runtime-cu12", "nvidia-cudnn-cu12"):
-            self.assertIn(package, pyproject)
-            self.assertIn(package, requirements)
+            self.assertIn(package, gpu_extra)
+            self.assertNotIn(package, requirements)
+        self.assertIn("if ($nvidiaPresent -and -not (Test-CudaWheelFiles $runtimePython))", setup)
 
     def test_font_preference_storage_uses_one_version(self):
         app = (self.ROOT / "dashboard" / "src" / "App.tsx").read_text(encoding="utf-8")

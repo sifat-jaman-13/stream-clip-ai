@@ -1,3 +1,17 @@
+## [4.3.28] - 2026-12-02
+
+### Reliable app-local Python and ONNX Runtime bootstrap
+- Replace the Windows Python MSI fallback with the official, SHA-256-verified Python 3.14.10 embeddable distribution. It installs privately inside StreamSnip AI and does not modify Windows Python registrations, PATH, or other Python installations.
+- Bootstrap pip 26.3 and virtualenv 21.15.14 from pinned, SHA-256-verified bootstrap files; validate the complete app dependency set before switching the Python base.
+- Create the isolated app runtime with the standard venv module when available, or the private virtualenv bootstrap for the embeddable interpreter. Seed pip from the exact selected base interpreter.
+- Keep ONNX Runtime required. When Python 3.15 has no compatible wheel, select another compatible interpreter or create the app-local Python 3.14.10 runtime, so optional VAD is not silently omitted.
+- Preserve the existing runtime backup/rollback and user Library data during interpreter migration.
+
+### Verification
+- Verified the official Python 3.14.10 embeddable package SHA-256 against Python.org.
+- Confirmed the embeddable runtime resolves the complete requirements set, including ONNX Runtime 1.32.0, Faster-Whisper 1.2.1, CTranslate2, and CUDA 12 wheels.
+- Verified virtualenv creation without ensurepip and successful pip seeding into the isolated runtime.
+
 ## [4.3.27] - 2026-12-02
 
 ### ONNX Runtime and Python compatibility

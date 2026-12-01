@@ -259,54 +259,122 @@ function Find-SupportedPython([string]$RequirementsPath) {
     }
     return $null
 }
+function New-StreamSnipVirtualEnvironment($Python, [string]$RuntimePath) {
+    # A normal CPython installation provides venv. The minimal embeddable
+    # fallback does not, so use the pinned virtualenv bootstrap installed
+    # into that private base interpreter.
+    $probeArgs = @($Python.Prefix) + @("-c", "import importlib.util; raise SystemExit(0 if importlib.util.find_spec('venv') else 1)")
+    & $Python.File @probeArgs 2>$null
+    if ($LASTEXITCODE -eq 0) {
+        return (Invoke-Python $Python @("-m", "venv", "--without-pip", $RuntimePath))
+    }
+
+    $virtualenvProbeArgs = @($Python.Prefix) + @("-c", "import importlib.util; raise SystemExit(0 if importlib.util.find_spec('virtualenv') else 1)")
+    & $Python.File @virtualenvProbeArgs 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        throw "The selected Python has neither venv nor the app-local virtualenv bootstrap."
+    }
+    return (Invoke-Python $Python @("-m", "virtualenv", "--no-seed", $RuntimePath))
+}
+
 function Install-PythonStable([string]$RequirementsPath) {
-    # Keep the fallback interpreter app-local. This avoids modifying PATH or
-    # replacing/side-by-siding with a Python installation owned by the user.
+    # Use the official embeddable distribution. It is app-local, does not
+    # register or modify a system Python, and avoids stale Windows Installer
+    # records left by older app installations.
     $pythonBase = Join-Path $AppDir "python-base"
+    $pythonBaseNew = Join-Path $AppDir "python-base.new"
+    $pythonBaseBackup = Join-Path $AppDir "python-base.previous"
+    $pythonExecutableNew = Join-Path $pythonBaseNew "python.exe"
     $pythonExecutable = Join-Path $pythonBase "python.exe"
-    $installerPath = Join-Path $env:TEMP "streamsnip-python-3.14.10-amd64.exe"
-    $downloadUrl = "https://www.python.org/ftp/python/3.14.10/python-3.14.10-amd64.exe"
-    $expectedSha256 = "92480239264744fe0386a1bd8275786fefa126e3129e56a68e22b52c73329965"
+    $pythonZipPath = Join-Path $env:TEMP "streamsnip-python-3.14.10-embed-amd64.zip"
+    $getPipPath = Join-Path $env:TEMP "streamsnip-get-pip.py"
+    $downloadUrl = "https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-amd64.zip"
+    $expectedSha256 = "90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159"
+    $getPipUrl = "https://bootstrap.pypa.io/get-pip.py"
+    $expectedGetPipSha256 = "356e0d0de21cdc348c3394084d90939b85e4246c4d14c76aee6ca4f46646ea98"
 
     Write-Host "No compatible 64-bit Python 3.10+ installation was found." -ForegroundColor Yellow
-    Write-Host "Installing the stable Python 3.14.10 runtime privately for StreamSnip AI..." -ForegroundColor Cyan
+    Write-Host "Preparing the official app-local Python 3.14.10 embeddable runtime..." -ForegroundColor Cyan
+    if (Test-Path -LiteralPath $pythonBaseBackup) {
+        throw "A previous Python base backup exists at $pythonBaseBackup. Both base runtimes were preserved; verify them before continuing."
+    }
+
     try {
-        Invoke-WebRequest -Uri $downloadUrl -OutFile $installerPath -UseBasicParsing
-        $actualSha256 = Get-Sha256 $installerPath
+        Invoke-WebRequest -Uri $downloadUrl -OutFile $pythonZipPath -UseBasicParsing
+        $actualSha256 = Get-Sha256 $pythonZipPath
         if ($actualSha256 -ne $expectedSha256) {
-            throw "The downloaded Python installer failed its SHA-256 verification."
+            throw "The Python 3.14.10 embeddable package failed SHA-256 verification."
         }
 
-        New-Item -ItemType Directory -Force -Path $pythonBase | Out-Null
-        $targetArgument = 'TargetDir="' + $pythonBase + '"'
-        $installArguments = @(
-            "/quiet",
-            "InstallAllUsers=0",
-            $targetArgument,
-            "Include_pip=1",
-            "Include_launcher=0",
-            "Include_doc=0",
-            "Include_test=0",
-            "PrependPath=0",
-            "Shortcuts=0"
-        )
-        $process = Start-Process -FilePath $installerPath -ArgumentList $installArguments -Wait -PassThru
-        if ($process.ExitCode -ne 0) {
-            throw "Python 3.14.10 installation failed with exit code $($process.ExitCode)."
+        Invoke-WebRequest -Uri $getPipUrl -OutFile $getPipPath -UseBasicParsing
+        $actualGetPipSha256 = Get-Sha256 $getPipPath
+        if ($actualGetPipSha256 -ne $expectedGetPipSha256) {
+            throw "The pip bootstrap script failed SHA-256 verification."
         }
+
+        if (Test-Path -LiteralPath $pythonBaseNew) {
+            Remove-Item -LiteralPath $pythonBaseNew -Recurse -Force
+        }
+        New-Item -ItemType Directory -Force -Path $pythonBaseNew | Out-Null
+        Expand-Archive -LiteralPath $pythonZipPath -DestinationPath $pythonBaseNew -Force
+
+        $pythonPth = Join-Path $pythonBaseNew "python314._pth"
+        if (-not (Test-Path -LiteralPath $pythonPth)) {
+            throw "The Python embeddable package did not contain python314._pth."
+        }
+        @("python314.zip", ".", "Lib\site-packages", "import site") |
+            Set-Content -LiteralPath $pythonPth -Encoding Ascii
+        $sitePackages = Join-Path $pythonBaseNew "Lib\site-packages"
+        New-Item -ItemType Directory -Force -Path $sitePackages | Out-Null
+
+        & $pythonExecutableNew $getPipPath --no-warn-script-location "pip==26.3"
+        if ($LASTEXITCODE -ne 0) {
+            throw "Could not bootstrap pip into the private Python 3.14.10 runtime."
+        }
+        & $pythonExecutableNew -m pip install --no-warn-script-location "virtualenv==21.15.14"
+        if ($LASTEXITCODE -ne 0) {
+            throw "Could not install the private virtualenv bootstrap."
+        }
+
+        $newPython = Test-SupportedPython $pythonExecutableNew
+        if (-not $newPython) {
+            throw "The private embedded Python 3.14.10 interpreter failed validation."
+        }
+        if (-not (Test-PythonDependencyCompatibility $newPython $RequirementsPath)) {
+            throw "The embedded Python 3.14.10 runtime cannot resolve every StreamSnip AI dependency."
+        }
+
+        if (Test-Path -LiteralPath $pythonBase) {
+            Move-Item -LiteralPath $pythonBase -Destination $pythonBaseBackup
+        }
+        try {
+            Move-Item -LiteralPath $pythonBaseNew -Destination $pythonBase
+            $python = Test-SupportedPython $pythonExecutable
+            if (-not $python -or -not (Test-PythonDependencyCompatibility $python $RequirementsPath)) {
+                throw "The installed app-local Python base failed its post-move dependency validation."
+            }
+            if (Test-Path -LiteralPath $pythonBaseBackup) {
+                Remove-Item -LiteralPath $pythonBaseBackup -Recurse -Force
+            }
+        } catch {
+            if (Test-Path -LiteralPath $pythonBase) {
+                Remove-Item -LiteralPath $pythonBase -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            if (Test-Path -LiteralPath $pythonBaseBackup) {
+                Move-Item -LiteralPath $pythonBaseBackup -Destination $pythonBase -Force
+            }
+            throw
+        }
+
+        Write-Host "Installed app-local embedded Python $($python.Version): $($python.Executable)" -ForegroundColor Green
+        return $python
     } finally {
-        Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $pythonZipPath -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $getPipPath -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $pythonBaseNew) {
+            Remove-Item -LiteralPath $pythonBaseNew -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
-
-    $python = Test-SupportedPython $pythonExecutable
-    if (-not $python) {
-        throw "Python 3.14.10 was installed, but the private interpreter failed validation."
-    }
-    if (-not (Test-PythonDependencyCompatibility $python $RequirementsPath)) {
-        throw "The private Python fallback does not have compatible distributions for every StreamSnip AI requirement."
-    }
-    Write-Host "Installed app-local Python $($python.Version): $($python.Executable)" -ForegroundColor Green
-    return $python
 }
 
 function Invoke-Python($Python, [string[]]$Arguments) {
@@ -564,6 +632,26 @@ try {
 
     Write-Host "StreamSnip AI setup" -ForegroundColor Cyan
     Write-Host "Setup log: $logPath"
+    $gpuAdapters = @(
+        Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue |
+            Where-Object { $_.PNPDeviceID -notmatch "^ROOT" -and $_.Status -ne "Error" }
+    )
+    if ($gpuAdapters.Count -gt 0) {
+        Write-Host "GPU hardware detected before backend selection:" -ForegroundColor Cyan
+        foreach ($adapter in $gpuAdapters) {
+            Write-Host ("  {0} [{1}]" -f $adapter.Name, $adapter.Status)
+        }
+    } else {
+        Write-Host "No usable display GPU was detected; CPU processing will be used." -ForegroundColor Yellow
+    }
+    $nvidiaPresent = @(
+        $gpuAdapters | Where-Object {
+            $_.PNPDeviceID -like "*VEN_10DE*" -or $_.Name -match "NVIDIA"
+        }
+    ).Count -gt 0
+    if ($nvidiaPresent) {
+        Write-Host "NVIDIA adapter detected; checking CUDA support after core dependencies are installed." -ForegroundColor Cyan
+    }
     $requiredSourceFiles = @(
         "autoclip.py",
         "api_server.py",
@@ -661,7 +749,7 @@ try {
             }
             try {
                 Write-Host "Creating StreamSnip AI's isolated runtime with Python $($python.Version)..." -ForegroundColor Cyan
-                $venvResult = Invoke-Python $python @("-m", "venv", "--without-pip", $runtime)
+                $venvResult = New-StreamSnipVirtualEnvironment $python $runtime
                 if ($venvResult -ne 0 -or -not (Test-Path $runtimePython)) {
                     throw "Could not create the StreamSnip AI Python runtime."
                 }
@@ -688,7 +776,7 @@ try {
         $requirementsHash = Get-Sha256 $requirements
         $expectedMarker = "$RuntimeSchema|$requirementsHash"
         $savedMarker = if (Test-Path $runtimeMarker) { (Get-Content $runtimeMarker -Raw).Trim() } else { "" }
-        $dependencyProbe = & $runtimePython -c "import importlib.util,sys; sys.exit(0 if all(importlib.util.find_spec(x) for x in ('numpy','faster_whisper','streamlink','fastapi','uvicorn','annotated_doc','anyio','attrs','annotated_types')) else 1)" 2>$null
+        $dependencyProbe = & $runtimePython -c "import importlib.util,sys; sys.exit(0 if all(importlib.util.find_spec(x) for x in ('numpy','faster_whisper','onnxruntime','streamlink','fastapi','uvicorn','annotated_doc','anyio','attrs','annotated_types')) else 1)" 2>$null
         $dependenciesReady = ($LASTEXITCODE -eq 0)
         if ($savedMarker -ne $expectedMarker -or -not $dependenciesReady) {
             Write-Host "Installing StreamSnip AI dependencies. The first setup can take several minutes..." -ForegroundColor Cyan
@@ -700,7 +788,7 @@ try {
             Install-StreamSnipDependencies $runtimePython $requirements $python.Version
             if ($LASTEXITCODE -ne 0) { throw "Could not install StreamSnip AI dependencies." }
             Test-StreamSnipDependencyConsistency $runtimePython $python.Version
-            & $runtimePython -c "import numpy, faster_whisper, streamlink, fastapi, uvicorn, annotated_doc, anyio, attrs, annotated_types"
+            & $runtimePython -c "import numpy, faster_whisper, onnxruntime, streamlink, fastapi, uvicorn, annotated_doc, anyio, attrs, annotated_types"
             if ($LASTEXITCODE -ne 0) { throw "A required StreamSnip AI package could not be loaded after installation." }
             Set-Content -Path $runtimeMarker -Value $expectedMarker -Encoding ASCII
         } else {
@@ -714,10 +802,6 @@ try {
             throw "Could not remove the retired OpenCV facecam dependencies from the app runtime."
         }
 
-        $nvidiaPresent = @(
-            Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue |
-                Where-Object { $_.PNPDeviceID -like "*VEN_10DE*" -or $_.Name -match "NVIDIA" }
-        ).Count -gt 0
         if ($nvidiaPresent -and -not (Test-CudaWheelFiles $runtimePython)) {
             Repair-CudaWheelDependencies $runtimePython
             Test-StreamSnipDependencyConsistency $runtimePython $python.Version
@@ -732,9 +816,10 @@ try {
             Write-Host "CUDA runtime is ready for Whisper inference." -ForegroundColor Green
         } else {
             if ($nvidiaPresent) {
-                throw "An NVIDIA GPU is installed, but CTranslate2 cannot initialize CUDA. Repair the NVIDIA driver/CUDA runtime before using StreamSnip AI."
+                Write-Host "CUDA initialization failed; Whisper will use CPU INT8. Check NVIDIA drivers later to enable acceleration." -ForegroundColor Yellow
+            } else {
+                Write-Host "No usable NVIDIA CUDA GPU was detected; Whisper will use CPU INT8." -ForegroundColor Yellow
             }
-            Write-Host "No NVIDIA CUDA GPU was detected; Whisper will use CPU inference." -ForegroundColor Yellow
         }
 
         # Desktop shell uses STREAMSNIP_DATA_DIR=<Library>, so its active
@@ -790,19 +875,30 @@ from faster_whisper import WhisperModel
 
 name = "distil-large-v3"
 model_path = root / name
-device = "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
-compute_types = ("float16", "int8_float16") if device == "cuda" else ("int8",)
+try:
+    cuda_count = ctranslate2.get_cuda_device_count()
+except Exception as exc:
+    print(f"CUDA probe failed; selecting CPU fallback: {exc}", flush=True)
+    cuda_count = 0
+devices = ["cuda", "cpu"] if cuda_count > 0 else ["cpu"]
 last_error = None
 model = None
-for compute_type in compute_types:
-    try:
-        print(f"Loading installed default Whisper model on {device} ({compute_type})...", flush=True)
-        model = WhisperModel(str(model_path), device=device, compute_type=compute_type)
+device = "cpu"
+for candidate_device in devices:
+    compute_types = ("float16", "int8_float16") if candidate_device == "cuda" else ("int8",)
+    for compute_type in compute_types:
+        try:
+            print(f"Loading installed default Whisper model on {candidate_device} ({compute_type})...", flush=True)
+            model = WhisperModel(str(model_path), device=candidate_device, compute_type=compute_type)
+            device = candidate_device
+            break
+        except Exception as exc:
+            last_error = exc
+            print(f"{candidate_device} model initialization failed: {exc}", flush=True)
+    if model is not None:
         break
-    except Exception as exc:
-        last_error = exc
 if model is None:
-    raise RuntimeError(f"Default Whisper model could not load on {device}: {last_error}")
+    raise RuntimeError(f"Default Whisper model could not load on GPU or CPU: {last_error}")
 segments, _ = model.transcribe(np.zeros(32000, dtype=np.float32), language="en", vad_filter=False, beam_size=1)
 list(segments)
 print(f"WHISPER_RUNTIME_SMOKE_PASS model={name} device={device}", flush=True)

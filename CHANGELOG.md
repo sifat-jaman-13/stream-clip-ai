@@ -1,3 +1,15 @@
+## [4.3.23] - 2026-12-02
+
+### Dashboard and live capture
+- Fix the Dashboard showing "No active capture" and a zeroed session while an independent Live Studio creator worker was recording.
+- Expose each active creator worker's start timestamp through the creators API, preserve it while stopping, and clear it when the worker completes.
+- Aggregate active creator names, elapsed time, in-session clips, and chunks into the Dashboard capture card and current-session summary.
+- Preserve the original single-source/VOD session status and parallel multi-creator start behavior.
+
+### Verification
+- Dashboard regression tests cover one live creator, multiple simultaneous creators, the original global session, and true idle.
+- Full Python suite, frontend tests, lint, TypeScript compilation, and production build are run before release.
+
 ## [4.3.22] - 2026-12-01
 
 ### User interface

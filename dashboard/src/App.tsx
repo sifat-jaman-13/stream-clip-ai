@@ -14,6 +14,7 @@ import MultiZernioConnections from "./features/publishing/MultiZernioConnections
 import type { Clip, Creator, LogEntry } from "./types";
 import { creatorInitial, quantity } from "./uiText";
 import { resolveFocusedCreatorId } from "./liveStudioState";
+import { resolveDashboardCapture } from "./dashboardCapture";
 import { resolveThemeId, themes, type ThemeId } from "./theme";
 import { creatorTargetKey } from "./creatorTarget";
 import "./App.css";
@@ -567,23 +568,31 @@ function OverviewPage({ workspace, navigate, openClip }: { workspace: Workspace;
   const recent = state.clips.slice(0, 5);
   const creators = workspace.creators;
   const active = creators.filter((creator) => creator.running || isCreatorCaptureActive(creator, workspace));
+  const capture = resolveDashboardCapture(state, creators);
+  const captureElapsed = capture.elapsed === null ? "Live" : duration(capture.elapsed);
+  const captureDetail = capture.running
+    ? quantity(capture.creatorCount, "source") + " · " + quantity(capture.clips, "clip") + " · " + quantity(capture.chunks, "chunk")
+    : quantity(state.session.clips, "clip") + " · " + quantity(state.session.chunks, "chunk");
+  const captureSubtitle = capture.running
+    ? capture.subtitle + (capture.elapsed === null ? "" : " · " + duration(capture.elapsed))
+    : capture.subtitle;
   return <div className="page-stack">
     <PageHeading title="Studio overview" description="Monitor sources, review the latest clips, and keep your workflow moving." actions={<Button kind="primary" onClick={() => navigate("live")}><Radio size={16} />Open Live Studio</Button>} />
     <div className="summary-strip">
       <Stat label="Ready to review" value={count(state.clip_total)} detail="Unpublished clips" />
       <Stat label="Scheduled" value={count(state.scheduled_total)} detail="Scheduled and completed Zernio posts" />
       <Stat label="Active creators" value={count(active.length)} detail={quantity(creators.length, "creator") + " configured"} />
-      <Stat label="Current session" value={duration(state.session.elapsed)} detail={quantity(state.session.clips, "clip") + " · " + quantity(state.session.chunks, "chunk")} />
+      <Stat label="Current session" value={capture.running ? captureElapsed : duration(state.session.elapsed)} detail={captureDetail} />
     </div>
     <div className="overview-grid">
       <div className="overview-main">
-        <Panel title="Capture status" description="Your local engine and current source." action={<StatusPill tone={toneFor(state.phase, state.running)}>{phaseLabel(state.phase)}</StatusPill>}>
+        <Panel title="Capture status" description="Your local engine and current source." action={<StatusPill tone={toneFor(capture.phase, capture.running)}>{phaseLabel(capture.phase)}</StatusPill>}>
           <div className="capture-status">
-            <span className={"capture-symbol" + (state.running ? " capture-symbol-live" : "")}><RadioTower size={23} /></span>
-            <span className="capture-copy"><strong>{state.running ? state.status : "No active capture"}</strong><small>{state.running ? (state.mode === "file" ? "Processing a video file" : "Recording a live stream") + " · " + duration(state.session.elapsed) : "Choose a live source or a recorded video to begin."}</small></span>
-            <Button kind="primary" onClick={() => navigate("live")}>{state.running ? "View session" : "Configure capture"}<ArrowRight size={15} /></Button>
+            <span className={"capture-symbol" + (capture.running ? " capture-symbol-live" : "")}><RadioTower size={23} /></span>
+            <span className="capture-copy"><strong>{capture.running ? capture.status : "No active capture"}</strong><small>{capture.running ? captureSubtitle : capture.subtitle}</small></span>
+            <Button kind="primary" onClick={() => navigate("live")}>{capture.running ? "View session" : "Configure capture"}<ArrowRight size={15} /></Button>
           </div>
-          <WorkflowStrip phase={state.phase} running={state.running} />
+          <WorkflowStrip phase={capture.phase} running={capture.running} />
           {state.running ? <div className="progress-line"><div><span>{state.status}</span><b>{Math.max(0, Math.min(100, state.progress))}%</b></div><i><span style={{ width: Math.max(2, Math.min(100, state.progress)) + "%" }} /></i></div> : null}
         </Panel>
         <Panel title="Recent clips" description="Latest output from your capture and VOD workflows." action={<Button kind="quiet" size="small" onClick={() => navigate("clips")}>Open library<ArrowUpRight size={14} /></Button>}>

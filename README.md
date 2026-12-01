@@ -22,7 +22,7 @@ StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.22** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+**Current release: 4.3.23** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
 
 The native desktop shell runs as a single app instance, opens one embedded WebView2 window (not a separate browser), and uses the same local `Library` database for saved creators, clips, accounts, and schedules. Launching it again focuses the existing window. The WebView bridge exposes only its close action; **Quit** (without a blocking confirmation dialog) and the Windows **X** request backend shutdown asynchronously. The shell exits when the backend stops and force-terminates its process tree after a bounded grace period if cleanup hangs.
 
@@ -57,12 +57,15 @@ The native desktop shell runs as a single app instance, opens one embedded WebVi
 6. **Generate and validate post copy.** The AI writer creates a clip-specific title and description. Unusable or failed metadata is marked for manual review; it is not silently replaced with generic finished copy.
 7. **Review and publish.** Inspect the MP4 and its metadata in Clip Library. Publish or schedule through Zernio only when the clip is ready.
 
+The Dashboard also reflects the independent Live Studio creator workers: the Capture status card, session timer, and in-session clip/chunk counts update from active creator captures instead of relying only on the legacy single-session status. With multiple creators active, the Dashboard aggregates their clip/chunk counts and times the session from the earliest active source.
+
 The scoring model reads transcript text; it does **not** inspect the video frames. It therefore cannot independently judge a visual play, facial reaction, or on-screen event that is not described in speech. Scores are editorial guidance, not a prediction of views or engagement.
 
 ## What you can do
 
 | Area | What it does |
 | --- | --- |
+| Dashboard | Aggregate active Live Studio creator captures, display live source status and elapsed time, and total in-session clips and chunks. |
 | Live Studio | Five setup tabs: Capture, Framing, AI provider, Transcription, and Captions. Select up to 10 saved Twitch/YouTube creators, configure each profile, and start or stop selected sources together; uncustomized profiles use built-in visual defaults |
 | Native shell | One WebView2 window and one backend; duplicate launches activate the existing window. Quit waits for backend shutdown and avoids destroying WebView2 inside its bridge callback. |
 | Creators | Save Twitch and YouTube profiles, manage individual live captures and recorded-VOD folders, and keep each creator's framing/captions separate |

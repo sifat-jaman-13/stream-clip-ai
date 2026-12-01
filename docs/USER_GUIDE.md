@@ -4,7 +4,7 @@ This guide covers installation, first capture, creator monitoring, clip review, 
 
 ## What StreamSnip AI does
 
-StreamSnip AI is a **native Windows creator studio** for turning supported Twitch and YouTube live streams, recorded VODs, and local videos into short-form clips. It connects capture, creator monitoring, local transcription, AI-assisted highlight selection, manual facecam/game framing, animated captions, clip review, post metadata, and controlled publishing. Live Studio keeps all five pre-capture setup areas together: Capture, Framing, AI provider, Transcription, and Captions. Live Studio keeps all five pre-capture setup areas together: Capture, Framing, AI provider, Transcription, and Captions.
+StreamSnip AI is a **native Windows creator studio** for turning supported Twitch and YouTube live streams, recorded VODs, and local videos into short-form clips. It connects capture, creator monitoring, local transcription, AI-assisted highlight selection, manual facecam/game framing, animated captions, clip review, post metadata, and controlled publishing. Live Studio keeps all five pre-capture setup areas together: Capture, Framing, AI provider, Transcription, and Captions.
 
 The installed desktop app uses FastAPI + React/TypeScript + pywebview. FastAPI is the single local backend, React/Vite is the single application interface, and pywebview hosts that same React build in a Windows window using WebView2. Media work stays in Python with Streamlink, FFmpeg, Faster-Whisper, and the AI provider you configure.
 
@@ -103,7 +103,7 @@ This is the recommended first-time workflow. Each step is performed in the nativ
 
 ### 1. Check the Dashboard
 
-Open **Dashboard** and confirm the local engine is connected and ready. The dashboard shows the current session, processing stage, recent clips, creator activity, and recent engine events.
+Open **Dashboard** and confirm the local engine is connected and ready. The Dashboard aggregates independent Live Studio creator workers as well as the original single-source workflow. While a creator capture is active, its Capture status card shows the creator's live status, elapsed time, and in-session clips/chunks; multiple active sources are combined instead of incorrectly showing an idle session. The Dashboard also shows recent clips, creator activity, and recent engine events.
 
 If the engine is offline, use the runtime repair option in the app or rerun the latest installer and choose Repair. Do not start a capture while the engine is unavailable.
 
@@ -135,7 +135,7 @@ In Live Studio, open the **Capture** tab. These settings apply to the next captu
 | Capture bitrate | Recording bitrate in Kbps; higher values use more disk space |
 | Maximum clips per chunk | Limit on clips generated from each chunk |
 
-The current UI accepts chunk lengths of 5-15 minutes (5 minutes minimum), pre/post highlight windows of 3-90 seconds, highlight scores of 0-100, capture bitrates of 8,000-50,000 Kbps, and 0-10 clips per chunk. The default chunk length is 5 minutes and the default minimum highlight score is 80.
+The current UI accepts chunk lengths of 5–15 minutes (5 minutes minimum), pre/post highlight windows of 3-90 seconds, highlight scores of 0-100, capture bitrates of 8,000-50,000 Kbps, and 0-10 clips per chunk. The default chunk length is 5 minutes and the default minimum highlight score is 80.
 
 ### 4. Configure the AI provider
 
@@ -153,7 +153,7 @@ For hosted providers, create an API key with the provider and make sure your acc
 
 Use **Test provider** to check the current configuration, then **Save AI settings**. Credentials are entered into password fields; leave the key field empty when keeping an already saved key. Ollama runs locally and does not require a hosted AI key, but the Ollama service and selected model must be installed and running.
 
-The model returns a 0-100 score using hook, cold-viewer clarity, entertainment, payoff, and social potential. The default minimum is 80. Scoring uses transcript text rather than video frames, so it cannot verify gameplay visuals or facial reactions. The selected score and editorial reason are passed into title/description generation; copy that cannot pass validation is held for manual review.
+The model returns a 0–100 score using hook, cold-viewer clarity, entertainment, payoff, and social potential. The default minimum is 80. Scoring uses transcript text rather than video frames, so it cannot verify gameplay visuals or facial reactions. The selected score and editorial reason are passed into title/description generation; copy that cannot pass validation is held for manual review.
 
 ### 5. Configure Transcription
 

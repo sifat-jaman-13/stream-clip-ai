@@ -9,6 +9,12 @@ export interface Creator {
   status?: string;
   live_clips?: number;
   vod_clips?: number;
+  /** Unix timestamp in seconds, set while an independent Live Studio worker is alive. */
+  capture_started_at?: number | null;
+  /** Clips and chunks emitted by this active creator worker. */
+  clips?: number;
+  chunks?: number;
+  progress?: number;
 }
 
 export interface Clip {

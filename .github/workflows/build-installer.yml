@@ -94,7 +94,7 @@ jobs:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
           body: |
-            ## StreamSnip AI 4.3.36
+            ## StreamSnip AI 4.3.37
 
             - Load every Gemini model listed by the user's API key that advertises generateContent; keep the last successful model first while it remains available.
             - Try the remaining API-listed Gemini models after temporary failures or quota/rate limits. If Gemini and configured fallbacks all fail, stop that creator's live capture, show Ollama/provider recovery guidance, skip queued segments, and preserve all unprocessed source recordings instead of returning a false zero score.
@@ -107,7 +107,8 @@ jobs:
             - Keep creator profiles focused on their own framing and caption appearance. Switching creators no longer changes or exposes AI/transcription provider choices as creator settings.
             - Keep Gemini as the recommended first-run AI provider and retain the existing retry, sticky-model, and title/description fallback behaviour.
             - Preserve GPU-first Faster-Whisper with automatic CPU INT8 fallback on CPU-only PCs, unsupported GPUs, or unavailable CUDA drivers.
-            - Preserve the app-local Python runtime bootstrap, required CPU ONNX Runtime, and SHA-verified installer setup.
+            - Reuse a compatible installed Python 3.15 interpreter without requiring the unavailable ONNX Runtime wheel; optional Faster-Whisper VAD is disabled on Python 3.15, while ONNX Runtime remains installed on Python 3.10–3.14.
+            - Preserve the app-local Python runtime bootstrap, CUDA-first/CPU fallback, and SHA-verified installer setup.
 
             ### Install
             Download StreamSnipAI-Setup.exe and the matching StreamSnipAI-Setup.exe.sha256 asset. Verify the SHA-256 checksum before running the installer. The installer is currently unsigned.

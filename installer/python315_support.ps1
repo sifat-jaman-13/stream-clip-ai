@@ -39,7 +39,16 @@ function Test-StreamSnipDependencyConsistency([string]$RuntimePython,[string]$Ve
         # Python 3.15 has no ONNX Runtime wheel; StreamSnip detects its absence
         # and calls transcribe(vad_filter=False), so tolerate only that one gap.
         $blocking = @($output | Where-Object {
-            [string]$_ -notmatch '(?i)^faster-whisper\s+\S+\s+requires\s+onnxruntime,\s+which is not installed\.?
+            [string]$_ -notmatch '(?i)^faster-whisper\s+\S+\s+requires\s+onnxruntime,\s+which is not installed\.?$'
+        })
+        if ($blocking.Count -eq 0) {
+            Write-Host "Python 3.15: optional ONNX Runtime VAD is unavailable; transcription will run without VAD." -ForegroundColor Yellow
+            return $true
+        }
+        $output = $blocking
+    }
+    throw ("The installed Python dependencies are inconsistent: " + ($output -join " "))
+}
 
 function Install-StreamSnipBootstrapPip($Python,[string]$RuntimePython) {
     # If virtualenv already seeded the pinned pip wheel, leave it in place.

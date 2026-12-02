@@ -35,7 +35,7 @@ def _gemini_cache_id(secret):
 
 
 DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
-RETIRED_GEMINI_MODELS = {"gemini-2.5-flash"}
+RETIRED_GEMINI_MODELS = set()
 GEMINI_ATTEMPTS_PER_MODEL = 3
 # Each available Gemini model is tried up to three times, then the next model is used once.
 GEMINI_ROTATION_ROUNDS = 1
@@ -272,12 +272,10 @@ def _gemini_available_models(key):
             name = str(item.get("name", ""))
             methods = item.get("supportedGenerationMethods", [])
             model = name.removeprefix("models/")
-            lower = model.lower()
-            unsuitable = model in RETIRED_GEMINI_MODELS or any(term in lower for term in (
-                "image", "tts", "embedding", "vision", "robotics", "live",
-                "native-audio", "computer-use",
-            ))
-            if model.startswith("gemini-") and "generateContent" in methods and not unsuitable:
+            # The API catalog is the source of truth. Include every model the
+            # current key can list that advertises text generation, including
+            # newer families and legacy models still exposed by this project.
+            if model and "generateContent" in methods:
                 names.append(model)
         page_token = str(data.get("nextPageToken", ""))
         if not page_token or page_token in seen_tokens:
@@ -302,57 +300,76 @@ def _gemini_available_models(key):
 
 
 def _gemini_model_order(selected, available=()):
-    """Prefer the configured model, replacing known retired IDs with the current default."""
-    selected = str(selected or DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
-    if selected in RETIRED_GEMINI_MODELS:
-        selected = DEFAULT_GEMINI_MODEL
-    return list(dict.fromkeys(
-        model for model in [selected, DEFAULT_GEMINI_MODEL, *available]
-        if model and model not in RETIRED_GEMINI_MODELS
+    """Order only models returned by this API key's current model catalog."""
+    selected = str(selected or "").strip()
+    available = list(dict.fromkeys(
+        str(model).strip() for model in (available or [])
+        if str(model).strip() and str(model).strip() not in RETIRED_GEMINI_MODELS
     ))
+    if not available:
+        return []
+    preferred = [selected, DEFAULT_GEMINI_MODEL, *available]
+    available_set = set(available)
+    return list(dict.fromkeys(model for model in preferred if model in available_set))
 
 
 def _gemini(prompt, config):
     key = str(config.get("gemini_api_key", "")).strip()
     selected = str(config.get("gemini_model", DEFAULT_GEMINI_MODEL)).strip()
-    selected = _gemini_model_order(selected)[0]
     if not key:
         raise AIProviderError("Add a Gemini API key in AI settings.")
     cache_id = _gemini_cache_id(key)
     cached_models = config.get("_gemini_fallback_models")
     if cached_models is None:
-        with _GEMINI_CACHE_IDS_LOCK:
-            cached_models = list(_GEMINI_MODEL_CACHE.get(cache_id, [])) or None
-        if cached_models is None:
-            try:
-                cached_models = _gemini_available_models(key)
-            except AIProviderError as exc:
-                if not exc.retryable:
-                    raise
-                with _GEMINI_CACHE_IDS_LOCK:
-                    cached_models = list(_GEMINI_MODEL_CACHE.get(cache_id, []))
+        # Refresh at the start of each segment so new/removed models on Google's
+        # side are reflected without restarting StreamSnip. Reuse the last known
+        # catalog only when the list endpoint itself is temporarily unavailable.
+        try:
+            cached_models = _gemini_available_models(key)
+        except AIProviderError as exc:
+            if not exc.retryable:
+                raise
+            with _GEMINI_CACHE_IDS_LOCK:
+                cached_models = list(_GEMINI_MODEL_CACHE.get(cache_id, [])) or None
+            if cached_models is None:
+                raise AIProviderError(
+                    "Could not retrieve the Gemini API model list for this key. "
+                    "Check the API key and internet connection, then refresh the model list or retry."
+                ) from exc
+            retry_log = config.get("_gemini_log")
+            if callable(retry_log):
+                retry_log(
+                    f"Gemini's live model catalog could not be refreshed ({exc}); "
+                    f"trying the last-known list of {len(cached_models)} model(s) before fallback."
+                )
         config["_gemini_fallback_models"] = list(cached_models)
         with _GEMINI_CACHE_IDS_LOCK:
             if len(_GEMINI_MODEL_CACHE) >= 8 and cache_id not in _GEMINI_MODEL_CACHE:
                 _GEMINI_MODEL_CACHE.pop(next(iter(_GEMINI_MODEL_CACHE)))
             _GEMINI_MODEL_CACHE[cache_id] = list(cached_models)
+    if not cached_models:
+        raise AIProviderError(
+            "The Gemini API returned no models supporting generateContent for this key. "
+            "Check the API project/key permissions or select another provider."
+        )
     active = str(config.get("_gemini_active_model", "")).strip()
-    # Keep the last successful model first for this API key and configured
-    # selection. The configured model remains in the queue as the next fallback;
-    # changing the user's setting invalidates the old sticky preference.
+    # A successful model stays first, but it must still be present in the latest
+    # catalog returned for this key. Never guess model IDs that the API did not list.
     with _GEMINI_CACHE_IDS_LOCK:
         cached_choice = _GEMINI_ACTIVE_CACHE.get(cache_id)
     sticky_model = cached_choice[1] if cached_choice and cached_choice[0] == selected else ""
-    # Once a model has produced a valid response, keep it at the front of the
-    # queue for this API key and configured selection. Only move on when that
-    # known-good model starts failing; then try the configured/default models
-    # and every other text-generation model exposed by the key.
+    available_models = set(cached_models)
     models = list(dict.fromkeys(
-        model for model in [sticky_model, active, selected, DEFAULT_GEMINI_MODEL, *(cached_models or [])]
-        if model and model not in RETIRED_GEMINI_MODELS
+        model for model in [sticky_model, active, selected, DEFAULT_GEMINI_MODEL, *cached_models]
+        if model and model in available_models
     ))
+    if callable(config.get("_gemini_log")):
+        config["_gemini_log"](
+            f"Gemini API returned {len(models)} text-generation model(s) for this key: {', '.join(models)}."
+        )
     headers = {"Content-Type": "application/json", "x-goog-api-key": key}
     last_error = None
+    quota_seen = False
     attempts = 0
     for rotation_round in range(1, GEMINI_ROTATION_ROUNDS + 1):
         for model_index, model in enumerate(models):
@@ -394,10 +411,14 @@ def _gemini(prompt, config):
                 except AIProviderError as exc:
                     last_error = exc
                     if exc.quota:
+                        quota_seen = True
                         retry_log = config.get("_gemini_log")
                         if callable(retry_log):
-                            retry_log("Gemini quota/rate limit reached; stopping Gemini model rotation immediately and using the configured fallback path.")
-                        raise
+                            retry_log(
+                                f"Gemini model {model} is quota/rate-limited for this key. "
+                                "Skipping its remaining retries and checking the next API-listed model."
+                            )
+                        break
                     if "invalid JSON" in str(exc) or "did not contain valid JSON" in str(exc) or "no highlight response" in str(exc):
                         exc.retryable = True
                     if not exc.retryable:
@@ -425,11 +446,19 @@ def _gemini(prompt, config):
                 f"Gemini rotation {rotation_round} exhausted all {len(models)} model(s); starting rotation {rotation_round + 1}."
             )
     if last_error:
-        raise AIProviderError(
-            f"Gemini model rotation failed after {attempts} attempts across {len(models)} model(s) "
-            f"and {GEMINI_ROTATION_ROUNDS} rotation rounds; "
-            f"each model was tried {GEMINI_ATTEMPTS_PER_MODEL} times. Last error: {last_error}",
-            quota=last_error.quota, retryable=last_error.retryable) from last_error
+        retry_log = config.get("_gemini_log")
+        if callable(retry_log):
+            retry_log(
+                f"Gemini could not complete analysis with any of the {len(models)} models listed by this API key "
+                f"({attempts} generation attempt(s))."
+            )
+        detail = (
+            f"Gemini analysis failed across all {len(models)} API-listed text-generation model(s) "
+            f"after {attempts} generation attempt(s). Last error: {last_error}"
+        )
+        if quota_seen:
+            detail += " One or more models also reported quota/rate limits."
+        raise AIProviderError(detail, quota=quota_seen, retryable=True) from last_error
     raise AIProviderError("No Gemini models supporting text generation are available for this API key.")
 
 
@@ -782,23 +811,33 @@ def select_moments(provider, words, duration, config, log=lambda _message: None,
             continue
         prompt = _prompt(local_words, window_end - window_start)
         config["_ai_window"] = (window_start, window_end)
-        if active_provider == "fallback_exhausted":
-            window_start += window_step
-            continue
         try:
             raw = _call_backend(active_backend, prompt, config, cancelled)
             parsed_window = _parse_moments(
                 raw, window_end - window_start, include_reasons=include_reasons
             )
         except AIProviderError as exc:
-            if provider == "gemini" and active_provider == "gemini" and (exc.quota or exc.retryable):
-                fallback_reason = "quota/rate limit" if exc.quota else "temporary model/API failures"
-                log(f"Gemini rotations are exhausted ({fallback_reason}). Switching providers for this analysis; Gemini will be retried on the next video/task.")
+            if provider == "gemini" and active_provider == "gemini" and not (exc.quota or exc.retryable):
+                message = (
+                    f"Gemini rejected or could not validate this request: {exc}. "
+                    "Check the saved Gemini API key and Google AI project permissions, change to a working "
+                    "API/provider, or retry after correcting the settings. "
+                    "This segment was not scored and its source recording has been preserved."
+                )
+                log(message)
+                raise AIProviderError(message) from exc
+            if provider == "gemini" and active_provider == "gemini":
+                fallback_reason = "quota/rate limit" if exc.quota else "model/API failures"
+                log(
+                    f"Gemini could not analyze this transcript window after trying the API-listed model queue "
+                    f"({fallback_reason}). Checking the configured fallback providers."
+                )
                 fallback_candidates = [("Ollama (local/free)", _ollama)]
                 if str(config.get("huggingface_token", "")).strip():
                     fallback_candidates.append(("Hugging Face", _huggingface))
                 if str(config.get("custom_api_base", "")).strip() and str(config.get("custom_api_model", "")).strip():
                     fallback_candidates.append(("custom OpenAI-compatible API", _openai_compatible))
+                fallback_errors = []
                 fallback_succeeded = False
                 for fallback_name, fallback_fn in fallback_candidates:
                     try:
@@ -816,16 +855,26 @@ def select_moments(provider, words, duration, config, log=lambda _message: None,
                     except AIAnalysisCancelled:
                         raise
                     except AIProviderError as fallback_error:
+                        fallback_errors.append(f"{fallback_name}: {str(fallback_error)[:240]}")
                         log(f"Fallback provider {fallback_name} failed: {fallback_error}")
                 if not fallback_succeeded:
-                    log("All configured fallback providers failed. Skipping remaining windows for this analysis; Gemini will be retried on the next video/task.")
-                    active_provider = "fallback_exhausted"
-                    window_start += window_step
-                    continue
+                    fallback_detail = "; ".join(fallback_errors) or "No fallback provider was configured."
+                    message = (
+                        f"Highlight analysis is blocked: Gemini could not analyze this segment and all fallback "
+                        f"providers failed ({fallback_detail}). Open Ollama or run 'ollama serve', then check "
+                        f"installed models with 'ollama list'. Alternatively, change the AI provider/API key and retry "
+                        f"after Google's service recovers. This segment was not scored and its source recording has been preserved."
+                    )
+                    log(message)
+                    raise AIProviderError(message, quota=exc.quota, retryable=True) from exc
             else:
-                log(f"{active_provider.title()} could not analyze transcript window {int(window_start)}–{int(window_end)}s: {exc}. Skipping this window; keeping earlier highlights.")
-                window_start += window_step
-                continue
+                message = (
+                    f"{active_provider.title()} highlight analysis failed for transcript window "
+                    f"{int(window_start)}–{int(window_end)}s: {exc}. Check the provider/API settings and retry. "
+                    f"This segment was not scored and its source recording has been preserved."
+                )
+                log(message)
+                raise AIProviderError(message, quota=exc.quota, retryable=exc.retryable) from exc
         for moment in parsed_window:
             second, score = moment[:2]
             reason = str(moment[2]).strip() if len(moment) > 2 else ""

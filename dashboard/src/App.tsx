@@ -1811,13 +1811,54 @@ function AISetupPage({ workspace }: { workspace: Workspace }) {
 
 function AISettings({ workspace }: { workspace: Workspace }) {
   const ai = workspace.ai;
+  const detectGemini = workspace.detectGemini;
+  const updateAI = workspace.updateAI;
   const [secrets, setSecrets] = useState({ gemini_api_key: "", huggingface_token: "", custom_api_key: "" });
   const [models, setModels] = useState<string[]>([]);
+  const [geminiModels, setGeminiModels] = useState<string[]>([]);
+  const [geminiModelsLoading, setGeminiModelsLoading] = useState(false);
+  const [geminiModelsError, setGeminiModelsError] = useState("");
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const set = (key: keyof typeof ai, value: string | boolean) => workspace.updateAI({ [key]: value });
   const setSecret = (key: keyof typeof secrets, value: string) => setSecrets((current) => ({ ...current, [key]: value }));
+  const refreshGeminiModels = useCallback(async (apiKey = "", quiet = false) => {
+    setGeminiModelsLoading(true);
+    setGeminiModelsError("");
+    try {
+      const result = await detectGemini(apiKey);
+      const available = result.models || [];
+      setGeminiModels(available);
+      if (available.length && !available.includes(ai.gemini_model)) {
+        updateAI({
+          gemini_model: available.includes("gemini-3.1-flash-lite")
+            ? "gemini-3.1-flash-lite"
+            : available[0],
+        });
+      }
+      if (!quiet) {
+        window.dispatchEvent(new CustomEvent("streamsnip:toast", {
+          detail: { tone: "success", title: available.length + " Gemini text-generation model(s) loaded from this API key." },
+        }));
+      }
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : "Could not load models from the Gemini API.";
+      setGeminiModelsError(message);
+      if (!quiet) {
+        window.dispatchEvent(new CustomEvent("streamsnip:toast", {
+          detail: { tone: "error", title: message },
+        }));
+      }
+    } finally {
+      setGeminiModelsLoading(false);
+    }
+  }, [detectGemini, updateAI, ai.gemini_model]);
+  useEffect(() => {
+    if (ai.provider !== "gemini" || !ai.gemini_key_set || geminiModels.length) return;
+    // oxlint-disable-next-line react/set-state-in-effect -- initial catalog fetch synchronizes saved Gemini settings with the remote API.
+    void refreshGeminiModels("", true);
+  }, [ai.provider, ai.gemini_key_set, geminiModels.length, refreshGeminiModels]);
   const test = async () => {
     setTesting(true);
     setTestResult({ ok: true, message: "Testing provider connection…" });
@@ -1825,6 +1866,9 @@ function AISettings({ workspace }: { workspace: Workspace }) {
       const result = await workspace.testAI(secrets);
       const next = { ok: result.ok !== false, message: result.message || "Provider test completed." };
       setTestResult(next);
+      if (next.ok && ai.provider === "gemini") {
+        await refreshGeminiModels(secrets.gemini_api_key, true);
+      }
       window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: { tone: next.ok ? "success" : "error", title: next.message } }));
     } catch (reason) {
       const next = { ok: false, message: reason instanceof Error ? reason.message : "Provider test failed. Check the model, API key, and network." };
@@ -1834,8 +1878,11 @@ function AISettings({ workspace }: { workspace: Workspace }) {
   };
   const save = async () => {
     setSaving(true);
-    try { await workspace.saveAI(secrets); setSecrets({ gemini_api_key: "", huggingface_token: "", custom_api_key: "" }); }
-    catch { /* API layer reports errors. */ } finally { setSaving(false); }
+    try {
+      await workspace.saveAI(secrets);
+      setSecrets({ gemini_api_key: "", huggingface_token: "", custom_api_key: "" });
+      if (ai.provider === "gemini") await refreshGeminiModels("", true);
+    } catch { /* API layer reports errors. */ } finally { setSaving(false); }
   };
   const detect = async () => {
     try {
@@ -1850,7 +1897,7 @@ function AISettings({ workspace }: { workspace: Workspace }) {
       <Field label="Provider"><select value={ai.provider} onChange={(event) => set("provider", event.target.value)}><option value="gemini">Google Gemini · recommended default</option><option value="ollama">Ollama · local</option><option value="hooks">Built-in hook words · offline</option><option value="huggingface">Hugging Face</option><option value="custom">Custom OpenAI-compatible API</option></select></Field>
       {ai.provider === "gemini" ? <div className="provider-info"><StatusPill tone={ai.gemini_key_set ? "success" : "warning"}>{ai.gemini_key_set ? "Gemini key saved" : "Gemini API key required"}</StatusPill><small>The same Google Gemini account analyzes viral moments and writes titles and descriptions for every creator. API usage counts against your Google AI quota.</small></div> : null}
       {ai.provider === "ollama" ? <><div className="settings-grid"><Field label="Ollama URL"><input value={ai.ollama_url} onChange={(event) => set("ollama_url", event.target.value)} /></Field><Field label="Model name"><input value={ai.ollama_model} onChange={(event) => set("ollama_model", event.target.value)} /></Field></div><Button onClick={() => void detect()}><RefreshCw size={14} />Detect installed models</Button>{models.length ? <div className="chip-cloud">{models.map((model) => <button key={model} onClick={() => set("ollama_model", model)}>{model}</button>)}</div> : null}</> : null}
-      {ai.provider === "gemini" ? <><Field label="Gemini model" hint="The last successful model stays first for later jobs. Other available Gemini models are tried only after it fails."><select value={["gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-pro-preview", "gemini-2.5-flash"].includes(ai.gemini_model) ? ai.gemini_model : "custom"} onChange={(event) => set("gemini_model", event.target.value === "custom" ? "" : event.target.value)}><option value="gemini-3.1-flash-lite">Gemini 3.1 Flash-Lite · recommended low-cost default</option><option value="gemini-3.8-flash">Gemini 3.8 Flash · higher capability</option><option value="gemini-3.6-flash">Gemini 3.6 Flash</option><option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite · economical</option><option value="gemini-3.1-pro-preview">Gemini 3.1 Pro Preview · advanced reasoning</option><option value="gemini-2.5-flash">Gemini 2.5 Flash · legacy / access restricted</option><option value="custom">Custom model ID…</option></select></Field>{!["gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-pro-preview", "gemini-2.5-flash"].includes(ai.gemini_model) ? <Field label="Custom Gemini model ID"><input value={ai.gemini_model} onChange={(event) => set("gemini_model", event.target.value)} placeholder="e.g. model ID from Google AI Studio" /></Field> : null}<Field label="Gemini API key" hint={ai.gemini_key_set ? "A key is already saved. Leave blank to keep it." : "Stored locally and never returned to the interface."}><input type="password" autoComplete="new-password" value={secrets.gemini_api_key} onChange={(event) => setSecret("gemini_api_key", event.target.value)} placeholder={ai.gemini_key_set ? "Saved key" : "Enter API key"} /></Field></> : null}
+      {ai.provider === "gemini" ? <><div className="settings-grid"><Field label="Gemini model" hint="Live list from this API key. The last successful model is tried first; the remaining listed models are fallback choices."><select value={geminiModels.includes(ai.gemini_model) ? ai.gemini_model : ""} onChange={(event) => set("gemini_model", event.target.value)} disabled={geminiModelsLoading || !geminiModels.length}><option value="" disabled>{geminiModelsLoading ? "Loading models from Gemini API…" : geminiModels.length ? "Choose a model" : "Load models from Gemini API"}</option>{geminiModels.map((model) => <option value={model} key={model}>{model}</option>)}</select></Field><div className="field"><span className="field-label">API model list</span><Button onClick={() => void refreshGeminiModels(secrets.gemini_api_key)} disabled={geminiModelsLoading}><RefreshCw size={14} />{geminiModelsLoading ? "Loading…" : "Refresh Gemini models"}</Button><small className="field-hint">{geminiModels.length ? geminiModels.length + " model(s) returned by this API key with generateContent support." : "The list is loaded from Google's API, not a built-in model catalogue."}</small></div></div>{geminiModelsError ? <div className="provider-info" role="alert"><StatusPill tone="danger">Model list unavailable</StatusPill><small>{geminiModelsError}</small></div> : null}<Field label="Gemini API key" hint={ai.gemini_key_set ? "A key is already saved. Leave blank to keep it." : "Stored locally and never returned to the interface."}><input type="password" autoComplete="new-password" value={secrets.gemini_api_key} onChange={(event) => setSecret("gemini_api_key", event.target.value)} placeholder={ai.gemini_key_set ? "Saved key" : "Enter API key"} /></Field></> : null}
       {ai.provider === "huggingface" ? <><Field label="Hugging Face model"><input value={ai.huggingface_model} onChange={(event) => set("huggingface_model", event.target.value)} /></Field><Field label="Hugging Face token" hint={ai.huggingface_token_set ? "A token is already saved. Leave blank to keep it." : "Stored locally and never returned to the interface."}><input type="password" autoComplete="new-password" value={secrets.huggingface_token} onChange={(event) => setSecret("huggingface_token", event.target.value)} placeholder={ai.huggingface_token_set ? "Saved token" : "Enter token"} /></Field></> : null}
       {ai.provider === "custom" ? <><div className="settings-grid"><Field label="API base URL"><input value={ai.custom_api_base} onChange={(event) => set("custom_api_base", event.target.value)} /></Field><Field label="Model"><input value={ai.custom_api_model} onChange={(event) => set("custom_api_model", event.target.value)} /></Field></div><Field label="API key" hint={ai.custom_api_key_set ? "A key is already saved. Leave blank to keep it." : "Optional for local or unauthenticated endpoints."}><input type="password" autoComplete="new-password" value={secrets.custom_api_key} onChange={(event) => setSecret("custom_api_key", event.target.value)} placeholder={ai.custom_api_key_set ? "Saved key" : "Enter API key"} /></Field></> : null}
       <div className="form-actions"><Button kind="primary" onClick={() => void save()} disabled={saving}><Check size={15} />Save AI settings</Button><Button onClick={() => void test()} disabled={testing}><Zap size={15} />{testing ? "Testing…" : "Test provider"}</Button></div>

@@ -36,7 +36,7 @@ import urllib.parse, webbrowser
 import numpy as np
 from ai_highlights import (AIAnalysisCancelled, AIProviderError, DEFAULT_GEMINI_MODEL,
                            DEFAULT_HUGGINGFACE_MODEL, RETIRED_GEMINI_MODELS,
-                           ollama_models, select_moments, test_provider)
+                           _gemini_available_models, ollama_models, select_moments, test_provider)
 from post_metadata import (
     DEFAULT_GEMINI_COPY_MODEL, build_transcript_fallback, generate_social_copy,
 )
@@ -53,7 +53,7 @@ def constant_time_text_equal(supplied, expected):
     return secrets.compare_digest(left, right)
 
 
-APP_VERSION = "4.3.35"
+APP_VERSION = "4.3.36"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -2710,6 +2710,24 @@ def test_ai_settings(body):
         _register_runtime_log_secret(cfg.get(key, ""))
     return test_provider(provider, cfg)
 
+
+def discover_gemini_models(body=None):
+    """Return only text-generation models exposed by the saved or supplied Gemini key."""
+    body = body if isinstance(body, dict) else {}
+    cfg = load_ai_settings()
+    supplied_key = str(body.get("gemini_api_key", "") or "").strip()
+    key = supplied_key or str(cfg.get("gemini_api_key", "") or "").strip()
+    if not key:
+        raise AIProviderError("Add or save a Gemini API key before loading its available models.")
+    _register_runtime_log_secret(key)
+    models = _gemini_available_models(key)
+    return {
+        "models": models,
+        "count": len(models),
+        "selected_model": str(body.get("gemini_model", cfg.get("gemini_model", "")) or ""),
+    }
+
+
 # ------------------------------------------------------------------ hype words
 HYPE_WORDS = {
     # reactions
@@ -4181,11 +4199,22 @@ class Engine:
             except AIAnalysisCancelled:
                 raise Stopped()
             except AIProviderError as exc:
-                self.log(f"{mode} highlight analysis failed ({exc}); using local hook-word/audio scoring for this segment.")
-                self.ai_strict_no_clip = False
+                self.ai_strict_no_clip = True
+                self.log(
+                    f"{mode} highlight analysis failed: {exc}. No local score will be substituted; "
+                    "the source segment must be preserved for retry."
+                )
+                self.status("AI analysis unavailable — check provider settings and retry.", "error", 0)
+                raise
             except Exception as exc:
-                self.log(f"{mode} returned an invalid response ({exc}); using local hook-word/audio scoring for this segment.")
-                self.ai_strict_no_clip = False
+                self.ai_strict_no_clip = True
+                failure = AIProviderError(
+                    f"{mode} returned an invalid or incomplete response: {exc}. "
+                    "Check the provider settings and retry; the source segment must be preserved."
+                )
+                self.log(str(failure))
+                self.status("AI analysis unavailable — check provider settings and retry.", "error", 0)
+                raise failure from exc
         self.best_score = float(score.max())
         requested = int(self.cfg["clips_per_chunk"])
         # Zero means unlimited: keep selecting non-overlapping moments while they
@@ -8320,6 +8349,8 @@ class AppRoutes:
                     return self._send(200, save_ai_settings(body))
                 if path == "/api/ai/test":
                     return self._send(200, test_ai_settings(body))
+                if path == "/api/ai/gemini/models":
+                    return self._send(200, discover_gemini_models(body))
                 if path == "/api/ai/ollama/models":
                     cfg = load_ai_settings()
                     base = str(body.get("ollama_url", cfg["ollama_url"]))

@@ -1,3 +1,16 @@
+## [4.3.36] - 2026-12-02
+
+### Live Gemini model discovery and safe provider exhaustion
+- Replace the hard-coded Gemini selector with a live model catalog fetched from the user's saved or newly entered Gemini API key. Paginate Google's model list and include every model advertising `generateContent`; embedding-only models are excluded.
+- Keep the last successful Gemini model first only while the API still lists it. Try every model currently exposed by the key before declaring Gemini unavailable. A quota/rate-limit response skips that model's remaining retries and advances to the next API-listed model; temporary service and response failures retain their retry attempts.
+- After the Gemini catalog is exhausted, check configured fallbacks. If Ollama and other configured fallback providers fail, block highlight analysis and tell the user to start Ollama with a text model, switch provider/API key, or retry after the service recovers.
+- Never reinterpret provider failure as a genuine zero-score result or silently substitute local hook/audio scoring for an AI provider. Failed analysis preserves the live source segment for recovery/retry; normal no-highlight results are still distinct from provider errors.
+- Refresh the API model catalog for each new segment so the app does not get stuck with a stale list when Google changes availability.
+
+### Verification
+- Python suite: 592 tests and 38 subtests passed.
+- Dashboard tests: 35 passed; lint: 0 warnings/errors; TypeScript production build passed.
+
 ## [4.3.35] - 2026-12-02
 
 ### Reliable transcript word timing

@@ -2881,13 +2881,14 @@ class RegressionTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "DNS lookup failed after 3 attempts"):
                 publisher._json_request("GET", "https://zernio.com/api/v1/accounts")
 
-    def test_gemini_model_filter_excludes_non_text_models(self):
+    def test_gemini_model_discovery_includes_every_api_model_advertising_generate_content(self):
         response = {
             "models": [
                 {"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent"]},
                 {"name": "models/gemini-robotics-er-1.5-preview", "supportedGenerationMethods": ["generateContent"]},
                 {"name": "models/gemini-image-preview", "supportedGenerationMethods": ["generateContent"]},
                 {"name": "models/gemini-2.5-pro", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]},
                 {"name": "models/gemini-embedding-001", "supportedGenerationMethods": ["embedContent"]},
             ]
         }
@@ -2895,8 +2896,9 @@ class RegressionTests(unittest.TestCase):
             models = ai_highlights._gemini_available_models("key")
         self.assertIn("gemini-3.8-flash", models)
         self.assertIn("gemini-2.5-pro", models)
-        self.assertNotIn("gemini-image-preview", models)
-        self.assertNotIn("gemini-robotics-er-1.5-preview", models)
+        self.assertIn("gemini-2.5-flash", models)
+        self.assertIn("gemini-image-preview", models)
+        self.assertIn("gemini-robotics-er-1.5-preview", models)
         self.assertNotIn("gemini-embedding-001", models)
 
     def test_gemini_model_discovery_does_not_truncate_usable_models(self):
@@ -2909,6 +2911,32 @@ class RegressionTests(unittest.TestCase):
             models = ai_highlights._gemini_available_models("key")
         self.assertEqual(len(models), 12)
 
+    def test_gemini_model_discovery_follows_api_pagination(self):
+        requests = []
+
+        def fake_request(url, payload=None, headers=None, timeout=90):
+            requests.append(url)
+            if len(requests) == 1:
+                return {
+                    "models": [{
+                        "name": "models/gemini-page-one",
+                        "supportedGenerationMethods": ["generateContent"],
+                    }],
+                    "nextPageToken": "page-two-token",
+                }
+            return {
+                "models": [{
+                    "name": "models/gemini-page-two",
+                    "supportedGenerationMethods": ["generateContent"],
+                }],
+            }
+
+        with patch.object(ai_highlights, "_json_request", side_effect=fake_request):
+            models = ai_highlights._gemini_available_models("key")
+        self.assertEqual(set(models), {"gemini-page-one", "gemini-page-two"})
+        self.assertEqual(len(requests), 2)
+        self.assertIn("pageToken=page-two-token", requests[1])
+
     def test_gemini_connection_test_checks_generation(self):
         response = {"candidates": [{"content": {"parts": [{"text": "STREAMSNIP_OK"}]}}]}
         with patch.object(ai_highlights, "_gemini_available_models", return_value=["gemini-2.5-flash"]), \
@@ -2917,9 +2945,9 @@ class RegressionTests(unittest.TestCase):
                 "gemini_api_key": "secret", "gemini_model": "gemini-3.8-flash",
             })
         self.assertTrue(result["ok"])
-        self.assertEqual(result["model"], "gemini-3.8-flash")
+        self.assertEqual(result["model"], "gemini-2.5-flash")
         self.assertIn("generateContent", request.call_args.args[0])
-        self.assertIn("gemini-3.8-flash", request.call_args.args[0])
+        self.assertIn("gemini-2.5-flash", request.call_args.args[0])
         self.assertNotIn("secret", str(result))
 
     def test_gemini_connection_test_retries_each_model_three_times(self):
@@ -2981,7 +3009,7 @@ class RegressionTests(unittest.TestCase):
                 settings = autoclip.load_ai_settings()
         self.assertEqual(settings["huggingface_model"], ai_highlights.DEFAULT_HUGGINGFACE_MODEL)
 
-    def test_retired_gemini_model_is_migrated(self):
+    def test_legacy_gemini_model_id_is_preserved_until_the_api_catalog_is_loaded(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "ai_settings.json"
             path.write_text(__import__("json").dumps({
@@ -2989,7 +3017,7 @@ class RegressionTests(unittest.TestCase):
             }), encoding="utf-8")
             with patch.object(autoclip, "AI_SETTINGS_FILE", path):
                 settings = autoclip.load_ai_settings()
-        self.assertEqual(settings["gemini_model"], "gemini-3.1-flash-lite")
+        self.assertEqual(settings["gemini_model"], "gemini-2.5-flash")
 
     def test_ai_settings_default_to_free_gemini_flash_lite(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -3669,8 +3697,10 @@ class RegressionTests(unittest.TestCase):
         def fake_request(url, payload=None, headers=None, timeout=90):
             calls.append(url)
             if url.endswith("/models?" + "pageSize=1000"):
-                return {"models": [{"name": "models/gemini-backup-flash",
-                                    "supportedGenerationMethods": ["generateContent"]}]}
+                return {"models": [
+                    {"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemini-backup-flash", "supportedGenerationMethods": ["generateContent"]},
+                ]}
             if "/gemini-3.8-flash:generateContent" in url:
                 raise ai_highlights.AIProviderError("HTTP 503 busy", retryable=True)
             return {"candidates": [{"content": {"parts": [{"text": '{"moments":[]}'}]}}]}
@@ -3684,24 +3714,38 @@ class RegressionTests(unittest.TestCase):
         self.assertTrue(any("gemini-backup-flash:generateContent" in url for url in calls))
         self.assertEqual(sum("gemini-3.8-flash:generateContent" in url for url in calls), 3)
 
-    def test_gemini_quota_error_stops_model_rotation_immediately(self):
+    def test_gemini_quota_error_advances_through_every_available_model(self):
         calls = []
         def fake_request(url, payload=None, headers=None, timeout=90):
             if "/models?" in url:
                 return {"models": [
                     {"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent"]},
                     {"name": "models/gemini-backup-flash", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemini-3.1-pro-preview", "supportedGenerationMethods": ["generateContent"]},
                 ]}
             calls.append(url)
             raise ai_highlights.AIProviderError("HTTP 429 quota", quota=True, retryable=True)
 
-        with patch.object(ai_highlights, "_json_request", side_effect=fake_request):
-            with self.assertRaisesRegex(ai_highlights.AIProviderError, "quota"):
+        with patch.dict(ai_highlights._GEMINI_ACTIVE_CACHE, {}, clear=True), \
+             patch.dict(ai_highlights._GEMINI_MODEL_CACHE, {}, clear=True), \
+             patch.object(ai_highlights, "_json_request", side_effect=fake_request):
+            with self.assertRaisesRegex(ai_highlights.AIProviderError, "all 3 API-listed"):
                 ai_highlights._gemini("transcript", {
                     "gemini_api_key": "test-key", "gemini_model": "gemini-3.8-flash",
                 })
-        self.assertEqual(len(calls), 1)
-        self.assertIn("gemini-3.8-flash", calls[0])
+        self.assertEqual(len(calls), 3)
+        self.assertTrue(any("gemini-3.8-flash:generateContent" in url for url in calls))
+        self.assertTrue(any("gemini-backup-flash:generateContent" in url for url in calls))
+        self.assertTrue(any("gemini-3.1-pro-preview:generateContent" in url for url in calls))
+
+    def test_gemini_model_order_uses_only_current_api_catalog_models(self):
+        self.assertEqual(
+            ai_highlights._gemini_model_order(
+                "gemini-not-returned-by-api",
+                ["gemini-a", "gemini-b"],
+            ),
+            ["gemini-a", "gemini-b"],
+        )
 
     def test_gemini_exhausts_three_attempts_for_every_model_before_fallback(self):
         generation_urls = []
@@ -3717,7 +3761,7 @@ class RegressionTests(unittest.TestCase):
 
         with patch.object(ai_highlights, "_json_request", side_effect=fake_request), \
              patch.object(ai_highlights.time, "sleep"):
-            with self.assertRaisesRegex(ai_highlights.AIProviderError, "6 attempts across 2 model"):
+            with self.assertRaisesRegex(ai_highlights.AIProviderError, "all 2 API-listed"):
                 ai_highlights._gemini("transcript", {
                     "gemini_api_key": "test-key", "gemini_model": "gemini-3.8-flash",
                 })
@@ -3838,6 +3882,21 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(moments, [(24, 92.0)])
         self.assertTrue(any("quota/rate limit" in line for line in logs))
 
+    def test_gemini_and_all_fallbacks_failing_raises_actionable_error(self):
+        logs = []
+        with patch.object(
+            ai_highlights, "_gemini",
+            side_effect=ai_highlights.AIProviderError("Gemini exhausted all API-listed models", quota=True, retryable=True),
+        ), patch.object(
+            ai_highlights, "_ollama",
+            side_effect=ai_highlights.AIProviderError("Ollama connection refused"),
+        ):
+            with self.assertRaisesRegex(ai_highlights.AIProviderError, "Open Ollama or run"):
+                ai_highlights.select_moments(
+                    "gemini", [(24, 25, "wow")], 60, {}, logs.append,
+                )
+        self.assertTrue(any("source recording has been preserved" in line.lower() for line in logs))
+
     def test_gemini_completes_full_retry_rotation_before_ollama(self):
         generation_urls = []
         logs = []
@@ -3868,14 +3927,14 @@ class RegressionTests(unittest.TestCase):
         ollama.assert_called_once()
         self.assertTrue(any("Remaining transcript windows were analyzed with Ollama" in line for line in logs))
 
-    def test_gemini_nonquota_errors_do_not_switch_providers(self):
+    def test_gemini_permanent_key_error_stops_with_actionable_message_without_fallback(self):
         logs = []
         with patch.object(ai_highlights, "_gemini", side_effect=ai_highlights.AIProviderError("bad key")), \
              patch.object(ai_highlights, "_ollama") as ollama:
-            moments = ai_highlights.select_moments("gemini", [(1, 2, "hello")], 60, {}, logs.append)
-        self.assertEqual(moments, [])
+            with self.assertRaisesRegex(ai_highlights.AIProviderError, "saved Gemini API key"):
+                ai_highlights.select_moments("gemini", [(1, 2, "hello")], 60, {}, logs.append)
         ollama.assert_not_called()
-        self.assertTrue(any("Skipping this window" in line for line in logs))
+        self.assertTrue(any("source recording has been preserved" in line.lower() for line in logs))
 
     def test_ai_analysis_visits_every_transcript_window_and_offsets_results(self):
         prompts = []

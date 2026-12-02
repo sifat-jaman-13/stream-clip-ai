@@ -376,6 +376,13 @@ export function useWorkspace() {
     });
   }, []);
 
+  const detectGemini = useCallback(async (apiKey = "") => {
+    return apiPost<{ models: string[]; count: number; selected_model: string }>(
+      "/api/ai/gemini/models",
+      { gemini_api_key: apiKey },
+    );
+  }, []);
+
   const fetchAccounts = useCallback(async (connectionId?: string) => {
     const result = await apiPost<{ accounts: PublishingAccount[] }>("/api/publishing/accounts", {
       provider: "zernio",
@@ -473,6 +480,7 @@ export function useWorkspace() {
     saveAI,
     testAI,
     detectOllama,
+    detectGemini,
     fetchAccounts,
     savePublishing,
     refreshPublishing,

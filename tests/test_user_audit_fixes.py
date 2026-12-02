@@ -61,7 +61,32 @@ class UserAuditFixTests(unittest.TestCase):
         self.assertEqual(result["provider"], "hooks")
         self.assertEqual(saved[0]["provider"], "hooks")
 
-    def test_ai_highlight_failure_falls_back_to_local_hook_score(self):
+    def test_gemini_model_discovery_uses_supplied_key_and_returns_only_model_ids(self):
+        catalog = ["gemini-3.8-flash", "gemini-3.1-pro-preview"]
+        with patch.object(autoclip, "load_ai_settings", return_value={"gemini_api_key": "saved-key"}), \
+             patch.object(autoclip, "_gemini_available_models", return_value=catalog) as discover, \
+             patch.object(autoclip, "_register_runtime_log_secret"):
+            result = autoclip.discover_gemini_models({
+                "gemini_api_key": "temporary-key",
+                "gemini_model": "gemini-3.8-flash",
+            })
+        discover.assert_called_once_with("temporary-key")
+        self.assertEqual(result["models"], catalog)
+        self.assertEqual(result["count"], 2)
+        self.assertEqual(result["selected_model"], "gemini-3.8-flash")
+        self.assertNotIn("temporary-key", str(result))
+        self.assertNotIn("saved-key", str(result))
+
+    def test_dashboard_gemini_picker_is_populated_from_the_api_not_hardcoded_ids(self):
+        root = Path(__file__).resolve().parents[1]
+        app_source = (root / "dashboard" / "src" / "App.tsx").read_text(encoding="utf-8")
+        workspace_source = (root / "dashboard" / "src" / "workspace.ts").read_text(encoding="utf-8")
+        self.assertIn("geminiModels.map((model)", app_source)
+        self.assertIn("refreshGeminiModels", app_source)
+        self.assertIn('"/api/ai/gemini/models"', workspace_source)
+        self.assertNotIn('value="gemini-3.8-flash"', app_source)
+
+    def test_ai_highlight_provider_failure_blocks_segment_instead_of_local_scoring(self):
         engine = autoclip.Engine(
             autoclip.clean_cfg({"mode": "file", "min_score": 70, "clips_per_chunk": 2}),
             lambda *_args: None,
@@ -69,13 +94,40 @@ class UserAuditFixTests(unittest.TestCase):
         engine.seg_seconds = 180
         rms = autoclip.np.full(180, 0.01, dtype=float)
         words = [(20.0, 20.5, "ordinary"), (80.0, 80.5, "omg")]
+        failure = autoclip.AIProviderError(
+            "All Gemini models failed. Start Ollama, change provider, or retry."
+        )
         with patch.object(engine, "rms_per_second", return_value=rms), \
              patch.object(autoclip, "load_custom", return_value={}), \
              patch.object(autoclip, "load_ai_settings", return_value={"provider": "gemini"}), \
-             patch.object(autoclip, "select_moments", side_effect=autoclip.AIProviderError("missing Gemini key")):
-            picks, _duration = engine.find_peaks("sample.wav", words)
-        self.assertTrue(picks)
-        self.assertFalse(engine.ai_strict_no_clip)
+             patch.object(autoclip, "select_moments", side_effect=failure):
+            with self.assertRaisesRegex(autoclip.AIProviderError, "Start Ollama"):
+                engine.find_peaks("sample.wav", words)
+
+    def test_live_recording_is_preserved_when_highlight_provider_fails(self):
+        import threading
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "seg_provider-failure.ts"
+            source.write_bytes(b"recording-data")
+            engine = object.__new__(autoclip.Engine)
+            engine.cfg = {
+                "mode": "live", "creator_id": "creator", "min_score": 85,
+                "pre": 20, "post": 15, "delete_rec": True,
+            }
+            engine.log = lambda _message: None
+            engine.status = lambda *_args: None
+            engine.check = lambda: None
+            engine.transcribe = lambda _path: [(1.0, 1.5, "hello")]
+
+            def fail_analysis(_path, _words):
+                raise autoclip.AIProviderError("All AI providers failed. Start Ollama or retry.")
+
+            engine.find_peaks = fail_analysis
+            with patch.object(autoclip, "PROCESSING_LOCK", threading.Lock()):
+                with self.assertRaisesRegex(autoclip.AIProviderError, "All AI providers failed"):
+                    engine.process(source)
+            self.assertEqual(source.read_bytes(), b"recording-data")
 
     def test_hype_words_adjust_ai_moment_ranking(self):
         engine = autoclip.Engine(

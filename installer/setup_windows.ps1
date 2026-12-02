@@ -27,7 +27,7 @@ if (-not $setupMutexOwned) {
 }
 
 . (Join-Path $PSScriptRoot "python315_support.ps1")
-$RuntimeSchema = "7"
+$RuntimeSchema = "8"
 $transcriptStarted = $false
 $exitCode = 0
 
@@ -780,7 +780,15 @@ try {
         $requirementsHash = Get-Sha256 $requirements
         $expectedMarker = "$RuntimeSchema|$requirementsHash"
         $savedMarker = if (Test-Path $runtimeMarker) { (Get-Content $runtimeMarker -Raw).Trim() } else { "" }
-        $dependencyProbe = & $runtimePython -c "import importlib.util,sys; sys.exit(0 if all(importlib.util.find_spec(x) for x in ('numpy','faster_whisper','onnxruntime','streamlink','fastapi','uvicorn','annotated_doc','anyio','attrs','annotated_types')) else 1)" 2>$null
+        $requiredModules = @("numpy", "faster_whisper", "streamlink", "fastapi", "uvicorn", "annotated_doc", "anyio", "attrs", "annotated_types")
+        if ([version]$python.Version -lt [version]"3.15") {
+            $requiredModules += "onnxruntime"
+        } else {
+            Write-Host "Python 3.15 detected: skipping the unavailable optional ONNX Runtime wheel; Faster-Whisper VAD will be disabled." -ForegroundColor Yellow
+        }
+        $requiredModuleTuple = "(" + (($requiredModules | ForEach-Object { "'$_'" }) -join ",") + ")"
+        $dependencyProbeCode = "import importlib.util,sys; required=$requiredModuleTuple; sys.exit(0 if all(importlib.util.find_spec(x) for x in required) else 1)"
+        $dependencyProbe = & $runtimePython -c $dependencyProbeCode 2>$null
         $dependenciesReady = ($LASTEXITCODE -eq 0)
         if ($savedMarker -ne $expectedMarker -or -not $dependenciesReady) {
             Write-Host "Installing StreamSnip AI dependencies. The first setup can take several minutes..." -ForegroundColor Cyan
@@ -792,7 +800,12 @@ try {
             Install-StreamSnipDependencies $runtimePython $requirements $python.Version
             if ($LASTEXITCODE -ne 0) { throw "Could not install StreamSnip AI dependencies." }
             Test-StreamSnipDependencyConsistency $runtimePython $python.Version
-            & $runtimePython -c "import numpy, faster_whisper, onnxruntime, streamlink, fastapi, uvicorn, annotated_doc, anyio, attrs, annotated_types"
+            $requiredImports = @("numpy", "faster_whisper", "streamlink", "fastapi", "uvicorn", "annotated_doc", "anyio", "attrs", "annotated_types")
+            if ([version]$python.Version -lt [version]"3.15") {
+                $requiredImports += "onnxruntime"
+            }
+            $importCheckCode = "import " + ($requiredImports -join ", ")
+            & $runtimePython -c $importCheckCode
             if ($LASTEXITCODE -ne 0) { throw "A required StreamSnip AI package could not be loaded after installation." }
             Set-Content -Path $runtimeMarker -Value $expectedMarker -Encoding ASCII
         } else {

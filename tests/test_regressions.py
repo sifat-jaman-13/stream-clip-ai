@@ -161,7 +161,7 @@ class RegressionTests(unittest.TestCase):
             self.assertFalse(recording.exists())
             self.assertTrue(list(out.glob("*.mp4")))
 
-    def test_live_recording_is_kept_when_no_clip_is_worthwhile_even_with_delete_enabled(self):
+    def test_live_recording_is_deleted_when_no_moment_meets_score_bar(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             rec, out = root / "rec", root / "out"
@@ -179,7 +179,7 @@ class RegressionTests(unittest.TestCase):
             engine.check = lambda: None
             engine.emit = lambda *_args: None
             engine._process(str(recording))
-            self.assertTrue(recording.exists())
+            self.assertFalse(recording.exists())
             self.assertFalse(list(out.glob("*.mp4")))
 
     def test_live_recording_is_kept_when_delete_recording_is_disabled(self):
@@ -244,10 +244,44 @@ class RegressionTests(unittest.TestCase):
             engine.status = lambda *_args: None
             engine.log = lambda *_args: None
             engine.check = lambda: None
-            engine.render = lambda *_args: (_ for _ in ()).throw(RuntimeError("render failed"))
+            render = MagicMock(side_effect=RuntimeError("render failed"))
+            engine.render = render
             engine.emit = lambda *_args: None
             engine._process(str(recording))
-            self.assertTrue(recording.exists())
+            self.assertEqual(render.call_count, 3)
+            self.assertFalse(recording.exists())
+
+    def test_failed_clip_retries_three_times_then_continues_to_next_moment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            rec, out = root / "rec", root / "out"
+            rec.mkdir()
+            out.mkdir()
+            recording = rec / "seg_retry_then_continue.ts"
+            recording.write_bytes(b"temporary capture")
+            engine = object.__new__(autoclip.Engine)
+            engine.cfg = {"mode": "live", "min_score": 70, "pre": 2, "post": 2, "delete_rec": True}
+            engine.rec_dir, engine.out_dir = rec, out
+            engine.transcribe = lambda _path: [(4.0, 5.0, "hello"), (8.0, 9.0, "wow")]
+            engine.find_peaks = lambda *_args: ([(5, 90.0), (9, 88.0)], 12)
+            engine.status = lambda *_args: None
+            engine.log = lambda *_args: None
+            engine.check = lambda: None
+            calls = []
+            def render(_source, _start, _end, _words, name, _metadata_words=None, **_metadata_context):
+                calls.append(name)
+                if len(calls) <= 3:
+                    raise RuntimeError("temporary render failure")
+                (out / f"{name}.mp4").write_bytes(b"complete rendered video")
+            engine.render = render
+            engine.emit = lambda *_args: None
+            engine._process(str(recording))
+            self.assertEqual(len(calls), 4)
+            self.assertEqual(calls[0], calls[1])
+            self.assertEqual(calls[1], calls[2])
+            self.assertNotEqual(calls[2], calls[3])
+            self.assertTrue(list(out.glob("*.mp4")))
+            self.assertFalse(recording.exists())
 
     def test_posted_registry_moves_clips_between_tabs_and_can_be_deleted(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -3230,6 +3264,7 @@ class RegressionTests(unittest.TestCase):
         def render(_src, start, end, *args, **metadata_context):
             rendered.append((start, end))
             metadata_contexts.append(metadata_context)
+            (engine.out_dir / f"{args[1]}.mp4").write_bytes(b"complete test clip")
         engine.render = render
         engine.process("long-video.mp4")
         self.assertEqual(len(rendered), 1)

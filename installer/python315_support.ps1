@@ -5,7 +5,9 @@ function New-StreamSnipRequirementsProfile([string]$Version,[string]$Requirement
     $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($raw in (Get-Content -LiteralPath $RequirementsPath)) {
         $line = [string]$raw
-        if ($line -match '(?i)^[ ]*faster-whisper([<>=!~]|[ ]|$)') { continue }
+        # Python 3.15 has no supported ONNX Runtime wheel yet. The app disables
+        # Faster-Whisper's optional VAD filter when ONNX Runtime is absent.
+        if ($line -match '(?i)^[ ]*(faster-whisper|onnxruntime)([<>=!~]|[ ]|$)') { continue }
         $trimmed = $line.Trim()
         if ($trimmed -and -not $seen.Add($trimmed)) { continue }
         $lines.Add($line)
@@ -32,6 +34,19 @@ function Install-StreamSnipDependencies([string]$RuntimePython,[string]$Requirem
 function Test-StreamSnipDependencyConsistency([string]$RuntimePython,[string]$Version) {
     $output = @(& $RuntimePython -m pip check 2>&1)
     if ($LASTEXITCODE -eq 0) { return $true }
+    if ([version]$Version -ge [version]"3.15") {
+        # faster-whisper declares ONNX Runtime for its optional Silero VAD path.
+        # Python 3.15 has no ONNX Runtime wheel; StreamSnip detects its absence
+        # and calls transcribe(vad_filter=False), so tolerate only that one gap.
+        $blocking = @($output | Where-Object {
+            [string]$_ -notmatch '(?i)^faster-whisper\s+\S+\s+requires\s+onnxruntime,\s+which is not installed\.?$'
+        })
+        if ($blocking.Count -eq 0) {
+            Write-Host "Python 3.15: optional ONNX Runtime VAD is unavailable; transcription will run without VAD." -ForegroundColor Yellow
+            return $true
+        }
+        $output = $blocking
+    }
     throw ("The installed Python dependencies are inconsistent: " + ($output -join " "))
 }
 

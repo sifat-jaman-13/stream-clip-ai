@@ -53,7 +53,7 @@ def constant_time_text_equal(supplied, expected):
     return secrets.compare_digest(left, right)
 
 
-APP_VERSION = "4.3.34"
+APP_VERSION = "4.3.35"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -3945,15 +3945,78 @@ class Engine:
                     src, word_timestamps=True, vad_filter=vad_filter, language=language,
                 )
                 words = []
+                fallback_word_count = 0
+                untimed_text_segments = 0
+                speech_segments = 0
                 self.status("Transcribing audio... 0%", "transcribing", 0)
                 for segment in segments:
                     self.check()
-                    for word in (segment.words or []):
-                        words.append((word.start, word.end, word.word.strip()))
+                    raw_segment_text = getattr(segment, "text", "")
+                    segment_text = raw_segment_text.strip() if isinstance(raw_segment_text, str) else ""
+                    segment_words = list(getattr(segment, "words", None) or [])
+                    valid_word_marks = []
+                    for word in segment_words:
+                        raw_value = getattr(word, "word", "")
+                        value = raw_value.strip() if isinstance(raw_value, str) else ""
+                        try:
+                            word_start = float(word.start)
+                            word_end = float(word.end)
+                        except (AttributeError, TypeError, ValueError, OverflowError):
+                            continue
+                        if value and math.isfinite(word_start) and math.isfinite(word_end) and 0 <= word_start < word_end:
+                            valid_word_marks.append((word_start, word_end, value))
+                    text_tokens = re.findall(r"\S+", segment_text)
+                    # faster-whisper normally returns word-level marks. Some model/runtime
+                    # combinations can return segment text without usable word marks;
+                    # in that case distribute every token across the segment's known bounds
+                    # instead of silently dropping the transcript from highlight analysis.
+                    use_segment_fallback = bool(segment_text) and (
+                        not valid_word_marks or len(valid_word_marks) != len(text_tokens)
+                    )
+                    if use_segment_fallback:
+                        try:
+                            segment_start = float(segment.start)
+                            segment_end = float(segment.end)
+                        except (AttributeError, TypeError, ValueError, OverflowError):
+                            segment_start, segment_end = 0.0, 0.0
+                        if math.isfinite(segment_start) and math.isfinite(segment_end) and 0 <= segment_start < segment_end:
+                            step = (segment_end - segment_start) / len(text_tokens)
+                            for index, token in enumerate(text_tokens):
+                                token_start = segment_start + step * index
+                                token_end = segment_end if index == len(text_tokens) - 1 else segment_start + step * (index + 1)
+                                if token_end > token_start:
+                                    words.append((token_start, token_end, token))
+                            fallback_word_count += len(text_tokens)
+                            speech_segments += 1
+                            self.log(
+                                f"Recovered {len(text_tokens)} word timestamp(s) from segment timing; "
+                                "the speech model did not return complete word-level marks for this segment."
+                            )
+                        else:
+                            untimed_text_segments += 1
+                    elif valid_word_marks:
+                        words.extend(valid_word_marks)
+                        speech_segments += 1
+                    elif segment_words:
+                        # Word objects without usable timing are not valid transcript marks.
+                        untimed_text_segments += bool(segment_text)
                     duration = self.dur_audio or float(getattr(segment, "end", 0) or 0)
                     if duration:
-                        progress = min(99, int((segment.end / duration) * 100))
+                        progress = min(99, int((float(getattr(segment, "end", 0) or 0) / duration) * 100))
                         self.status(f"Transcribing audio... {progress}%", "transcribing", progress)
+                if untimed_text_segments:
+                    raise RuntimeError(
+                        f"Speech model returned transcript text for {untimed_text_segments} segment(s) "
+                        "without valid start/end timing; refusing to score unmarked words."
+                    )
+                if words:
+                    self.log(
+                        f"Transcript timing verified: {len(words)} word(s) have start/end marks "
+                        f"across {speech_segments} speech segment(s)"
+                        + (f" ({fallback_word_count} recovered from segment timing)." if fallback_word_count else ".")
+                    )
+                elif speech_segments:
+                    raise RuntimeError("Speech model detected speech but returned no usable word timestamps.")
                 return words
             except Stopped:
                 raise

@@ -94,8 +94,9 @@ jobs:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
           body: |
-            ## StreamSnip AI 4.3.34
+            ## StreamSnip AI 4.3.35
 
+            - Verify word-level transcript start/end marks; recover missing marks from segment boundaries or fail visibly when timing cannot be recovered.
             - Remember explicitly started Live Studio creator monitors and resume them after app restarts or unexpected shutdowns; an explicit Stop clears that creator's resume preference.
             - Make the Dashboard capture timer advance every second between backend refreshes.
             - Delete processed temporary Streamlink chunks after a successful clip or below-score result.

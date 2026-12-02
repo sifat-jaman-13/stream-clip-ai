@@ -4906,7 +4906,7 @@ class RegressionTests(unittest.TestCase):
         self.assertIn("onnxruntime", requirements)
         self.assertIn("3.15", python_support)
         self.assertIn("Test-PythonDependencyCompatibility $python $requirements", setup_script)
-        self.assertIn("optional VAD is unavailable", python_support)
+        self.assertIn("optional ONNX Runtime VAD is unavailable", python_support)
         self.assertIn('RuntimeSchema = "8"', setup_script)
         self.assertIn("$requiredModules += \"onnxruntime\"", setup_script)
         self.assertIn("$requiredImports += \"onnxruntime\"", setup_script)

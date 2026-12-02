@@ -53,7 +53,7 @@ def constant_time_text_equal(supplied, expected):
     return secrets.compare_digest(left, right)
 
 
-APP_VERSION = "4.3.38"
+APP_VERSION = "4.3.39"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"

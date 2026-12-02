@@ -22,10 +22,11 @@ StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.34** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+**Current release: 4.3.35** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
 
-### What's new in 4.3.34
+### What's new in 4.3.35
 
+- **Transcript timing is verified before highlight scoring:** every recognized word must have valid start/end marks. If word-level marks are missing, StreamSnip recovers them from the speech segment bounds; if no valid timing exists, it fails visibly instead of silently losing the transcript.
 - **Live creator monitors recover after restart:** creators you explicitly start are remembered and resumed on the next app launch, including after an unexpected shutdown. Explicitly stopping a creator opts it out; the 10-monitor concurrency limit still applies.
 - **Dashboard timer ticks in real time:** active elapsed-time displays advance every second between backend refreshes.
 - **Automatic source disposal and render retry:** with source cleanup enabled, temporary live TS chunks are deleted after successful clips, no moment meeting the score bar, or after render retries are exhausted. Each selected clip gets up to 3 render attempts; after 3 failures, processing continues to the next moment. Interrupted processing keeps the source.

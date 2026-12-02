@@ -1,3 +1,14 @@
+## [4.3.35] - 2026-12-02
+
+### Reliable transcript word timing
+- Validate every faster-whisper word's start/end timestamps before it enters highlight scoring and caption generation.
+- Recover missing or incomplete word-level marks by distributing transcript tokens across the speech segment's valid start/end bounds.
+- Fail visibly rather than silently scoring incomplete transcript text when neither word-level nor segment-level timing is available.
+- Log verified timestamped-word counts and any recovered segment-timed words for diagnosis.
+
+### Verification
+- Added regression tests for missing word marks, partially invalid word marks, and unrecoverable transcript timing.
+
 ## [4.3.34] - 2026-12-02
 
 ### Recover saved live creator monitors

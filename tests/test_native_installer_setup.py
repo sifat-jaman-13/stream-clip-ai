@@ -1,5 +1,9 @@
+from contextlib import redirect_stdout
+import importlib.util
+import io
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -101,6 +105,31 @@ class DesktopShellInstallerTests(unittest.TestCase):
         self.assertIn("ENGINE_TRANSCRIPTION_SMOKE_PASS", setup)
         self.assertIn("CAPTURE_RUNTIME_SMOKE_PASS", setup)
         self.assertIn("RENDER_RUNTIME_SMOKE_PASS", setup)
+
+    def test_cuda_wheel_probe_handles_a_missing_nvidia_namespace(self):
+        setup = (ROOT / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")
+        function = setup.split("function Test-CudaWheelFiles", 1)[1].split(
+            "\nfunction Repair-CudaWheelDependencies", 1
+        )[0]
+        probe = function.split("$probe = @'\n", 1)[1].split("\n'@", 1)[0]
+        output = io.StringIO()
+
+        # On a clean GPU PC, find_spec("nvidia.cublas") raises when the parent
+        # "nvidia" namespace has not been installed. The probe must report
+        # missing wheel files so setup can install them, not abort with a traceback.
+        with patch.object(
+            importlib.util,
+            "find_spec",
+            side_effect=ModuleNotFoundError("No module named 'nvidia'"),
+        ):
+            with redirect_stdout(output):
+                with self.assertRaises(SystemExit) as raised:
+                    exec(compile(probe, "<cuda-wheel-probe>", "exec"), {})
+
+        self.assertEqual(raised.exception.code, 1)
+        self.assertIn("CUDA wheel DLL check: missing", output.getvalue())
+        self.assertIn("nvidia.cublas", output.getvalue())
+        self.assertIn("except ModuleNotFoundError", function)
 
     def test_setup_validates_the_packaged_dashboard_before_optional_authentication(self):
         setup = (ROOT / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")

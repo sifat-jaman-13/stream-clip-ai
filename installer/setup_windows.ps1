@@ -445,7 +445,13 @@ required = {
 }
 missing = []
 for package, names in required.items():
-    spec = importlib.util.find_spec(package)
+    try:
+        spec = importlib.util.find_spec(package)
+    except ModuleNotFoundError:
+        # With no NVIDIA wheels installed yet, the top-level "nvidia"
+        # namespace does not exist and find_spec("nvidia.cublas") raises.
+        # Treat that as a missing wheel so setup can install the CUDA runtime.
+        spec = None
     if not spec or not spec.submodule_search_locations:
         missing.append(package)
         continue

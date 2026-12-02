@@ -94,8 +94,9 @@ jobs:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
           body: |
-            ## StreamSnip AI 4.3.33
+            ## StreamSnip AI 4.3.34
 
+            - Remember explicitly started Live Studio creator monitors and resume them after app restarts or unexpected shutdowns; an explicit Stop clears that creator's resume preference.
             - Make the Dashboard capture timer advance every second between backend refreshes.
             - Delete processed temporary Streamlink chunks after a successful clip or below-score result.
             - Retry each failed clip render up to three attempts, then continue to the next moment and clean the completed source chunk.

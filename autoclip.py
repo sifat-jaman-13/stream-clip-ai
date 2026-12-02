@@ -53,7 +53,7 @@ def constant_time_text_equal(supplied, expected):
     return secrets.compare_digest(left, right)
 
 
-APP_VERSION = "4.3.33"
+APP_VERSION = "4.3.34"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -5144,6 +5144,7 @@ class Core:
         self.creator_workers = {}
         self.creator_engines = {}
         self.creator_status = {}
+        self._resume_creator_monitors()
         if STORAGE_PATH_WARNING:
             save_settings(self.settings)
             self.push(STORAGE_PATH_WARNING)
@@ -5184,6 +5185,11 @@ class Core:
             db.execute("""CREATE TABLE IF NOT EXISTS creator_settings (
                 creator_id TEXT PRIMARY KEY REFERENCES creators(id) ON DELETE CASCADE,
                 settings_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS creator_monitors (
+                creator_id TEXT PRIMARY KEY REFERENCES creators(id) ON DELETE CASCADE,
+                resume_on_start INTEGER NOT NULL DEFAULT 1 CHECK(resume_on_start IN (0, 1)),
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""")
             # One-time, idempotent migration from the old JSON creator registry.
             legacy_path = self._creator_profiles_path()
@@ -5236,6 +5242,74 @@ class Core:
             rows = db.execute("SELECT id,name,target FROM creators ORDER BY created_at,id").fetchall()
         return {row["id"]: {"id": row["id"], "name": row["name"], "target": row["target"]}
                 for row in rows}
+
+    def _persist_creator_monitors(self, creator_ids):
+        """Remember explicitly started creator monitors across normal exits and crashes."""
+        selected = []
+        for value in creator_ids if isinstance(creator_ids, (list, tuple, set)) else []:
+            creator_id = re.sub(r"[^A-Za-z0-9_-]", "", str(value or ""))[:48]
+            if creator_id and creator_id in self.creators and creator_id not in selected:
+                selected.append(creator_id)
+        if not selected:
+            return
+        with self._creator_db() as db:
+            # Only persist creators that are actually present in the durable registry.
+            # Some API/unit-test callers can supply transient in-memory profiles.
+            placeholders = ",".join("?" for _ in selected)
+            persisted = {
+                row["id"] for row in db.execute(
+                    f"SELECT id FROM creators WHERE id IN ({placeholders})", selected
+                ).fetchall()
+            }
+            selected = [creator_id for creator_id in selected if creator_id in persisted]
+            if not selected:
+                return
+            db.executemany(
+                """INSERT INTO creator_monitors(creator_id,resume_on_start,updated_at)
+                   VALUES(?,1,CURRENT_TIMESTAMP)
+                   ON CONFLICT(creator_id) DO UPDATE SET
+                       resume_on_start=1,updated_at=CURRENT_TIMESTAMP""",
+                [(creator_id,) for creator_id in selected],
+            )
+
+    def _forget_creator_monitor(self, creator_id):
+        creator_id = re.sub(r"[^A-Za-z0-9_-]", "", str(creator_id or ""))[:48]
+        if not creator_id:
+            return
+        with self._creator_db() as db:
+            db.execute("DELETE FROM creator_monitors WHERE creator_id=?", (creator_id,))
+
+    def _resume_creator_monitors(self):
+        """Resume monitors that were active before the previous app shutdown."""
+        try:
+            with self._creator_db() as db:
+                rows = db.execute(
+                    """SELECT creator_id FROM creator_monitors
+                       WHERE resume_on_start=1 ORDER BY updated_at,creator_id"""
+                ).fetchall()
+            saved_ids = [row["creator_id"] for row in rows]
+            valid_ids = [creator_id for creator_id in saved_ids if creator_id in self.creators]
+            if len(valid_ids) != len(saved_ids):
+                stale_ids = set(saved_ids) - set(valid_ids)
+                with self._creator_db() as db:
+                    db.executemany(
+                        "DELETE FROM creator_monitors WHERE creator_id=?",
+                        [(creator_id,) for creator_id in stale_ids],
+                    )
+            if not valid_ids:
+                return
+            if len(valid_ids) > MAX_ACTIVE_CREATOR_MONITORS:
+                self.push(
+                    f"Found {len(valid_ids)} saved creator monitors; resuming the first "
+                    f"{MAX_ACTIVE_CREATOR_MONITORS} because that is the active limit."
+                )
+                valid_ids = valid_ids[:MAX_ACTIVE_CREATOR_MONITORS]
+            result = self._start_creator_workers(valid_ids)
+            resumed = len(result.get("started", [])) + len(result.get("already_running", []))
+            if resumed:
+                self.push(f"Resumed {resumed} saved live creator monitor(s).")
+        except Exception as exc:
+            self.push(f"Could not resume saved creator monitors: {type(exc).__name__}: {exc}")
 
     def _save_creator_profiles(self):
         # Synchronize the in-memory registry transactionally; FK cascade removes settings
@@ -5768,12 +5842,20 @@ class Core:
                     "capture_started_at": time.time(),
                 }
 
+            # Persist the desired monitor set before workers start so a crash during
+            # startup cannot leave an active monitor that is forgotten on the next launch.
+            self._persist_creator_monitors(pending)
             started = []
             try:
                 for creator_id, _profile, _engine, thread in prepared:
                     thread.start()
                     started.append(creator_id)
             except Exception as exc:
+                for creator_id in pending:
+                    try:
+                        self._forget_creator_monitor(creator_id)
+                    except Exception:
+                        pass
                 for creator_id in started:
                     engine = self.creator_engines.get(creator_id)
                     if engine:
@@ -5827,6 +5909,8 @@ class Core:
                 if creator_id not in self.creators:
                     inactive.append(creator_id)
                     continue
+                # Batch Stop is also an explicit opt-out when a worker exited early.
+                self._forget_creator_monitor(creator_id)
                 worker = getattr(self, "creator_workers", {}).get(creator_id)
                 if worker and worker.is_alive():
                     try:
@@ -5853,6 +5937,9 @@ class Core:
     def stop_creator(self, creator_id, force=False):
         creator_id = re.sub(r"[^A-Za-z0-9_-]", "", str(creator_id))[:48]
         with self.lock:
+            # An explicit stop opts out of automatic recovery, even if the worker
+            # has already exited or is still shutting down.
+            self._forget_creator_monitor(creator_id)
             engine = self.creator_engines.get(creator_id)
             worker = self.creator_workers.get(creator_id)
             if not engine or not worker or not worker.is_alive():

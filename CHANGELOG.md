@@ -1,3 +1,14 @@
+## [4.3.34] - 2026-12-02
+
+### Recover saved live creator monitors
+- Persist the creator monitors the user explicitly starts and automatically resume those monitors when StreamSnip AI starts again, including after an unexpected shutdown.
+- Explicitly stopping a creator clears its resume preference; closing or restarting the app preserves it. Removed creator profiles are cleaned through the existing SQLite foreign-key cascade.
+- Resume no more than the existing 10-monitor concurrency limit and ignore transient, non-persisted creator profiles.
+- Add regression coverage for restart recovery, explicit-stop opt-out, and transient in-memory creator profiles.
+
+### Verification
+- Python backend regression suite and dashboard unit tests pass; dashboard lint and production build pass.
+
 ## [4.3.33] - 2026-12-02
 
 ### Automatic source cleanup and render retry

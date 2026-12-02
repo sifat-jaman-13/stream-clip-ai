@@ -2,7 +2,7 @@ name: CodeQL
 
 on:
   push:
-    branches: ["**"]
+    branches: ["master"]
   pull_request:
     branches: ["master"]
   schedule:
@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: codeql-${{ github.workflow }}-${{ github.event.pull_request.head.sha || github.sha }}
+  group: codeql-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: true
 
 jobs:

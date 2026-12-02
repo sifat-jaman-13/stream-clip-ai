@@ -4893,7 +4893,7 @@ class RegressionTests(unittest.TestCase):
             autoclip.parse_json_object(b"\xff")
 
 
-    def test_installer_rejects_python_315_when_onnxruntime_wheel_is_unavailable(self):
+    def test_installer_reuses_python_315_without_the_optional_onnxruntime_vad_wheel(self):
         root = Path(__file__).resolve().parents[1]
         setup_script = (root / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")
         python_support = (root / "installer" / "python315_support.ps1").read_text(encoding="utf-8")
@@ -4906,9 +4906,10 @@ class RegressionTests(unittest.TestCase):
         self.assertIn("onnxruntime", requirements)
         self.assertIn("3.15", python_support)
         self.assertIn("Test-PythonDependencyCompatibility $python $requirements", setup_script)
-        self.assertIn("selecting another compatible Python", setup_script)
-        self.assertNotIn("Optional VAD's ONNX Runtime is omitted", python_support)
-        self.assertIn('RuntimeSchema = "7"', setup_script)
+        self.assertIn("optional VAD is unavailable", python_support)
+        self.assertIn('RuntimeSchema = "8"', setup_script)
+        self.assertIn("$requiredModules += \"onnxruntime\"", setup_script)
+        self.assertIn("$requiredImports += \"onnxruntime\"", setup_script)
         self.assertIn("pip uninstall", setup_script)
         self.assertIn("opencv-contrib-python-headless", setup_script)
         self.assertIn("Python 3.15", readme)

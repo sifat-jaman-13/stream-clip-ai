@@ -77,8 +77,10 @@ class DesktopShellInstallerTests(unittest.TestCase):
         requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
         self.assertIn("Install-StreamSnipDependencies $runtimePython $requirements $python.Version", setup)
         self.assertIn("Test-StreamSnipDependencyConsistency $runtimePython $python.Version", setup)
-        self.assertIn("find_spec(x) for x in ('numpy','faster_whisper','onnxruntime'", setup)
-        self.assertIn("import numpy, faster_whisper, onnxruntime", setup)
+        self.assertIn('$requiredModules = @("numpy", "faster_whisper"', setup)
+        self.assertIn('$requiredModules += "onnxruntime"', setup)
+        self.assertIn('$requiredImports += "onnxruntime"', setup)
+        self.assertIn('$RuntimeSchema = "8"', setup)
         self.assertIn("Ensure-SpeechModels $runtimePython $speechModelRoot", setup)
         self.assertIn('$speechModelRoot = if ($DesktopShell)', setup)
         self.assertIn('Join-Path $logRoot "Library\\models"', setup)
@@ -216,7 +218,7 @@ class DesktopShellInstallerTests(unittest.TestCase):
         self.assertIn("data_root", shell)
         self.assertIn("STREAMSNIP_DATA_DIR", shell)
 
-    def test_python_315_is_rejected_when_onnxruntime_wheel_is_unavailable(self):
+    def test_python_315_reuses_existing_interpreter_without_optional_onnxruntime_vad(self):
         root = Path(__file__).resolve().parents[1]
         requirements = (root / "requirements.txt").read_text(encoding="utf-8")
         support = (root / "installer" / "python315_support.ps1").read_text(encoding="utf-8")
@@ -232,15 +234,17 @@ class DesktopShellInstallerTests(unittest.TestCase):
         )[0]
 
         onnx_requirement = next(line for line in requirements.splitlines() if line.lower().startswith("onnxruntime"))
-        self.assertNotIn("python_version", onnx_requirement)
-        self.assertRegex(profile, r"faster-whisper")
+        self.assertIn("onnxruntime", onnx_requirement)
+        self.assertIn("faster-whisper", profile)
         filter_line = next(line for line in profile.splitlines() if "if ($line -match" in line)
-        self.assertIn("faster-whisper", filter_line)
-        self.assertNotIn("onnxruntime", filter_line)
+        self.assertIn("faster-whisper|onnxruntime", filter_line)
         self.assertIn("$lines.Add($line)", profile)
-        self.assertNotIn("Optional VAD's ONNX Runtime is omitted", consistency)
+        self.assertIn("3.15", consistency)
+        self.assertIn("optional ONNX Runtime VAD is unavailable", consistency)
         self.assertIn("Test-PythonDependencyCompatibility $python $requirements", runtime_reuse)
         self.assertIn("Find-SupportedPython $requirements", setup)
+        self.assertIn("$requiredModules += \"onnxruntime\"", setup)
+        self.assertIn("$requiredImports += \"onnxruntime\"", setup)
 
     def test_private_python_fallback_uses_verified_embeddable_runtime_and_virtualenv(self):
         root = Path(__file__).resolve().parents[1]

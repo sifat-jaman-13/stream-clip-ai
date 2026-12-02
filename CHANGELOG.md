@@ -1,3 +1,14 @@
+## [4.3.33] - 2026-12-02
+
+### Automatic source cleanup and render retry
+- Delete temporary Streamlink live segments after the chunk is fully processed when source cleanup is enabled: successful clip output, no moment reaching the score bar, or all selected clips skipped after retry exhaustion.
+- Retry each failed clip render up to 3 total attempts; after the third failure, log and skip that moment, then continue to the next selected moment.
+- Preserve source files when processing is interrupted, cleanup is disabled, or the input is a VOD/user-owned recording. Keep non-Streamlink files outside automatic cleanup.
+- Add regression tests for below-score deletion, exactly three render attempts, and moving to the next selected moment after retries.
+
+### Verification
+- Full Python regression suite passes, including new retry/cleanup tests.
+
 ## [4.3.32] - 2026-12-02
 
 ### Dashboard timer and live-source retention

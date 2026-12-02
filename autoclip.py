@@ -53,7 +53,7 @@ def constant_time_text_equal(supplied, expected):
     return secrets.compare_digest(left, right)
 
 
-APP_VERSION = "4.3.32"
+APP_VERSION = "4.3.33"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -4484,28 +4484,43 @@ class Engine:
                 suffix += 1
             self.status(f"Rendering clip {i} of {len(peaks)} (hype score {sc:.1f})...", "rendering",
                         int((i - 1) / max(1, len(peaks)) * 100))
-            try:
-                self.render(
-                    path, start, end, words, name, raw_words,
-                    viral_score=sc,
-                    highlight_reason=getattr(self, "ai_highlight_reasons", {}).get(int(p), ""),
-                    words_censored=True,
+            render_succeeded = False
+            for render_attempt in range(1, 4):
+                self.check()
+                try:
+                    self.render(
+                        path, start, end, words, name, raw_words,
+                        viral_score=sc,
+                        highlight_reason=getattr(self, "ai_highlight_reasons", {}).get(int(p), ""),
+                        words_censored=True,
+                    )
+                    completed_clip = self.out_dir / f"{name}.mp4"
+                    if not completed_clip.is_file() or completed_clip.stat().st_size <= 0:
+                        raise RuntimeError("The renderer returned without creating a complete clip file.")
+                    render_succeeded = True
+                    break
+                except FileBusyError as e:
+                    self.emit("file_lock", e.details)
+                    error_text = str(e)
+                except Exception as e:
+                    error_text = str(e)
+                self.log(
+                    f"Render attempt {render_attempt}/3 failed for clip {i}: {error_text[:300]}"
                 )
-                completed_clip = self.out_dir / f"{name}.mp4"
-                if not completed_clip.is_file() or completed_clip.stat().st_size <= 0:
-                    raise RuntimeError("The renderer returned without creating a complete clip file.")
+                (self.out_dir / f"{name}.tmp.mp4").unlink(missing_ok=True)
+                if render_attempt < 3:
+                    self.log(f"Retrying clip {i} (attempt {render_attempt + 1}/3).")
+            if render_succeeded:
                 rendered_count += 1
                 self.status(f"Rendered clip {i} of {len(peaks)}.", "rendering",
                             int(i / max(1, len(peaks)) * 100))
-            except FileBusyError as e:
-                self.emit("file_lock", e.details)
-            except Exception as e:
-                self.log(f"Render error: {e}")
+            else:
+                self.log(f"Clip {i} skipped after 3 failed render attempts; continuing with the next selected moment.")
         self.emit("chunk", "")
-        # Streamlink's .ts segments are disposable live-capture inputs, but only
-        # after at least one finished MP4 exists. Keep silent/no-clip/failed sources
-        # available for retry, respect the user's storage toggle, and never delete a
-        # VOD or another file type from a user-selected recording folder.
+        # Delete temporary live segments once their analysis/render queue completes.
+        # This covers successful clips, below-threshold/no-pick results, and clips
+        # skipped after 3 render attempts. Interrupted processing exits before here.
+        # Never delete VODs or user-owned files from another recording folder.
         same_recording_dir = os.path.normcase(str(pth.parent.resolve())) == os.path.normcase(str(self.rec_dir.resolve()))
         is_streamlink_segment = pth.suffix.casefold() == ".ts" and pth.name.startswith("seg_")
         delete_live_source = bool(self.cfg.get("delete_rec", DEFAULTS["delete_rec"]))
@@ -4514,14 +4529,16 @@ class Engine:
             and same_recording_dir
             and is_streamlink_segment
             and delete_live_source
-            and rendered_count > 0
         ):
             try:
                 pth.unlink(missing_ok=True)
-                self.log(
-                    f"Deleted temporary live source {pth.name} after verifying "
-                    f"{rendered_count} completed clip(s)."
-                )
+                if rendered_count:
+                    reason = f"after verifying {rendered_count} completed clip(s)"
+                elif not peaks:
+                    reason = "because no moment met the score/selection bar"
+                else:
+                    reason = "after all selected clips exhausted 3 render attempts"
+                self.log(f"Deleted temporary live source {pth.name} {reason}.")
             except OSError as exc:
                 self.log(f"Could not delete temporary live source {pth.name}: {exc}")
 

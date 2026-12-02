@@ -269,6 +269,15 @@ In the native app, **Application font** offers JetBrains Mono by default, plus t
 
 Settings are saved locally. AI credentials are managed in **AI Setup > AI provider** and require the explicit **Save AI settings** action. The **Transcription** panel in AI Setup controls the shared Faster-Whisper engine, model, language, and CPU/GPU behaviour. These settings are application-wide and never change when you select another creator.
 
+## Automatic live-source cleanup and render retries
+
+With **Delete temporary live recordings after processing** enabled, StreamSnip removes a temporary Streamlink seg_*.ts chunk once its processing queue finishes:
+- A non-empty MP4 clip was successfully rendered.
+- No moment met the configured viral-score threshold.
+- Selected moments failed rendering and each exhausted 3 attempts; the engine logs the skipped moment and continues to the next one.
+
+A render is attempted up to 3 times per selected moment. After the third failure, that moment is skipped rather than blocking the creator queue. If processing is interrupted before the chunk finishes, its source is kept. VODs and user-selected recordings are not deleted by this live-chunk cleanup. Turning the cleanup setting off retains live source chunks.
+
 ## Files, storage, and privacy
 
 The installed app stores its local engine data under:

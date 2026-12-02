@@ -94,10 +94,11 @@ jobs:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
           body: |
-            ## StreamSnip AI 4.3.32
+            ## StreamSnip AI 4.3.33
 
             - Make the Dashboard capture timer advance every second between backend refreshes.
-            - Delete temporary Streamlink source chunks only after a verified completed MP4; preserve no-worthy and failed-render sources for retry.
+            - Delete processed temporary Streamlink chunks after a successful clip or below-score result.
+            - Retry each failed clip render up to three attempts, then continue to the next moment and clean the completed source chunk.
             - Add a dedicated AI Setup section in the main navigation. AI provider/model/credentials and transcription engine/model/language are configured once for the whole application, not per creator.
             - Keep creator profiles focused on their own framing and caption appearance. Switching creators no longer changes or exposes AI/transcription provider choices as creator settings.
             - Keep Gemini as the recommended first-run AI provider and retain the existing retry, sticky-model, and title/description fallback behaviour.

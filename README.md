@@ -22,12 +22,13 @@ StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.32** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+**Current release: 4.3.33** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
 
-### What's new in 4.3.32
+### What's new in 4.3.33
 
 - **Dashboard timer ticks in real time:** active elapsed-time displays advance every second between backend refreshes.
-- **Safer live-source cleanup:** delete temporary Streamlink `seg_*.ts` segments only after a verified MP4 clip is rendered; keep segments when no moment qualifies or rendering fails.
+- **Automatic source disposal and render retry:** with source cleanup enabled, temporary live TS chunks are deleted after successful clips, no moment meeting the score bar, or after render retries are exhausted. Each selected clip gets up to 3 render attempts; after 3 failures, processing continues to the next moment. Interrupted processing keeps the source.
+- **Processed live-source cleanup:** delete temporary Streamlink `seg_*.ts` chunks when their processing finishes, including below-score results and after all render retries are exhausted. Interrupted chunks remain available.
 - **New app-wide AI Setup section:** configure the AI provider/model/API key and transcription engine/model/language once for the entire app. These settings apply to every saved creator, simultaneous capture, and local VOD; they are no longer creator-specific or located in Live Studio.
 - **Gemini fallback no longer blocks selected clips for missing descriptions:** retry full copy three times, then title-only twice. If both fail, use selected-highlight words as the title and #clip #reels #shorts as the description. A metadata outage alone does not force Manual Review.
 - **Creator-aware wording:** Gemini is told not to call the streamer “the player”; it uses an explicitly identified transcript name or the configured streamer handle.

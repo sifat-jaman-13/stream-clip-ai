@@ -134,7 +134,7 @@ class DesktopShellInstallerTests(unittest.TestCase):
     def test_installer_disables_xet_for_reliable_speech_model_downloads(self):
         setup = (ROOT / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")
         ensure_models = setup.split("function Ensure-SpeechModels", 1)[1].split(
-            "\\nfunction Save-HuggingFaceSetupSettings", 1
+            "\nfunction Save-HuggingFaceSetupSettings", 1
         )[0]
         self.assertIn('$env:HF_HUB_DISABLE_XET = "1"', ensure_models)
         self.assertIn("standard Hugging Face HTTPS downloads", ensure_models)

@@ -131,6 +131,16 @@ class DesktopShellInstallerTests(unittest.TestCase):
         self.assertIn("nvidia.cublas", output.getvalue())
         self.assertIn("except ModuleNotFoundError", function)
 
+    def test_installer_disables_xet_for_reliable_speech_model_downloads(self):
+        setup = (ROOT / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")
+        ensure_models = setup.split("function Ensure-SpeechModels", 1)[1].split(
+            "\\nfunction Save-HuggingFaceSetupSettings", 1
+        )[0]
+        self.assertIn('$env:HF_HUB_DISABLE_XET = "1"', ensure_models)
+        self.assertIn("standard Hugging Face HTTPS downloads", ensure_models)
+        self.assertIn("Remove-Item Env:HF_HUB_DISABLE_XET", ensure_models)
+        self.assertIn("Using standard Hugging Face HTTPS downloads", ensure_models)
+
     def test_setup_validates_the_packaged_dashboard_before_optional_authentication(self):
         setup = (ROOT / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")
         build = (ROOT / "build_installer.ps1").read_text(encoding="utf-8")

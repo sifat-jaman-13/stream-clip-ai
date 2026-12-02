@@ -1,6 +1,8 @@
 import json
 import sqlite3
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -111,6 +113,77 @@ class CreatorDatabaseTests(unittest.TestCase):
             self.assertIn("old1", core.creators)
             self.assertFalse(legacy.exists())
             self.assertTrue((Path(folder) / "streamsnip.db").is_file())
+
+
+    def test_started_creator_monitors_resume_after_core_restart_and_stop_clears_state(self):
+        class FakeEngine:
+            def __init__(self, cfg, callback):
+                self.cfg = cfg
+                self.callback = callback
+                self.stop_flag = False
+                self.stopped = threading.Event()
+
+            def run(self):
+                self.callback("status", ("recording", "Fake monitor running", 0))
+                self.stopped.wait(3)
+                self.callback("done", None)
+
+            def stop(self, force=False):
+                self.stop_flag = True
+                self.stopped.set()
+
+        with tempfile.TemporaryDirectory() as folder, patch.multiple(
+            autoclip, _data_root=Path(folder),
+            load_settings=MagicMock(return_value=autoclip.clean_cfg({})),
+            save_settings=MagicMock(), apply_storage_paths=MagicMock(),
+            streamlink_available=MagicMock(return_value=True),
+        ), patch.object(autoclip, "Engine", FakeEngine):
+            first = autoclip.Core()
+            first.push = MagicMock()
+            creator_id = first.add_creator({
+                "name": "Resume Creator",
+                "target": "https://twitch.tv/resumecreator",
+            })["creator"]["id"]
+
+            first.start_creators([creator_id])
+            first_worker = first.creator_workers[creator_id]
+            self.assertTrue(first_worker.is_alive())
+
+            with first._creator_db() as db:
+                saved = db.execute(
+                    "SELECT resume_on_start FROM creator_monitors WHERE creator_id=?",
+                    (creator_id,),
+                ).fetchone()
+            self.assertIsNotNone(saved)
+            self.assertEqual(saved[0], 1)
+
+            # A normal app shutdown stops the worker but preserves its saved intent.
+            self.assertEqual(first.stop_all_creators(), 1)
+            first_worker.join(timeout=1)
+            self.assertFalse(first_worker.is_alive())
+            with first._creator_db() as db:
+                saved = db.execute(
+                    "SELECT resume_on_start FROM creator_monitors WHERE creator_id=?",
+                    (creator_id,),
+                ).fetchone()
+            self.assertIsNotNone(saved)
+            self.assertEqual(saved[0], 1)
+
+            second = autoclip.Core()
+            second.push = MagicMock()
+            resumed_worker = second.creator_workers.get(creator_id)
+            self.assertIsNotNone(resumed_worker)
+            self.assertTrue(resumed_worker.is_alive())
+
+            second.stop_creator(creator_id, force=True)
+            resumed_worker.join(timeout=1)
+            self.assertFalse(resumed_worker.is_alive())
+            with second._creator_db() as db:
+                saved = db.execute(
+                    "SELECT creator_id FROM creator_monitors WHERE creator_id=?",
+                    (creator_id,),
+                ).fetchone()
+            self.assertIsNone(saved)
 
 
 if __name__ == "__main__":

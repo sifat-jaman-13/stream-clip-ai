@@ -521,11 +521,23 @@ for name in sys.argv[2:]:
     print(f"Speech model ready: {name}", flush=True)
 '@
     $bootstrapPath = Join-Path $env:TEMP "streamsnip-model-bootstrap-$PID.py"
+    $hadHFHubXetSetting = Test-Path Env:HF_HUB_DISABLE_XET
+    $previousHFHubXetSetting = $env:HF_HUB_DISABLE_XET
     try {
         Set-Content -LiteralPath $bootstrapPath -Value $bootstrap -Encoding UTF8
+        # Xet's parallel transfer can stall on some Windows networks without
+        # producing a model file. Use Hugging Face's standard HTTPS file
+        # transfer for installer bootstrapping; this also works without hf_xet.
+        $env:HF_HUB_DISABLE_XET = "1"
+        Write-Host "Using standard Hugging Face HTTPS downloads for speech models (Xet disabled for setup)." -ForegroundColor DarkGray
         & $RuntimePython $bootstrapPath $ModelRoot @models
         if ($LASTEXITCODE -ne 0) { throw "Could not download and verify all StreamSnip AI speech models." }
     } finally {
+        if ($hadHFHubXetSetting) {
+            $env:HF_HUB_DISABLE_XET = $previousHFHubXetSetting
+        } else {
+            Remove-Item Env:HF_HUB_DISABLE_XET -ErrorAction SilentlyContinue
+        }
         Remove-Item -LiteralPath $bootstrapPath -Force -ErrorAction SilentlyContinue
     }
 }

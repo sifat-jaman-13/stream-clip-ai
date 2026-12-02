@@ -22,10 +22,13 @@ StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.35** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+**Current release: 4.3.36** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
 
-### What's new in 4.3.35
+### What's new in 4.3.36
 
+- **Gemini model discovery is live:** AI Setup fetches the current models exposed by the saved Gemini API key and lists every model advertising `generateContent`; it no longer relies on a short hard-coded menu.
+- **Gemini fallback exhausts the API catalog:** the last successful model stays first while it remains listed by the key. A model-level quota response moves to the next listed model, and temporary service failures receive their retry attempts.
+- **Provider failure stops live processing safely:** when Gemini and configured fallbacks such as Ollama cannot analyze a segment, StreamSnip stops that creator's capture, shows instructions to start Ollama/change provider or API key/retry, skips already queued segments, and preserves every unprocessed source recording instead of making a false no-clip decision. Other creators continue independently.
 - **Transcript timing is verified before highlight scoring:** every recognized word must have valid start/end marks. If word-level marks are missing, StreamSnip recovers them from the speech segment bounds; if no valid timing exists, it fails visibly instead of silently losing the transcript.
 - **Live creator monitors recover after restart:** creators you explicitly start are remembered and resumed on the next app launch, including after an unexpected shutdown. Explicitly stopping a creator opts it out; the 10-monitor concurrency limit still applies.
 - **Dashboard timer ticks in real time:** active elapsed-time displays advance every second between backend refreshes.

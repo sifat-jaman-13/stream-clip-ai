@@ -36,7 +36,7 @@ import urllib.parse, webbrowser
 import numpy as np
 from ai_highlights import (AIAnalysisCancelled, AIProviderError, DEFAULT_GEMINI_MODEL,
                            DEFAULT_HUGGINGFACE_MODEL, RETIRED_GEMINI_MODELS,
-                           ollama_models, select_moments, test_provider)
+                           _gemini_available_models, ollama_models, select_moments, test_provider)
 from post_metadata import (
     DEFAULT_GEMINI_COPY_MODEL, build_transcript_fallback, generate_social_copy,
 )
@@ -53,7 +53,7 @@ def constant_time_text_equal(supplied, expected):
     return secrets.compare_digest(left, right)
 
 
-APP_VERSION = "4.3.35"
+APP_VERSION = "4.3.36"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -2710,6 +2710,24 @@ def test_ai_settings(body):
         _register_runtime_log_secret(cfg.get(key, ""))
     return test_provider(provider, cfg)
 
+
+def discover_gemini_models(body=None):
+    """Return only text-generation models exposed by the saved or supplied Gemini key."""
+    body = body if isinstance(body, dict) else {}
+    cfg = load_ai_settings()
+    supplied_key = str(body.get("gemini_api_key", "") or "").strip()
+    key = supplied_key or str(cfg.get("gemini_api_key", "") or "").strip()
+    if not key:
+        raise AIProviderError("Add or save a Gemini API key before loading its available models.")
+    _register_runtime_log_secret(key)
+    models = _gemini_available_models(key)
+    return {
+        "models": models,
+        "count": len(models),
+        "selected_model": str(body.get("gemini_model", cfg.get("gemini_model", "")) or ""),
+    }
+
+
 # ------------------------------------------------------------------ hype words
 HYPE_WORDS = {
     # reactions
@@ -3646,6 +3664,8 @@ class Engine:
         self.rec_dir.mkdir(parents=True, exist_ok=True)
         self.stop_flag = self.abort = False
         self.ai_cancel = threading.Event()
+        self.ai_provider_blocked = False
+        self.ai_provider_block_reason = ""
         # Captured on the first highlight-analysis pass and reused for this clip batch.
         self.ai_cfg_for_render = None
         self.procs = []
@@ -4181,11 +4201,33 @@ class Engine:
             except AIAnalysisCancelled:
                 raise Stopped()
             except AIProviderError as exc:
-                self.log(f"{mode} highlight analysis failed ({exc}); using local hook-word/audio scoring for this segment.")
-                self.ai_strict_no_clip = False
+                self.ai_strict_no_clip = True
+                self.ai_provider_blocked = True
+                self.ai_provider_block_reason = str(exc)
+                self.log(
+                    f"{mode} highlight analysis failed: {exc}. No local score will be substituted; "
+                    "the source segment must be preserved for retry."
+                )
+                self.status(
+                    "AI analysis blocked — start/check Ollama, change provider/API key, or retry. "
+                    "Source recording preserved.",
+                    "error", 0,
+                )
+                raise
             except Exception as exc:
-                self.log(f"{mode} returned an invalid response ({exc}); using local hook-word/audio scoring for this segment.")
-                self.ai_strict_no_clip = False
+                self.ai_strict_no_clip = True
+                failure = AIProviderError(
+                    f"{mode} returned an invalid or incomplete response: {exc}. "
+                    "Check the provider settings and retry; the source segment must be preserved."
+                )
+                self.ai_provider_blocked = True
+                self.ai_provider_block_reason = str(failure)
+                self.log(str(failure))
+                self.status(
+                    "AI analysis blocked — check provider settings and retry. Source recording preserved.",
+                    "error", 0,
+                )
+                raise failure from exc
         self.best_score = float(score.max())
         requested = int(self.cfg["clips_per_chunk"])
         # Zero means unlimited: keep selecting non-overlapping moments while they
@@ -5046,6 +5088,42 @@ def _enqueue_live_segment(engine, segment_path):
     return True
 
 
+def _process_live_segment(engine, path):
+    """Process one queued segment, halting this creator after an AI provider outage."""
+    if engine.abort:
+        raise Stopped()
+    if getattr(engine, "ai_provider_blocked", False):
+        reason = str(getattr(engine, "ai_provider_block_reason", "") or "").strip()
+        engine.log(
+            f"AI highlight analysis is still blocked; not processing queued segment {path.name}. "
+            f"Source preserved. Fix the provider and restart this creator."
+            + (f" Details: {reason}" if reason else "")
+        )
+        return False
+    try:
+        engine.process(path)
+        return True
+    except Stopped:
+        engine.log(f"Live segment processing was interrupted; preserved {path.name} for recovery.")
+        return False
+    except AIProviderError as exc:
+        engine.ai_provider_blocked = True
+        engine.ai_provider_block_reason = str(exc)
+        engine.log(
+            f"Live capture stopped because highlight analysis is unavailable: {exc} "
+            f"Unprocessed source segments will be preserved. Start/check Ollama, change the AI provider/API key, "
+            f"or retry after service recovery, then restart this creator."
+        )
+        try:
+            engine.stop()
+        except Exception as stop_error:
+            engine.log(f"Could not stop the live producer immediately after AI failure: {stop_error}")
+        return False
+    except Exception as exc:
+        engine.log(f"Queued live segment {path.name} failed: {exc}. Source preserved for recovery.")
+        return False
+
+
 def _live_segment_worker():
     while True:
         try:
@@ -5055,10 +5133,7 @@ def _live_segment_worker():
         engine, path = item
         succeeded = False
         try:
-            if engine.abort:
-                raise Stopped()
-            engine.process(path)
-            succeeded = True
+            succeeded = _process_live_segment(engine, path)
         except Stopped:
             engine.log(f"Live segment processing was interrupted; preserved {path.name} for recovery.")
         except Exception as exc:
@@ -6091,16 +6166,21 @@ class Core:
             profile = self.creators.get(creator_id, {"name": creator_id})
             state = self.creator_status.setdefault(creator_id, {"clips": 0})
             if kind == "status":
-                state["phase"], state["status"] = payload[0], payload[1]
-                if len(payload) > 2:
-                    state["progress"] = payload[2]
+                # A provider-blocked creator stays visibly blocked until restarted.
+                if state.get("phase") != "error":
+                    state["phase"], state["status"] = payload[0], payload[1]
+                    if len(payload) > 2:
+                        state["progress"] = payload[2]
             elif kind == "clip":
                 state["clips"] = int(state.get("clips", 0)) + 1
                 state["last_clip"] = payload
             elif kind == "chunk":
                 state["chunks"] = int(state.get("chunks", 0)) + 1
             elif kind == "done":
-                state["phase"], state["status"] = "offline", "Monitor stopped."
+                # Keep a provider-blocked state visible after the live worker exits;
+                # do not replace its actionable error with a generic offline message.
+                if state.get("phase") != "error":
+                    state["phase"], state["status"] = "offline", "Monitor stopped."
                 state.pop("progress", None)
                 state.pop("capture_started_at", None)
         if kind == "log":
@@ -8320,6 +8400,8 @@ class AppRoutes:
                     return self._send(200, save_ai_settings(body))
                 if path == "/api/ai/test":
                     return self._send(200, test_ai_settings(body))
+                if path == "/api/ai/gemini/models":
+                    return self._send(200, discover_gemini_models(body))
                 if path == "/api/ai/ollama/models":
                     cfg = load_ai_settings()
                     base = str(body.get("ollama_url", cfg["ollama_url"]))

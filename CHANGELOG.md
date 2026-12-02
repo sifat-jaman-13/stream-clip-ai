@@ -1,3 +1,15 @@
+## [4.3.37] - 2026-12-03
+
+### Reuse Python 3.15 without the optional ONNX Runtime wheel
+- Reuse an existing 64-bit Python 3.15 installation when the rest of StreamSnip's dependencies resolve successfully instead of rejecting it solely because ONNX Runtime has no Python 3.15 wheel.
+- Exclude both Faster-Whisper and its optional ONNX Runtime dependency from the normal Python 3.15 requirements profile, then install the tested Faster-Whisper compatibility package without pulling unsupported wheels.
+- Make ONNX Runtime optional in Python 3.15 runtime validation and dependency consistency checks. The engine already detects its absence and disables only the optional Silero VAD filter; transcription, CUDA/CPU inference, capture, and rendering remain available.
+- Keep ONNX Runtime required on Python 3.10–3.14. Increment the runtime schema so existing app-local environments are rebuilt against the corrected compatibility rules.
+
+### Verification
+- Installer regression tests cover Python 3.15 dependency-profile and post-install checks.
+- The Windows installer should reuse a compatible existing Python 3.15 installation rather than downloading the private Python 3.14.10 fallback.
+
 ## [4.3.36] - 2026-12-02
 
 ### Live Gemini model discovery and safe provider exhaustion

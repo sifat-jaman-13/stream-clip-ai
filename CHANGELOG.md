@@ -1,3 +1,15 @@
+## [4.3.39] - 2026-12-03
+
+### Avoid stalled Xet model transfers during setup
+- Disable Hugging Face Xet transfers only for the installer speech-model bootstrap and use the standard HTTPS download path instead.
+- Restore any pre-existing `HF_HUB_DISABLE_XET` process setting after model bootstrapping.
+- Retain model integrity checks and fail setup if any required model is missing or incomplete.
+- Keep the Python 3.15.2 compatibility and clean NVIDIA CUDA/cuDNN wheel bootstrap fixes from 4.3.38.
+
+### Verification
+- Installer tests cover the Xet-free standard HTTPS model-download path.
+- Windows/Linux Python matrix, CodeQL, frontend tests, and Windows installer build are run on this release.
+
 ## [4.3.38] - 2026-12-03
 
 ### Repair CUDA wheel detection on clean NVIDIA installations

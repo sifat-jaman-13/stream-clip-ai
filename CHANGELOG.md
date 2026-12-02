@@ -1,3 +1,14 @@
+## [4.3.38] - 2026-12-03
+
+### Repair CUDA wheel detection on clean NVIDIA installations
+- Treat a missing top-level `nvidia` namespace as a missing CUDA wheel instead of allowing `importlib.util.find_spec("nvidia.cublas")` to raise `ModuleNotFoundError`.
+- Let setup proceed to install the NVIDIA CUDA 12 and cuDNN 9 runtime wheels on clean GPU PCs, then verify the expected DLLs before CUDA inference smoke tests.
+- Add a regression test that executes the actual embedded Python probe with the NVIDIA namespace missing and verifies it reports missing wheels instead of crashing.
+
+### Verification
+- Python 3.15.2 dependency resolution and optional ONNX Runtime/VAD path retained from 4.3.37.
+- CUDA-wheel bootstrap regression covered by installer tests.
+
 ## [4.3.37] - 2026-12-03
 
 ### Reuse Python 3.15 without the optional ONNX Runtime wheel

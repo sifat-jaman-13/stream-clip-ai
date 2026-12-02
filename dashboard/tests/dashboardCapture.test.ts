@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { prioritizeDashboardCreators, resolveDashboardCapture } from "../src/dashboardCapture.ts";
+import { elapsedAtTime, prioritizeDashboardCreators, resolveDashboardCapture } from "../src/dashboardCapture.ts";
 import { resolveFocusedCreatorId } from "../src/liveStudioState.ts";
 import type { Creator, DashboardState } from "../src/types.ts";
+
+test("Dashboard elapsed display advances every second from the latest snapshot while active", () => {
+  assert.equal(elapsedAtTime(125, true, 1000, 1001), 126);
+  assert.equal(elapsedAtTime(125, true, 1000, 1005), 130);
+  assert.equal(elapsedAtTime(125, false, 1000, 1005), 125);
+  assert.equal(elapsedAtTime(125, true, 1005, 1002), 125);
+});
 
 const emptyState: DashboardState = {
   running: false, stopping: false, mode: null, phase: "idle",

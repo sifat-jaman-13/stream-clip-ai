@@ -161,18 +161,18 @@ class RegressionTests(unittest.TestCase):
             self.assertFalse(recording.exists())
             self.assertTrue(list(out.glob("*.mp4")))
 
-    def test_live_recording_is_kept_when_no_clip_is_worthwhile(self):
+    def test_live_recording_is_kept_when_no_clip_is_worthwhile_even_with_delete_enabled(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             rec, out = root / "rec", root / "out"
             rec.mkdir()
             out.mkdir()
-            recording = rec / "quiet_chunk.ts"
+            recording = rec / "seg_no_worthy_clip.ts"
             recording.write_bytes(b"temporary capture")
             engine = object.__new__(autoclip.Engine)
-            engine.cfg = {"mode": "live", "min_score": 70, "pre": 2, "post": 2, "delete_rec": False}
+            engine.cfg = {"mode": "live", "min_score": 70, "pre": 2, "post": 2, "delete_rec": True}
             engine.rec_dir, engine.out_dir = rec, out
-            engine.transcribe = lambda _path: []
+            engine.transcribe = lambda _path: [(1.0, 2.0, "ordinary chat")]
             engine.find_peaks = lambda *_args: ([], 12)
             engine.status = lambda *_args: None
             engine.log = lambda *_args: None
@@ -180,6 +180,7 @@ class RegressionTests(unittest.TestCase):
             engine.emit = lambda *_args: None
             engine._process(str(recording))
             self.assertTrue(recording.exists())
+            self.assertFalse(list(out.glob("*.mp4")))
 
     def test_live_recording_is_kept_when_delete_recording_is_disabled(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -233,10 +234,10 @@ class RegressionTests(unittest.TestCase):
             rec, out = root / "rec", root / "out"
             rec.mkdir()
             out.mkdir()
-            recording = rec / "retry_chunk.ts"
+            recording = rec / "seg_render_failed.ts"
             recording.write_bytes(b"temporary capture")
             engine = object.__new__(autoclip.Engine)
-            engine.cfg = {"mode": "live", "min_score": 70, "pre": 2, "post": 2, "delete_rec": False}
+            engine.cfg = {"mode": "live", "min_score": 70, "pre": 2, "post": 2, "delete_rec": True}
             engine.rec_dir, engine.out_dir = rec, out
             engine.transcribe = lambda _path: [(4.0, 5.0, "hello")]
             engine.find_peaks = lambda *_args: ([(5, 90.0)], 12)

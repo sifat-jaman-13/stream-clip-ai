@@ -22,10 +22,12 @@ StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.31** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+**Current release: 4.3.32** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
 
-### What's new in 4.3.31
+### What's new in 4.3.32
 
+- **Dashboard timer ticks in real time:** active elapsed-time displays advance every second between backend refreshes.
+- **Safer live-source cleanup:** delete temporary Streamlink `seg_*.ts` segments only after a verified MP4 clip is rendered; keep segments when no moment qualifies or rendering fails.
 - **New app-wide AI Setup section:** configure the AI provider/model/API key and transcription engine/model/language once for the entire app. These settings apply to every saved creator, simultaneous capture, and local VOD; they are no longer creator-specific or located in Live Studio.
 - **Gemini fallback no longer blocks selected clips for missing descriptions:** retry full copy three times, then title-only twice. If both fail, use selected-highlight words as the title and #clip #reels #shorts as the description. A metadata outage alone does not force Manual Review.
 - **Creator-aware wording:** Gemini is told not to call the streamer “the player”; it uses an explicitly identified transcript name or the configured streamer handle.
@@ -65,7 +67,7 @@ The native desktop shell runs as a single app instance, opens one embedded WebVi
 6. **Generate and validate post copy.** The AI writer creates a clip-specific title and description. Gemini gets three full title-and-description attempts, followed by two title-only attempts. If Gemini still cannot provide usable copy, the selected highlight's hook words become the title and the description defaults to #clip #reels #shorts. A Gemini metadata failure alone does not block an otherwise selected clip; other provider failures or insufficient transcript context can still require manual review.
 7. **Review and publish.** Inspect the MP4 and its metadata in Clip Library. Publish or schedule through Zernio only when the clip is ready.
 
-The Dashboard also reflects the independent Live Studio creator workers: the Capture status card, session timer, and in-session clip/chunk counts update from active creator captures instead of relying only on the legacy single-session status. With multiple creators active, the Dashboard aggregates their clip/chunk counts and times the session from the earliest active source. Active creators are prioritized in the Creator activity panel even when many saved profiles exist, and switching workspaces resets the page scroll to keep the heading and summary cards visible.
+The Dashboard also reflects the independent Live Studio creator workers: the Capture status card, session timer, and in-session clip/chunk counts update from active creator captures instead of relying only on the legacy single-session status. The elapsed timer ticks once per second between backend refreshes. With multiple creators active, the Dashboard aggregates their clip/chunk counts and times the session from the earliest active source. Active creators are prioritized in the Creator activity panel even when many saved profiles exist, and switching workspaces resets the page scroll to keep the heading and summary cards visible.
 
 The scoring model reads transcript text; it does **not** inspect the video frames. It therefore cannot independently judge a visual play, facial reaction, or on-screen event that is not described in speech. Scores are editorial guidance, not a prediction of views or engagement.
 
@@ -209,7 +211,7 @@ The installed app stores its data under:
 
 All rendered clips use the shared `Library\out` folder; all live source recordings use the shared `Library\src` folder. Creator profiles are settings records, not media folders. The app provides folder controls for both shared locations; Settings also exposes the source-recordings folder and the option to delete temporary live chunks after processing. A VOD selected from another location is processed in place and is not moved automatically.
 
-Temporary live source chunks may be removed after processing when the cleanup option is enabled. Back up anything you need to retain. Use the app's shared-folder controls rather than relying on a creator-specific media path.
+When temporary-live-chunk cleanup is enabled, a Streamlink seg_*.ts source is deleted only after at least one non-empty rendered MP4 has been verified. If no highlight meets the selection threshold, or every render fails, the .ts source is retained for retry. User-selected VOD files and non-Streamlink .ts files are not auto-deleted. Back up any source you need to retain. Use the app's shared-folder controls rather than relying on a creator-specific media path.
 
 ## Privacy and security
 

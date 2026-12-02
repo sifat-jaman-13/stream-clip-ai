@@ -1,3 +1,15 @@
+## [4.3.32] - 2026-12-02
+
+### Dashboard timer and live-source retention
+- Make Dashboard elapsed-time displays tick every second between the four-second backend state polls, including active creator-worker sessions and the global session timer.
+- Verify the temporary Streamlink source cleanup rule: delete a `seg_*.ts` file only after at least one non-empty MP4 clip is confirmed; retain it when no AI-selected moment qualifies or all renders fail.
+- Add regression coverage for deletion enabled on both successful rendering and no-worthy-clips paths, plus failed-render retention.
+- Update README, User Guide, and the GitHub Pages site with the precise source-retention behavior.
+
+### Verification
+- Dashboard unit tests and production TypeScript build pass.
+- Backend regression tests confirm completed live segments are deleted only after a rendered clip, while no-worthy and failed-render sources remain.
+
 ## [4.3.31] - 2026-12-02
 
 ### Global AI Setup

@@ -14,6 +14,19 @@ export interface DashboardCaptureSummary {
   subtitle: string;
 }
 
+/** Advance a dashboard elapsed-time snapshot locally while its session is active. */
+export function elapsedAtTime(
+  snapshotElapsed: number,
+  running: boolean,
+  snapshotAtSeconds: number,
+  nowSeconds: number,
+): number {
+  const base = Math.max(0, Math.floor(numberOrZero(snapshotElapsed)));
+  if (!running) return base;
+  const delta = Math.max(0, Math.floor(numberOrZero(nowSeconds) - numberOrZero(snapshotAtSeconds)));
+  return base + delta;
+}
+
 const numberOrZero = (value: unknown): number => {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;

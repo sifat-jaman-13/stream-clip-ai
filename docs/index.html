@@ -7,10 +7,10 @@
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
   <meta name="theme-color" content="#0f0f0f" id="theme-color-meta">
-  <meta name="description" content="StreamSnip AI 4.3.31 is a local-first Windows creator studio for Twitch and YouTube, with one app-wide AI Setup for AI providers and local transcription across every creator and VOD.">
+  <meta name="description" content="StreamSnip AI 4.3.32 is a local-first Windows Twitch and YouTube clipping studio with a real-time Dashboard timer and safe temporary-source cleanup.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="StreamSnip AI 4.3.31 - Windows stream clipping studio">
-  <meta property="og:description" content="Capture up to ten Twitch and YouTube sources. Configure AI and transcription once in the new app-wide AI Setup section; creator profiles keep only their visual settings.">
+  <meta property="og:title" content="StreamSnip AI 4.3.32 - Windows stream clipping studio">
+  <meta property="og:description" content="Capture up to ten Twitch and YouTube sources, watch the Dashboard timer tick every second, and retain unselected or failed source chunks for retry.">
   <meta property="og:url" content="https://sifat-jaman-13.github.io/stream-clip-ai/">
   <meta property="og:image" content="https://sifat-jaman-13.github.io/stream-clip-ai/assets/streamsnipai-social-card.png">
   <meta name="twitter:image" content="https://sifat-jaman-13.github.io/stream-clip-ai/assets/streamsnipai-social-card.png">
@@ -32,7 +32,7 @@
       document.documentElement.dataset.theme = choice === "system" ? (systemDark ? "studio-dark" : "studio-light") : choice;
     })();
   </script>
-  <title>StreamSnip AI 4.3.31 | Windows AI Stream Clipping Studio</title>
+  <title>StreamSnip AI 4.3.32 | Windows AI Stream Clipping Studio</title>
   <link rel="stylesheet" href="assets/site.css">
   <script src="assets/site.js" defer></script>
 </head>
@@ -150,7 +150,7 @@
     <section class="hero" id="top" data-enter>
       <div class="hero-shell">
         <div class="hero-copy">
-          <div class="hero-kicker"><span class="live-dot"></span><span>NATIVE WINDOWS CREATOR STUDIO</span><span class="kicker-rule"></span><span>VERSION 4.3.31</span></div>
+          <div class="hero-kicker"><span class="live-dot"></span><span>NATIVE WINDOWS CREATOR STUDIO</span><span class="kicker-rule"></span><span>VERSION 4.3.32</span></div>
           <h1>Turn live streams into <span>finished clips.</span></h1>
           <p class="hero-lede">Capture Twitch and YouTube, transcribe locally, and let AI find promising moments. Render captioned shorts, review the title and description, then choose where each clip goes. Live capture uses a five-minute minimum; long local VODs are checkpointed in temporary stream-copy chunks while the original file stays untouched.</p>
           <div class="hero-actions">
@@ -166,7 +166,7 @@
         </div>
 
         <div class="product-stage">
-          <div class="product-stage-label"><span>01 / NATIVE DESKTOP APP</span><span>STREAMSNIP AI / 4.3.31</span></div>
+          <div class="product-stage-label"><span>01 / NATIVE DESKTOP APP</span><span>STREAMSNIP AI / 4.3.32</span></div>
           <div class="stage-glow" aria-hidden="true"></div>
           <figure class="app-window product-motion">
             <img src="assets/product/dashboard.png" width="1600" height="1000" alt="StreamSnip AI Studio dashboard with session metrics, capture status, creator activity, and recent clips." fetchpriority="high">
@@ -179,23 +179,23 @@
     <section class="workflow-section section-pad" id="latest-release">
       <div class="section-shell">
         <div class="section-heading">
-          <div><span class="eyebrow">LATEST RELEASE · VERSION 4.3.31</span><h2>One shared AI setup.<br><em>A cleaner creator workflow.</em></h2></div>
-          <p>The latest release adds a dedicated app-wide AI Setup section for AI providers and transcription, alongside the existing Gemini recovery and reliability improvements. Your creator profiles and media library remain intact.</p>
+          <div><span class="eyebrow">LATEST RELEASE · VERSION 4.3.32</span><h2>A live dashboard timer.<br><em>Safer source cleanup.</em></h2></div>
+          <p>Version 4.3.32 makes elapsed capture time tick every second between engine refreshes and tightens temporary source cleanup: a Streamlink segment is deleted only after a completed MP4 is verified. No-worthy segments and failed renders remain available for retry. Your creator profiles and media library remain intact.</p>
         </div>
-        <div class="workflow-track" aria-label="StreamSnip AI 4.3.31 release highlights">
+        <div class="workflow-track" aria-label="StreamSnip AI 4.3.32 release highlights">
           <article class="workflow-step">
             <span class="step-number">01</span>
             <div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 6v5c0 4.8-3 8-7 10-4-2-7-5.2-7-10V6z"/><path d="M8 12h8M12 8v8"/></svg></div>
-            <h3>AI Setup is now app-wide</h3>
-            <p>Choose the AI provider, model and API key once, and configure Faster-Whisper engine, model and language in the same dedicated section. Every creator, simultaneous capture and local VOD uses these shared settings.</p>
-            <span class="step-tag">GLOBAL CONFIGURATION</span>
+            <h3>Dashboard time stays live</h3>
+            <p>The Dashboard elapsed timer advances every second between backend polls, so the current capture duration no longer freezes or jumps in four-second increments.</p>
+            <span class="step-tag">REAL-TIME TIMER</span>
           </article>
           <article class="workflow-step">
             <span class="step-number">02</span>
             <div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="5" rx="1"/><rect x="13" y="10" width="8" height="11" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/></svg></div>
-            <h3>Gemini fallback keeps clips ready</h3>
-            <p>After three full-copy attempts and two title-only attempts, a selected clip gets a highlight-word title and the default hashtag description instead of being blocked for missing copy.</p>
-            <span class="step-tag">METADATA RECOVERY</span>
+            <h3>Source chunks stay recoverable</h3>
+            <p>With cleanup enabled, StreamSnip removes a temporary Streamlink segment only after a non-empty MP4 is verified. No-worthy moments and failed renders keep their source for retry.</p>
+            <span class="step-tag">SAFE SOURCE CLEANUP</span>
           </article>
           <article class="workflow-step">
             <span class="step-number">03</span>
@@ -260,7 +260,7 @@
               <div class="source-visual-center"><div class="signal-icon"><span></span><span></span><span></span><span></span><span></span></div><strong>Choose a stream.<br>Start on your terms.</strong><p>Capture begins only after you explicitly start it.</p></div>
               <div class="source-visual-bottom"><span>TWITCH</span><span>YOUTUBE</span><span>LOCAL VIDEO</span></div>
             </div>
-            <div class="capability-copy"><h3>Capture without losing control.</h3><p>Select up to ten saved Twitch or YouTube creators in Live Studio and start independent captures together. The Dashboard reflects those active creator workers with live status, elapsed time, and aggregate clip/chunk counts. Each capture keeps its saved creator-specific framing and captions; selecting the same channel later restores that profile automatically, including equivalent Twitch/YouTube URL forms. Profiles without custom visual setup use built-in defaults. Start or stop selected sources without interrupting the others. Recorded VOD folders and local videos remain supported. Long VODs are processed in temporary stream-copy checkpoints; completed clips remain if a later chunk fails, and the original VOD is preserved. Each live processing chunk is at least five minutes.</p></div>
+            <div class="capability-copy"><h3>Capture without losing control.</h3><p>Select up to ten saved Twitch or YouTube creators in Live Studio and start independent captures together. The Dashboard reflects those active creator workers with live status, elapsed time that ticks every second, and aggregate clip/chunk counts. Each capture keeps its saved creator-specific framing and captions; selecting the same channel later restores that profile automatically, including equivalent Twitch/YouTube URL forms. Profiles without custom visual setup use built-in defaults. Start or stop selected sources without interrupting the others. Recorded VOD folders and local videos remain supported. Long VODs are processed in temporary stream-copy checkpoints; completed clips remain if a later chunk fails, and the original VOD is preserved. Each live processing chunk is at least five minutes.</p></div>
           </article>
           <article class="capability">
             <div class="capability-index">02 / ORGANISE</div><div class="capability-visual folder-visual">
@@ -303,7 +303,7 @@
           <article class="workflow-step"><span class="step-number">03</span><h3>One shared AI setup</h3><p>Gemini is the default provider. Configure the AI provider/model/API key and Faster-Whisper engine/model/language in the top-level AI Setup section. These settings apply to every creator and local VOD; CUDA falls back to CPU INT8 when needed, while framing and captions stay profile-specific.</p><span class="step-tag">AI SETUP</span></article>
           <article class="workflow-step"><span class="step-number">04</span><h3>Review before delivery</h3><p>Gemini copy uses three full-copy attempts, two title-only attempts, then a hook-word title and default hashtags; a Gemini metadata failure alone does not block a selected clip. Other provider failures or insufficient transcript context may require review. Zernio supports Facebook, Instagram, and YouTube—not TikTok.</p><span class="step-tag">PUBLISHING</span></article>
         </div>
-        <div class="workflow-note"><span class="note-mark">&#8618;</span><strong>Shared media folders.</strong><span>Rendered clips are stored in Library/out. Live source recordings and capture chunks are stored in Library/src. Use the app's folder controls to open both locations; Settings also lets you open the source-recordings folder and choose whether temporary live chunks are deleted after processing. Creator profiles do not create separate media folders.</span></div>
+        <div class="workflow-note"><span class="note-mark">&#8618;</span><strong>Shared media folders.</strong><span>Rendered clips are stored in Library/out. Live source recordings and capture chunks are stored in Library/src. Use the app's folder controls to open both locations; Settings also lets you open the source-recordings folder and choose whether temporary live chunks are deleted after processing. With cleanup enabled, a Streamlink seg_*.ts file is removed only after a non-empty MP4 clip is verified; no-worthy segments and failed renders remain for retry. Creator profiles do not create separate media folders.</span></div>
       </div>
     </section>
 
@@ -331,7 +331,7 @@
       <div class="closing-shell">
         <div class="closing-eyebrow"><span class="live-dot"></span> READY WHEN YOU ARE</div>
         <h2>Make the moment<br><em>worth keeping.</em></h2>
-        <p>Get StreamSnip AI 4.3.31 for Windows, configure your app-wide AI and transcription preferences in AI Setup, follow the full setup guide, or read the refreshed README and release history.</p>
+        <p>Get StreamSnip AI 4.3.32 for Windows, read the release notes, follow the full setup guide, or explore the refreshed README and source-retention behavior.</p>
         <div class="closing-actions"><a class="button button-primary button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest/download/StreamSnipAI-Setup.exe">Download for Windows <span aria-hidden="true">↗</span></a><a class="button button-outline button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest">View all releases <span aria-hidden="true">→</span></a></div>
       </div>
     </section>

@@ -225,7 +225,7 @@ Use each card's actions to copy the title and description, download the MP4, ope
 
 Use **Auto schedule** at the top of Clip Library to submit every ready clip to the enabled Zernio accounts. StreamSnip spaces the posts using the saved interval in Publisher. When that interval is zero, Auto schedule uses a five-minute spacing. Each scheduled instant starts from current internet time read from independent HTTPS Date headers (Cloudflare and Google), plus that clip's queue delay, then goes to Zernio as local wall time with the device's IANA regional timezone (for example, `Asia/Dhaka`). If only one source responds, StreamSnip uses it; if neither responds or the two disagree by more than five seconds, it stops scheduling rather than falling back to an inaccurate PC clock. All selected Zernio accounts for one clip receive the same instant, and retries keep the original schedule. Keep the PC's regional timezone correct. You can review the destination result in Activity.
 
-Source recordings are kept in Library/src when temporary-recording cleanup is disabled. If cleanup is enabled, completed temporary live chunks may be deleted after processing; back up any source you need before processing.
+When temporary-live-chunk cleanup is enabled, a Streamlink seg_*.ts chunk is deleted only after at least one non-empty MP4 has been verified as rendered. If no moment meets the AI selection requirements or all renders fail, the source chunk stays in Library/src for retry. User-selected VOD files and non-Streamlink .ts files are preserved. Back up any source you need before processing.
 
 ## Publisher and Zernio
 

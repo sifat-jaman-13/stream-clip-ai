@@ -14,7 +14,7 @@ import MultiZernioConnections from "./features/publishing/MultiZernioConnections
 import type { Clip, Creator, LogEntry } from "./types";
 import { creatorInitial, quantity } from "./uiText";
 import { resolveFocusedCreatorId } from "./liveStudioState";
-import { prioritizeDashboardCreators, resolveDashboardCapture } from "./dashboardCapture";
+import { elapsedAtTime, prioritizeDashboardCreators, resolveDashboardCapture } from "./dashboardCapture";
 import { resolveThemeId, themes, type ThemeId } from "./theme";
 import { creatorTargetKey } from "./creatorTarget";
 import "./App.css";
@@ -567,8 +567,20 @@ function Field({ label, hint, children, className = "" }: { label: string; hint?
 function Toggle({ checked, onChange, label, description }: { checked: boolean; onChange: (value: boolean) => void; label: string; description?: string }) {
   return <label className="toggle-row"><span><strong>{label}</strong>{description ? <small>{description}</small> : null}</span><input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} /><i aria-hidden="true" /></label>;
 }
-function Stat({ label, value, detail }: { label: string; value: string | number; detail?: string }) {
+function Stat({ label, value, detail }: { label: string; value: ReactNode; detail?: string }) {
   return <div className="summary-stat"><span>{label}</span><strong>{value}</strong>{detail ? <small>{detail}</small> : null}</div>;
+}
+function ElapsedTimer({ seconds, running }: { seconds: number; running: boolean }) {
+  const [elapsed, setElapsed] = useState(seconds);
+  useEffect(() => {
+    if (!running) return;
+    const startedAt = Date.now() / 1000;
+    const timer = window.setInterval(() => {
+      setElapsed(elapsedAtTime(seconds, true, startedAt, Date.now() / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [running, seconds]);
+  return <>{duration(running ? elapsed : seconds)}</>;
 }
 function EmptyState({ icon: Icon = FileVideo, title, description, action }: { icon?: LucideIcon; title: string; description: string; action?: ReactNode }) {
   return <div className="empty-state"><span className="empty-icon"><Icon size={22} /></span><strong>{title}</strong><p>{description}</p>{action ? <div>{action}</div> : null}</div>;
@@ -586,14 +598,28 @@ function OverviewPage({ workspace, navigate, openClip }: { workspace: Workspace;
     (creator) => Boolean(creator.running || creator.capture_stopping || isCreatorCaptureActive(creator, workspace)),
   );
   const active = creators.filter((creator) => creator.running || isCreatorCaptureActive(creator, workspace));
-  const capture = resolveDashboardCapture(state, creators);
-  const captureElapsed = capture.elapsed === null ? "Live" : duration(capture.elapsed);
+  const [clockNow, setClockNow] = useState(() => Date.now() / 1000);
+  const capture = resolveDashboardCapture(state, creators, clockNow);
+  useEffect(() => {
+    if (!capture.running) return;
+    const timer = window.setInterval(() => setClockNow(Date.now() / 1000), 1000);
+    return () => window.clearInterval(timer);
+  }, [capture.running]);
+  const hasCreatorClock = creators.some((creator) => creator.running && Number(creator.capture_started_at) > 0);
+  const useGlobalSessionTimer = state.running && !hasCreatorClock;
+  const captureElapsedSeconds = useGlobalSessionTimer ? state.session.elapsed : capture.elapsed;
+  const captureElapsed = useGlobalSessionTimer
+    ? <ElapsedTimer key={`${state.session.elapsed}:${state.running}`} seconds={state.session.elapsed} running />
+    : captureElapsedSeconds === null ? "Live" : duration(captureElapsedSeconds);
   const captureDetail = capture.running
     ? quantity(capture.creatorCount, "source") + " · " + quantity(capture.clips, "clip") + " · " + quantity(capture.chunks, "chunk")
     : quantity(state.session.clips, "clip") + " · " + quantity(state.session.chunks, "chunk");
-  const captureSubtitle = capture.running
-    ? capture.subtitle + (capture.elapsed === null ? "" : " · " + duration(capture.elapsed))
-    : capture.subtitle;
+  const captureSubtitle = capture.running ? <>
+    {capture.subtitle}
+    {captureElapsedSeconds === null ? null : <> · {useGlobalSessionTimer
+      ? <ElapsedTimer key={`${state.session.elapsed}:${state.running}`} seconds={state.session.elapsed} running />
+      : duration(captureElapsedSeconds)}</>}
+  </> : capture.subtitle;
   return <div className="page-stack">
     <PageHeading title="Studio overview" description="Monitor sources, review the latest clips, and keep your workflow moving." actions={<Button kind="primary" onClick={() => navigate("live")}><Radio size={16} />Open Live Studio</Button>} />
     <div className="summary-strip">

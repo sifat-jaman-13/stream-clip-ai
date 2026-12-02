@@ -109,9 +109,9 @@ class DesktopShellInstallerTests(unittest.TestCase):
     def test_cuda_wheel_probe_handles_a_missing_nvidia_namespace(self):
         setup = (ROOT / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")
         function = setup.split("function Test-CudaWheelFiles", 1)[1].split(
-            "\\nfunction Repair-CudaWheelDependencies", 1
+            "\nfunction Repair-CudaWheelDependencies", 1
         )[0]
-        probe = function.split("$probe = @'\\n", 1)[1].split("\\n'@", 1)[0]
+        probe = function.split("$probe = @'\n", 1)[1].split("\n'@", 1)[0]
         output = io.StringIO()
 
         # On a clean GPU PC, find_spec("nvidia.cublas") raises when the parent

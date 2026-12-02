@@ -37,7 +37,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "22"
+          node-version: "26.14.0"
           cache: npm
           cache-dependency-path: dashboard/package-lock.json
 
@@ -62,7 +62,7 @@ jobs:
         run: .\build_installer.ps1
 
       - name: Upload Windows installer artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0 (Node.js 24 action runtime)
         with:
           name: StreamSnipAI-Setup
           path: |

@@ -103,6 +103,66 @@ class UserAuditFixTests(unittest.TestCase):
              patch.object(autoclip, "select_moments", side_effect=failure):
             with self.assertRaisesRegex(autoclip.AIProviderError, "Start Ollama"):
                 engine.find_peaks("sample.wav", words)
+        self.assertTrue(engine.ai_provider_blocked)
+        self.assertIn("Start Ollama", engine.ai_provider_block_reason)
+
+    def test_live_capture_stops_after_provider_failure_and_preserves_queued_segments(self):
+        class FakeEngine:
+            def __init__(self):
+                self.cfg = {"mode": "live", "creator_id": "creator"}
+                self.abort = False
+                self.ai_provider_blocked = False
+                self.ai_provider_block_reason = ""
+                self.process_calls = 0
+                self.stopped = False
+                self.logs = []
+
+            def process(self, _path):
+                self.process_calls += 1
+                raise autoclip.AIProviderError(
+                    "Highlight analysis is blocked. Start Ollama or change provider/API key."
+                )
+
+            def stop(self):
+                self.stopped = True
+
+            def log(self, message):
+                self.logs.append(message)
+
+        with tempfile.TemporaryDirectory() as directory:
+            first = Path(directory) / "seg_first.ts"
+            second = Path(directory) / "seg_second.ts"
+            first.write_bytes(b"first-recording")
+            second.write_bytes(b"second-recording")
+            engine = FakeEngine()
+
+            self.assertFalse(autoclip._process_live_segment(engine, first))
+            self.assertTrue(engine.ai_provider_blocked)
+            self.assertTrue(engine.stopped)
+            self.assertIn("Start Ollama", engine.ai_provider_block_reason)
+
+            # A later queued source segment must not be analyzed after the outage.
+            self.assertFalse(autoclip._process_live_segment(engine, second))
+            self.assertEqual(engine.process_calls, 1)
+            self.assertEqual(first.read_bytes(), b"first-recording")
+            self.assertEqual(second.read_bytes(), b"second-recording")
+            self.assertTrue(any("restart this creator" in line for line in engine.logs))
+
+    def test_creator_error_status_survives_late_recording_and_done_events(self):
+        import threading
+
+        core = object.__new__(autoclip.Core)
+        core.lock = threading.RLock()
+        core.creators = {"creator": {"name": "Creator"}}
+        core.creator_status = {
+            "creator": {"phase": "error", "status": "AI analysis blocked — start/check Ollama."}
+        }
+        core.push = lambda _message: None
+
+        autoclip.Core.emit_creator(core, "creator", "status", ("recording", "Recording...", 0))
+        autoclip.Core.emit_creator(core, "creator", "done", "")
+        self.assertEqual(core.creator_status["creator"]["phase"], "error")
+        self.assertIn("Ollama", core.creator_status["creator"]["status"])
 
     def test_live_recording_is_preserved_when_highlight_provider_fails(self):
         import threading

@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Sync current release labels without rewriting historical feature notes."""
+"""Sync current release labels in README and the landing page.
+
+Release-specific feature descriptions are maintained with CHANGELOG.md and
+reviewed in the release PR; this script only updates version labels and links.
+"""
 from __future__ import annotations
 
 import os
@@ -28,38 +32,23 @@ readme = readme.replace(
     1,
 )
 site = site_path.read_text(encoding="utf-8")
-
-# Keep the latest documented feature section dated to the release it describes.
-# Only update the site-wide current-version labels and the download CTA.
-site = re.sub(
-    r'(<meta name="description" content="StreamSnip AI )'
-    + re.escape(previous),
-    r'\g<1>' + VERSION,
-    site,
-    count=1,
+site = site.replace(f"VERSION {previous}", f"VERSION {VERSION}")
+site = site.replace(
+    f"STREAMSNIP AI / {previous}",
+    f"STREAMSNIP AI / {VERSION}",
 )
 site = site.replace(
     f"StreamSnip AI {previous} - Windows stream clipping studio",
     f"StreamSnip AI {VERSION} - Windows stream clipping studio",
-    1,
 )
 site = site.replace(
     f"<title>StreamSnip AI {previous} |",
     f"<title>StreamSnip AI {VERSION} |",
-    1,
-)
-site = site.replace(f"VERSION {previous}", f"VERSION {VERSION}", 1)
-site = site.replace(
-    f"STREAMSNIP AI / {previous}",
-    f"STREAMSNIP AI / {VERSION}",
-    1,
 )
 site = site.replace(
     f"Get StreamSnip AI {previous} for Windows",
     f"Get StreamSnip AI {VERSION} for Windows",
-    1,
 )
-
 readme_path.write_text(readme, encoding="utf-8")
 site_path.write_text(site, encoding="utf-8")
 print(f"Updated current release labels: {previous} -> {VERSION}")

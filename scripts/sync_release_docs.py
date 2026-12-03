@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Sync release version labels in README and the GitHub Pages landing page.
+"""Sync only current-release labels in README and the GitHub Pages landing page.
 
-The release changelog remains authored with each release; this script only
-updates version labels so it never invents feature descriptions.
+Historical release notes and feature cards are deliberately left unchanged.
 """
 from __future__ import annotations
 
@@ -27,8 +26,30 @@ if previous == VERSION:
     raise SystemExit(0)
 
 site = site_path.read_text(encoding="utf-8")
-readme = readme.replace(previous, VERSION)
-site = site.replace(previous, VERSION)
+readme = readme.replace(
+    f"**Current release: {previous}**",
+    f"**Current release: {VERSION}**",
+    1,
+).replace(
+    f"### What's new in {previous}",
+    f"### What's new in {VERSION}",
+    1,
+)
+
+# Update only page-wide current-version labels. Keep dated feature-card labels
+# intact so a future release does not rewrite the history of this release.
+site_patterns = [
+    (f"StreamSnip AI {previous} discovers", f"StreamSnip AI {VERSION} discovers"),
+    (f"StreamSnip AI {previous} - Windows stream clipping studio", f"StreamSnip AI {VERSION} - Windows stream clipping studio"),
+    (f"<title>StreamSnip AI {previous} |", f"<title>StreamSnip AI {VERSION} |"),
+    (f"VERSION {previous}", f"VERSION {VERSION}"),
+    (f"STREAMSNIP AI / {previous}", f"STREAMSNIP AI / {VERSION}"),
+    (f"StreamSnip AI {previous} release highlights", f"StreamSnip AI {VERSION} release highlights"),
+    (f"Get StreamSnip AI {previous} for Windows", f"Get StreamSnip AI {VERSION} for Windows"),
+]
+for old, new in site_patterns:
+    site = site.replace(old, new)
+
 readme_path.write_text(readme, encoding="utf-8")
 site_path.write_text(site, encoding="utf-8")
-print(f"Updated README.md and docs/index.html: {previous} -> {VERSION}")
+print(f"Updated current-release labels: {previous} -> {VERSION}")

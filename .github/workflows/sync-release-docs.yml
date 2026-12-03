@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: release-docs-${{ github.event.release.tag_name }}
@@ -38,3 +39,7 @@ jobs:
           git add README.md docs/index.html
           git commit -m "docs: sync release version ${{ github.event.release.tag_name }}"
           git push origin HEAD:master
+      - name: Trigger GitHub Pages deployment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run deploy-site.yml --ref master

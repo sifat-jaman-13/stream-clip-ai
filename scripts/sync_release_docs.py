@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Sync current release labels in README and the landing page.
 
-Release-specific feature descriptions are maintained with CHANGELOG.md and
-reviewed in the release PR; this script only updates version labels and links.
+Feature descriptions remain authored and reviewed with each release. This
+script updates only the version labels that identify the currently installed
+release; historical release notes are left intact.
 """
 from __future__ import annotations
 
@@ -18,37 +19,29 @@ if not re.fullmatch(r"\d+\.\d+\.\d+", VERSION):
 readme_path = ROOT / "README.md"
 site_path = ROOT / "docs" / "index.html"
 readme = readme_path.read_text(encoding="utf-8")
-match = re.search(r"\*\*Current release: (\d+\.\d+\.\d+)\*\*", readme)
-if not match:
-    raise SystemExit("Could not find the current release version in README.md")
-previous = match.group(1)
-if previous == VERSION:
-    print(f"Documentation already shows {VERSION}")
-    raise SystemExit(0)
-
-readme = readme.replace(
-    f"**Current release: {previous}**",
-    f"**Current release: {VERSION}**",
-    1,
-)
 site = site_path.read_text(encoding="utf-8")
-site = site.replace(f"VERSION {previous}", f"VERSION {VERSION}")
-site = site.replace(
-    f"STREAMSNIP AI / {previous}",
-    f"STREAMSNIP AI / {VERSION}",
+
+readme_match = re.search(r"\*\*Current release: (\d+\.\d+\.\d+)\*\*", readme)
+if not readme_match:
+    raise SystemExit("Could not find the current release version in README.md")
+readme = re.sub(
+    r"(\*\*Current release: )\d+\.\d+\.\d+(\*\*)",
+    rf"\g<1>{VERSION}\g<2>",
+    readme,
+    count=1,
 )
-site = site.replace(
-    f"StreamSnip AI {previous} - Windows stream clipping studio",
-    f"StreamSnip AI {VERSION} - Windows stream clipping studio",
+
+# Update only explicit current-version labels. Do not rewrite the historical
+# release summary or changelog references elsewhere on the page.
+patterns = (
+    (r'(<title>StreamSnip AI )\d+\.\d+\.\d+', rf"\g<1>{VERSION}"),
+    (r'(<meta property="og:title" content="StreamSnip AI )\d+\.\d+\.\d+', rf"\g<1>{VERSION}"),
+    (r'(VERSION )\d+\.\d+\.\d+', rf"\g<1>{VERSION}"),
+    (r'(Install StreamSnip AI <em>)\d+\.\d+\.\d+(</em>)', rf"\g<1>{VERSION}\g<2>"),
 )
-site = site.replace(
-    f"<title>StreamSnip AI {previous} |",
-    f"<title>StreamSnip AI {VERSION} |",
-)
-site = site.replace(
-    f"Get StreamSnip AI {previous} for Windows",
-    f"Get StreamSnip AI {VERSION} for Windows",
-)
+for pattern, replacement in patterns:
+    site = re.sub(pattern, replacement, site, count=1)
+
 readme_path.write_text(readme, encoding="utf-8")
 site_path.write_text(site, encoding="utf-8")
-print(f"Updated current release labels: {previous} -> {VERSION}")
+print(f"README and website current-version labels are now {VERSION}")

@@ -22,10 +22,13 @@ StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.36** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+**Current release: 4.3.39** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
 
-### What's new in 4.3.36
+### What's new in 4.3.39
 
+- **Reliable speech-model bootstrap (4.3.39):** setup disables Hugging Face Xet transfers only while bootstrapping speech models, uses the standard HTTPS download path, then restores any pre-existing `HF_HUB_DISABLE_XET` setting. Model integrity checks remain enabled; an incomplete or missing model still fails setup clearly.
+- **Python 3.15 installer compatibility (4.3.37):** optional ONNX Runtime/VAD dependency resolution no longer blocks setup on Python versions without a compatible wheel.
+- **NVIDIA CUDA setup recovery (4.3.38):** a missing optional NVIDIA Python namespace no longer aborts CUDA setup; the installer probes and installs the compatible CUDA 12/cuDNN 9 runtime path when supported.
 - **Gemini model discovery is live:** AI Setup fetches the current models exposed by the saved Gemini API key and lists every model advertising `generateContent`; it no longer relies on a short hard-coded menu.
 - **Gemini fallback exhausts the API catalog:** the last successful model stays first while it remains listed by the key. A model-level quota response moves to the next listed model, and temporary service failures receive their retry attempts.
 - **Provider failure stops live processing safely:** when Gemini and configured fallbacks such as Ollama cannot analyze a segment, StreamSnip stops that creator's capture, shows instructions to start Ollama/change provider or API key/retry, skips already queued segments, and preserves every unprocessed source recording instead of making a false no-clip decision. Other creators continue independently.

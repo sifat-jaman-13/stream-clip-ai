@@ -7,13 +7,14 @@
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
   <meta name="theme-color" content="#0f0f0f" id="theme-color-meta">
-  <meta name="description" content="StreamSnip AI is a local-first Windows stream clipping studio for Twitch and YouTube. Capture, transcribe locally, score transcript moments, render and review clips.">
+  <meta name="description" content="StreamSnip AI is a local-first Windows clipping studio for Twitch and YouTube. Capture, transcribe locally, score transcript moments, and create context-aware clip metadata.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="StreamSnip AI 4.3.39 - Windows stream clipping studio">
-  <meta property="og:description" content="Capture up to ten Twitch and YouTube sources, transcribe on your PC, score transcript moments, render captioned clips, and publish reviewed posts through Zernio.">
-  <meta property="og:url" content="https://sifat-jaman-13.github.io/stream-clip-ai/">
-  <meta property="og:image" content="https://sifat-jaman-13.github.io/stream-clip-ai/assets/streamsnipai-social-card.png">
-  <meta name="twitter:image" content="https://sifat-jaman-13.github.io/stream-clip-ai/assets/streamsnipai-social-card.png">
+  <meta property="og:description" content="Capture up to ten Twitch and YouTube sources, transcribe on your PC, score transcript moments, generate context-aware titles and descriptions, and review clips before publishing.">
+  <link rel="canonical" href="https://ai.unholyzero.tech/">
+  <meta property="og:url" content="https://ai.unholyzero.tech/">
+  <meta property="og:image" content="https://ai.unholyzero.tech/assets/streamsnipai-social-card.png">
+  <meta name="twitter:image" content="https://ai.unholyzero.tech/assets/streamsnipai-social-card.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/streamsnipai-mark.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -275,12 +276,12 @@
       <div class="section-shell">
         <div class="section-heading">
           <div><span class="eyebrow">AI AND REVIEW CONTROLS</span><h2>AI assists the edit. <em>You approve the result.</em></h2></div>
-          <p>StreamSnip keeps provider failures, weak candidates and metadata that needs attention distinct from successful processing.</p>
+          <p>Scoring and copywriting are separate Gemini tasks. Each request identifies its purpose, evidence, context and expected output, so the model knows exactly what decision or writing task it is performing.</p>
         </div>
         <div class="detail-grid">
           <article class="detail-item"><h3>One AI setup for every source</h3><p>Configure the AI provider, model and key once. The same settings apply to every creator and local VOD. Creator profiles store visual framing and caption appearance only.</p></article>
-          <article class="detail-item"><h3>Transcript-based scoring</h3><p>The default score threshold is 80/100. The model evaluates hook, cold-viewer clarity, entertainment, payoff and social potential from transcript text. It does not judge silent visual events or inspect video frames.</p></article>
-          <article class="detail-item"><h3>Grounded post copy</h3><p>Gemini retries full title-and-description generation three times, then title-only twice. If those attempts fail, selected hook words become the title and the description defaults to #clip #reels #shorts.</p></article>
+          <article class="detail-item"><h3>Task-scoped highlight scoring</h3><p>Gemini receives a dedicated transcript-scoring task: find candidate moments, assign calibrated editorial scores and explain the evidence. It is not asked to write titles or descriptions, and it cannot inspect video frames.</p></article>
+          <article class="detail-item"><h3>Context-aware post copy</h3><p>For the selected moment, Gemini receives the clip transcript, nearby speech before and after it, source timestamps, creator attribution, score and selection reason. The clip speech is not duplicated in the surrounding context; retries retain the same evidence.</p></article>
           <article class="detail-item"><h3>Provider failures stay visible</h3><p>An AI outage is not treated as a zero score. The affected creator can stop with an actionable error while unprocessed source media is preserved; other creator workers remain independent.</p></article>
         </div>
         <div class="workflow-note"><span class="note-mark">↳</span><strong>Local Hook Words.</strong><span>Phrase matching can help rank moments without a hosted AI key. It does not generate the same kind of title and description as a generative provider.</span></div>
@@ -339,7 +340,7 @@
       <div class="closing-shell">
         <div class="closing-eyebrow"><span class="live-dot"></span> WINDOWS 10 / 11 · 64-BIT</div>
         <h2>Review the clip.<br><em>Then decide where it goes.</em></h2>
-        <p>Download StreamSnip AI 4.3.39, read the setup guide, or inspect the source and release history on GitHub.</p>
+        <p>Download the latest StreamSnip AI Windows installer, read the setup guide, or inspect the source and release history on GitHub.</p>
         <div class="closing-actions"><a class="button button-primary button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest/download/StreamSnipAI-Setup.exe">Download for Windows <span aria-hidden="true">↗</span></a><a class="button button-outline button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest">View release notes</a></div>
       </div>
     </section>

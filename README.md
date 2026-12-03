@@ -10,7 +10,7 @@
   </p>
   <p>
     <a href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"><strong>Download for Windows</strong></a>
-    | <a href="https://sifat-jaman-13.github.io/stream-clip-ai/">Project website</a>
+    | <a href="https://ai.unholyzero.tech/">Project website</a>
     | <a href="docs/USER_GUIDE.md">User guide</a>
     | <a href="https://github.com/sifat-jaman-13/stream-clip-ai/issues">Report a problem</a>
   </p>
@@ -40,6 +40,8 @@ The goal is not to promise viral results or publish everything automatically. Th
 - **Temporary live-source cleanup and render retry:** when enabled, completed temporary Streamlink `seg_*.ts` chunks are cleaned up after processing, including below-score results. Each selected moment gets up to 3 render attempts; after the third failure, the queue moves on. Interrupted processing and user-selected VOD files are preserved.
 - **New app-wide AI Setup section:** configure the AI provider/model/API key and transcription engine/model/language once for the entire app. These settings apply to every saved creator, simultaneous capture, and local VOD; they are no longer creator-specific or located in Live Studio.
 - **Gemini fallback no longer blocks selected clips for missing descriptions:** retry full copy three times, then title-only twice. If both fail, use selected-highlight words as the title and #clip #reels #shorts as the description. A metadata outage alone does not force Manual Review.
+- **Task-aware Gemini prompts:** highlight discovery and editorial scoring use a dedicated scoring prompt; title and description generation use a separate metadata-writing prompt. Each request states its job, evidence limits, and expected output so Gemini does not confuse scoring with copywriting.
+- **Clip context without duplicated speech:** metadata generation receives the selected clip transcript as primary evidence, adjacent speech before and after it for setup and payoff, the source-recording start/end offsets, creator attribution, score, and selection reason. The selected speech is not resent inside the surrounding context, reducing redundant prompt tokens without discarding relevant context.
 - **Creator-aware wording:** Gemini is told not to call the streamer “the player”; it uses an explicitly identified transcript name or the configured streamer handle.
 - **Activity log controls:** copy the complete redacted Activity log, download it, or clear it after confirmation. Clearing logs does not delete clips, source recordings, creator profiles, or credentials.
 - **Python 3.15 speech compatibility:** setup can reuse a compatible existing 64-bit Python 3.15 installation. Where Python 3.15 has no compatible ONNX Runtime wheel, only the optional VAD filter (Silero VAD) is omitted; Faster-Whisper transcription, CUDA/CPU inference, capture, and rendering remain available. ONNX Runtime remains required on Python 3.10–3.14.
@@ -130,7 +132,7 @@ The scoring rubric considers:
 
 Shouting, profanity, repeated words, and generic hype do not earn a high score by themselves. Quiet, clever, or story-driven moments can still be strong candidates. The default threshold is **80**, and you can adjust it in Live Studio.
 
-The selected score and editorial reason are supplied to the metadata writer when a generative provider is selected. Built-in Hook Words mode uses its strongest matched phrase as the title and a conservative transcript-based description. Generated copy is checked for relevance and transcript grounding. Gemini has a dedicated recovery path: three full-copy attempts, two title-only attempts, then a hook-word title with #clip #reels #shorts as the description. A Gemini metadata failure by itself does not send an otherwise selected clip to Manual Review. Other provider failures, missing/insufficient transcript context, or copy that cannot be safely grounded may still require manual review. A review marker is a safety state, not a claim that the metadata is ready.
+Highlight discovery and metadata writing are separate Gemini tasks with separate prompts and output expectations. Scoring asks for candidate timestamps, calibrated editorial scores, and evidence-based reasons; it does not ask for titles or descriptions. Once a moment is selected, the metadata writer is explicitly told not to score or select it again. Its context package keeps the selected clip transcript primary and adds surrounding speech from before and after the clip, the source-recording start/end offsets, creator attribution, the selected score, and the editorial reason. The selected speech is excluded from the adjacent-context text so it is not billed twice, while setup and payoff remain available. Prompts require transcript-grounded claims and prohibit pretending to inspect visuals or infer an event that the speech does not establish. Built-in Hook Words mode uses its strongest matched phrase as the title and a conservative transcript-based description. Generated copy is checked for relevance and transcript grounding. Gemini has a dedicated recovery path: three full-copy attempts, two title-only attempts, then a hook-word title with #clip #reels #shorts as the description. The same clip context is preserved through full-copy, correction, and title-only retries. A Gemini metadata failure by itself does not send an otherwise selected clip to Manual Review. Other provider failures, missing/insufficient transcript context, or copy that cannot be safely grounded may still require manual review. A review marker is a safety state, not a claim that the metadata is ready.
 
 ## Install on Windows
 
@@ -291,7 +293,7 @@ The installer build compiles the React/Vite interface, packages the pywebview de
 
 ## Project links
 
-- [Project website](https://sifat-jaman-13.github.io/stream-clip-ai/)
+- [Project website](https://ai.unholyzero.tech/)
 - [Latest release and installer](https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest)
 - [Complete user guide](docs/USER_GUIDE.md)
 - [Product overview](PRODUCT.md)

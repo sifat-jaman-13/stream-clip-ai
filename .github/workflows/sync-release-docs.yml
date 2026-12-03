@@ -1,0 +1,40 @@
+name: Sync release documentation
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-docs-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  sync-version:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.x"
+      - name: Sync release version labels
+        env:
+          RELEASE_VERSION: ${{ github.event.release.tag_name }}
+        run: python scripts/sync_release_docs.py
+      - name: Commit documentation updates
+        run: |
+          if git diff --quiet; then
+            echo "Release version labels are already current."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md docs/index.html
+          git commit -m "docs: sync release version ${{ github.event.release.tag_name }}"
+          git push origin HEAD:master

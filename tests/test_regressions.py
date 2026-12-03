@@ -1343,6 +1343,7 @@ class RegressionTests(unittest.TestCase):
         )
         engine.get_model.assert_called_once_with("distil-large-v3")
         self.assertFalse(model.transcribe.call_args.kwargs["vad_filter"])
+        self.assertFalse(model.transcribe.call_args.kwargs["condition_on_previous_text"])
         self.assertEqual(model.transcribe.call_args.kwargs["beam_size"], 5)
 
     def test_creator_target_identity_normalizes_twitch_and_youtube_variants(self):
@@ -3278,6 +3279,7 @@ class RegressionTests(unittest.TestCase):
             result = engine.transcribe("synthetic.wav")
         self.assertEqual(result, [(0.2, 0.8, "hello")])
         self.assertFalse(model.transcribe.call_args.kwargs["vad_filter"])
+        self.assertFalse(model.transcribe.call_args.kwargs["condition_on_previous_text"])
 
     def test_clip_duration_is_capped_at_sixty_seconds(self):
         engine = autoclip.Engine(

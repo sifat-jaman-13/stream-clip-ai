@@ -909,7 +909,10 @@ def _generate_valid_copy(transcript, creator_credit, config, log, provider_label
             response = _provider_response(prompt, config, log=log)
         except AIProviderError as exc:
             last_error = exc
-            if provider != "gemini" or generation_attempt + 1 >= max_generations:
+            # A quota/rate-limit response is account-level exhaustion, not a
+            # quality failure. Do not replay the full-copy loop across every
+            # discovered model after the provider has explicitly rejected quota.
+            if exc.quota or provider != "gemini" or generation_attempt + 1 >= max_generations:
                 raise
             correction = str(exc)
             generation_attempt += 1

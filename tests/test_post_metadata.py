@@ -67,6 +67,28 @@ class PostMetadataTests(unittest.TestCase):
         self.assertEqual(result["description"], "#clip #reels #shorts")
         self.assertFalse(result["needs_review"])
 
+    def test_gemini_quota_stops_expanded_quality_retry_loop(self):
+        calls = []
+        quota = post_metadata.AIProviderError("HTTP 429 quota exceeded", quota=True)
+
+        def provider(prompt, config, log=None):
+            calls.append(prompt)
+            if len(calls) == 1:
+                config["_gemini_copy_models"] = [f"model-{index}" for index in range(49)]
+                return {"title": "Too Short", "_gemini_model": "gemini-3.1-flash-lite"}
+            raise quota
+
+        with patch.object(post_metadata, "_provider_response", side_effect=provider):
+            result = post_metadata.generate_social_copy(
+                self.transcript, "@ohnepixel",
+                {"provider": "gemini", "gemini_api_key": "test", "gemini_model": "gemini-3.1-flash-lite"},
+            )
+
+        self.assertEqual(len(calls), 4)
+        self.assertIn("DESCRIPTION AND HASHTAGS ARE NOT REQUIRED", calls[2])
+        self.assertIn("DESCRIPTION AND HASHTAGS ARE NOT REQUIRED", calls[3])
+        self.assertEqual(result["description"], "#clip #reels #shorts")
+
     def test_generic_player_reference_uses_transcript_name_or_creator_handle(self):
         self.assertEqual(
             post_metadata._replace_generic_player_reference(

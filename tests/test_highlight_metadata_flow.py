@@ -86,9 +86,10 @@ class HighlightContextFlowTests(unittest.TestCase):
         self.assertTrue(result["description"])
 
     def test_find_peaks_retains_reason_for_the_selected_scored_moment(self):
+        events = []
         engine = autoclip.Engine(
             autoclip.clean_cfg({"compute_device": "cpu", "clips_per_chunk": 0, "min_score": 70}),
-            lambda *_: None,
+            lambda *_args: events.append(_args[-1]),
         )
         engine.rms_per_second = lambda _path: autoclip.np.ones(120)
         reason = "A sudden reversal followed by a shocked reaction creates a strong payoff."
@@ -99,6 +100,7 @@ class HighlightContextFlowTests(unittest.TestCase):
         self.assertEqual(duration, 120)
         self.assertIn((35, 95.0), picks)
         self.assertEqual(engine.ai_highlight_reasons[35], reason)
+        self.assertTrue(any(f"candidate 00:35 (35s): 95.0/100 | {reason}" in event for event in events))
 
 
     def test_renderer_falls_back_to_review_copy_when_ai_provider_is_unconfigured(self):

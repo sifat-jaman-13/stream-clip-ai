@@ -3653,6 +3653,18 @@ def capture_disk_space_ok(path, log=lambda _message: None, warned=False):
     return True, warned
 
 
+def _apply_local_rank_adjustment(ai_scores, local_scores, min_score=0.0):
+    """Apply a small local-signal tie-break without overriding AI editorial judgment."""
+    ai_scores = np.asarray(ai_scores, dtype=float)
+    local_scores = np.asarray(local_scores, dtype=float)
+    if ai_scores.shape != local_scores.shape:
+        raise ValueError("AI and local score arrays must have the same shape")
+    # Local signals may move ranking by at most two points in either direction.
+    # This is intentionally too small to reverse a meaningful AI score gap.
+    adjustment = np.clip(local_scores - 50.0, -4.0, 4.0) * 0.5
+    return np.clip(ai_scores + adjustment, float(min_score), 100.0)
+
+
 class Engine:
     def __init__(self, cfg, emit):
         self.cfg, self.emit = cfg, emit
@@ -3963,6 +3975,7 @@ class Engine:
                 model = self.get_model(self.cfg["model"])
                 segments, _ = model.transcribe(
                     src, word_timestamps=True, vad_filter=vad_filter, language=language,
+                    condition_on_previous_text=False,
                 )
                 words = []
                 fallback_word_count = 0
@@ -4187,12 +4200,21 @@ class Engine:
                     score = ai_score
                     rank_score = ai_score.copy()
                     ai_candidates = ai_score > 0
-                    local_signal = np.clip(local_score - 50.0, -20.0, 20.0) * 0.5
-                    rank_score[ai_candidates] = np.clip(
-                        ai_score[ai_candidates] + local_signal[ai_candidates],
-                        float(self.cfg["min_score"]), 100.0,
+                    rank_score[ai_candidates] = _apply_local_rank_adjustment(
+                        ai_score[ai_candidates], local_score[ai_candidates],
+                        min_score=float(self.cfg["min_score"]),
                     )
                     self.ai_strict_no_clip = True
+                    for candidate in ai_picks:
+                        candidate_second, candidate_score = candidate[:2]
+                        candidate_reason = str(candidate[2]).strip() if len(candidate) > 2 else ""
+                        candidate_second = max(0, int(candidate_second))
+                        timestamp = f"{candidate_second // 60:02d}:{candidate_second % 60:02d}"
+                        explanation = f" | {candidate_reason}" if candidate_reason else ""
+                        self.log(
+                            f"{mode} candidate {timestamp} ({candidate_second}s): "
+                            f"{float(candidate_score):.1f}/100{explanation}"
+                        )
                     self.log(f"{mode} returned {len(ai_picks)} transcript highlights; applying its 0–100 scores with a bounded local hook/audio adjustment.")
                 else:
                     self.ai_strict_no_clip = True

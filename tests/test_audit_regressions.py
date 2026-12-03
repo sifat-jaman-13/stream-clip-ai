@@ -11,6 +11,12 @@ import autoclip
 
 
 class AuditRegressionTests(unittest.TestCase):
+    def test_ai_editorial_score_cannot_be_overturned_by_local_audio(self):
+        adjusted = autoclip._apply_local_rank_adjustment(
+            [84.0, 85.0, 90.0], [100.0, 0.0, 100.0], min_score=80.0,
+        )
+        self.assertEqual(adjusted.tolist(), [86.0, 83.0, 92.0])
+
     def test_settings_version_corruption_falls_back_to_legacy_migration(self):
         raw = {"min_score": 3, "_settings_version": "not-a-number"}
         writes = []
@@ -54,6 +60,13 @@ class AuditRegressionTests(unittest.TestCase):
             self.assertEqual(len(aliases), 9)
             self.assertEqual(len(ai_highlights._GEMINI_CACHE_IDS), 8)
             self.assertEqual(len(set(aliases)), 9)
+
+    def test_highlight_prompt_requires_transcript_evidence_for_reaction_causes(self):
+        prompt = ai_highlights._prompt([(0, 1, "oh my god"), (2, 3, "where are you")], 60)
+        self.assertIn("Never infer the cause of a reaction", prompt)
+        self.assertIn("do not call a reaction a jump scare", prompt)
+        self.assertIn("Every reason must be directly supported", prompt)
+        self.assertIn("if context is missing, say so and lower the score", prompt)
 
     def test_select_moments_does_not_mutate_callers_config(self):
         config = {"ai_window_minutes": 3, "custom_api_base": "https://example.com"}

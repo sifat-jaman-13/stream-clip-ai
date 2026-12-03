@@ -22,9 +22,14 @@ StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.36** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+**Current release: 4.3.39** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
 
-### What's new in 4.3.36
+### What's new in 4.3.39
+
+- **Reliable speech-model bootstrap (4.3.39):** setup disables Hugging Face Xet transfers only while bootstrapping speech models, uses the standard HTTPS download path, then restores any pre-existing `HF_HUB_DISABLE_XET` setting. Model integrity checks remain enabled; an incomplete or missing model still fails setup clearly.
+- **Python 3.15 installer compatibility (4.3.37):** optional ONNX Runtime/VAD dependency resolution no longer blocks setup on Python versions without a compatible wheel.
+- **NVIDIA CUDA setup recovery (4.3.38):** a missing optional NVIDIA Python namespace no longer aborts CUDA setup; the installer probes and installs the compatible CUDA 12/cuDNN 9 runtime path when supported.
+### Recent product improvements
 
 - **Gemini model discovery is live:** AI Setup fetches the current models exposed by the saved Gemini API key and lists every model advertising `generateContent`; it no longer relies on a short hard-coded menu.
 - **Gemini fallback exhausts the API catalog:** the last successful model stays first while it remains listed by the key. A model-level quota response moves to the next listed model, and temporary service failures receive their retry attempts.
@@ -32,13 +37,12 @@ The goal is not to promise viral results or publish everything automatically. Th
 - **Transcript timing is verified before highlight scoring:** every recognized word must have valid start/end marks. If word-level marks are missing, StreamSnip recovers them from the speech segment bounds; if no valid timing exists, it fails visibly instead of silently losing the transcript.
 - **Live creator monitors recover after restart:** creators you explicitly start are remembered and resumed on the next app launch, including after an unexpected shutdown. Explicitly stopping a creator opts it out; the 10-monitor concurrency limit still applies.
 - **Dashboard timer ticks in real time:** active elapsed-time displays advance every second between backend refreshes.
-- **Automatic source disposal and render retry:** with source cleanup enabled, temporary live TS chunks are deleted after successful clips, no moment meeting the score bar, or after render retries are exhausted. Each selected clip gets up to 3 render attempts; after 3 failures, processing continues to the next moment. Interrupted processing keeps the source.
-- **Processed live-source cleanup:** delete temporary Streamlink `seg_*.ts` chunks when their processing finishes, including below-score results and after all render retries are exhausted. Interrupted chunks remain available.
+- **Temporary live-source cleanup and render retry:** when enabled, completed temporary Streamlink `seg_*.ts` chunks are cleaned up after processing, including below-score results. Each selected moment gets up to 3 render attempts; after the third failure, the queue moves on. Interrupted processing and user-selected VOD files are preserved.
 - **New app-wide AI Setup section:** configure the AI provider/model/API key and transcription engine/model/language once for the entire app. These settings apply to every saved creator, simultaneous capture, and local VOD; they are no longer creator-specific or located in Live Studio.
 - **Gemini fallback no longer blocks selected clips for missing descriptions:** retry full copy three times, then title-only twice. If both fail, use selected-highlight words as the title and #clip #reels #shorts as the description. A metadata outage alone does not force Manual Review.
 - **Creator-aware wording:** Gemini is told not to call the streamer “the player”; it uses an explicitly identified transcript name or the configured streamer handle.
 - **Activity log controls:** copy the complete redacted Activity log, download it, or clear it after confirmation. Clearing logs does not delete clips, source recordings, creator profiles, or credentials.
-- **Optional speech VAD dependency:** supported Python runtimes install CPU ONNX Runtime so Faster-Whisper can use its optional VAD filter. If Python 3.15 cannot resolve an ONNX Runtime wheel, setup chooses another compatible installed interpreter or installs an app-local embedded Python 3.14.10 runtime without changing Windows Python registrations. This is separate from CUDA and does not replace the GPU transcription runtime.
+- **Python 3.15 speech compatibility:** setup can reuse a compatible existing 64-bit Python 3.15 installation. Where Python 3.15 has no compatible ONNX Runtime wheel, only the optional VAD filter (Silero VAD) is omitted; Faster-Whisper transcription, CUDA/CPU inference, capture, and rendering remain available. ONNX Runtime remains required on Python 3.10–3.14.
 
 The native desktop shell runs as a single app instance, opens one embedded WebView2 window (not a separate browser), and uses the same local `Library` database for saved creators, clips, accounts, and schedules. Launching it again focuses the existing window. The WebView bridge exposes only its close action; **Quit** (without a blocking confirmation dialog) and the Windows **X** request backend shutdown asynchronously. The shell exits when the backend stops and force-terminates its process tree after a bounded grace period if cleanup hangs.
 
@@ -91,7 +95,7 @@ The scoring model reads transcript text; it does **not** inspect the video frame
 | Captions | Configure subtitle mode, animation, font, colour, placement, creator credit, and tag per creator |
 | Clip Library | Preview, inspect, edit metadata, download, open the shared output folder, and bulk-manage rendered clips |
 | Scheduled | Track Zernio-confirmed scheduled posts and completed publishing history, displayed in the device's local time |
-| Publisher | Connect up to five Zernio API-key slots, discover accounts, choose publishing destinations, and schedule from verified internet time in the PC's regional timezone |
+| Publisher | Connect Zernio, discover supported Facebook/Instagram/YouTube accounts, review destination settings, and post or schedule clips using verified internet time |
 | AI Setup | Configure one application-wide AI provider/model and one application-wide transcription engine/model/language for every creator and local video |
 | Settings | Manage workspace appearance, shared media folders, and general application housekeeping |
 | Hype words | Edit local scoring phrases; these phrases affect ranking only and are not inserted into captions or post copy |
@@ -154,8 +158,9 @@ Write-Host "SHA-256 verified: $actual"
 
 - Supported platform: Windows 10/11, 64-bit.
 - You do not need to install Python or FFmpeg globally. Setup prepares an isolated application runtime and reuses compatible components when possible.
-- Setup can reuse a compatible 64-bit Python installation, including Python 3.15. If no installed Python passes the dependency checks, it installs a private Python 3.14.10 runtime for the app.
-- On Python 3.15, setup uses Faster-Whisper 1.2.1 through a compatibility path and omits its optional ONNX Runtime-backed VAD dependency.
+- Setup reuses a compatible 64-bit Python installation when its dependency checks pass. If no installed interpreter is compatible, it installs a private Python 3.14.10 runtime without changing Windows Python registrations or the global `PATH`.
+- Python 3.15 can run Faster-Whisper without the optional ONNX Runtime-backed Silero VAD filter when no compatible ONNX Runtime wheel exists. Transcription remains available.
+- Installer speech-model bootstrap uses standard Hugging Face HTTPS downloads to avoid stalled Xet transfers. The installer restores any pre-existing `HF_HUB_DISABLE_XET` value and verifies downloaded model files.
 - Internet access is required when setup needs to download packages, FFmpeg components, or speech-model files. Model downloads may also occur on first use.
 - The installer is currently unsigned. Windows SmartScreen may show a publisher warning. Only continue if the installer came from the official GitHub release and its SHA-256 matches.
 
@@ -192,7 +197,7 @@ StreamSnip AI uses your own Zernio integration for social publishing. The curren
 
 You can publish a ready clip immediately with **Post**, schedule it with **Schedule**, or use **Auto schedule** for the ready queue. Scheduled times start from internet time read from two independent HTTPS Date headers (Cloudflare and Google), then add the configured queue interval. The result is sent to Zernio as local wall time with the device's IANA regional timezone (for example, `Asia/Dhaka`). If only one time source responds, it is used; if neither responds or both differ by more than five seconds, scheduling stops with an error rather than silently using an inaccurate PC clock. All selected accounts for one clip receive the same instant; a safe retry preserves the original time and timezone. Keep Windows regional settings correct. Optional auto-posting can submit eligible clips after processing when enabled. Review-marked clips are blocked until their metadata is approved.
 
-A clip moves to **Scheduled** only after Zernio confirms that a destination accepted the scheduled post. Completed posts are shown with **Posted** status. Failed or pending submissions are not reported as successful. Account availability, upload limits, API quotas, and delivery errors are controlled by Zernio and the destination platforms. Five API-key slots do not necessarily mean five separate quotas or workspaces.
+A clip moves to **Scheduled** only after Zernio confirms that a destination accepted the scheduled post. Completed posts are shown with **Posted** status. Failed or pending submissions are not reported as successful. Account availability, upload limits, API quotas, and delivery errors are controlled by Zernio and the destination platforms. Zernio and the connected platforms control account availability and quotas. Different API keys may still belong to the same Zernio workspace and share its usage allowance.
 
 Always inspect the video, title, description, and destination before publishing. A successful API submission does not guarantee reach or engagement.
 
@@ -217,7 +222,7 @@ The installed app stores its data under:
 
 All rendered clips use the shared `Library\out` folder; all live source recordings use the shared `Library\src` folder. Creator profiles are settings records, not media folders. The app provides folder controls for both shared locations; Settings also exposes the source-recordings folder and the option to delete temporary live chunks after processing. A VOD selected from another location is processed in place and is not moved automatically.
 
-When temporary-live-chunk cleanup is enabled, a Streamlink seg_*.ts source is deleted only after at least one non-empty rendered MP4 has been verified. If no highlight meets the selection threshold, or every render fails, the .ts source is retained for retry. User-selected VOD files and non-Streamlink .ts files are not auto-deleted. Back up any source you need to retain. Use the app's shared-folder controls rather than relying on a creator-specific media path.
+When temporary-live-chunk cleanup is enabled, completed Streamlink `seg_*.ts` chunks are eligible for deletion after processing, including chunks where no moment meets the score threshold. Each selected moment is rendered up to three times; after the third failure the queue continues. Interrupted processing, user-selected VOD files, and non-Streamlink `.ts` files are preserved. Back up any source you need to retain. Use the app's shared-folder controls rather than relying on a creator-specific media path.
 
 ## Privacy and security
 

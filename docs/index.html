@@ -7,10 +7,10 @@
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
   <meta name="theme-color" content="#0f0f0f" id="theme-color-meta">
-  <meta name="description" content="StreamSnip AI 4.3.36 discovers Gemini text-generation models from your API key, exhausts model fallbacks safely, preserves recordings when AI analysis fails, and clips Twitch and YouTube streams locally.">
+  <meta name="description" content="StreamSnip AI is a local-first Windows stream clipping studio for Twitch and YouTube. Capture, transcribe locally, score transcript moments, render and review clips.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="StreamSnip AI 4.3.36 - Windows stream clipping studio">
-  <meta property="og:description" content="Capture up to ten Twitch and YouTube sources, resume saved creator monitors after restart, watch the Dashboard timer tick every second, and automatically clean processed live chunks.">
+  <meta property="og:title" content="StreamSnip AI 4.3.39 - Windows stream clipping studio">
+  <meta property="og:description" content="Capture up to ten Twitch and YouTube sources, transcribe on your PC, score transcript moments, render captioned clips, and publish reviewed posts through Zernio.">
   <meta property="og:url" content="https://sifat-jaman-13.github.io/stream-clip-ai/">
   <meta property="og:image" content="https://sifat-jaman-13.github.io/stream-clip-ai/assets/streamsnipai-social-card.png">
   <meta name="twitter:image" content="https://sifat-jaman-13.github.io/stream-clip-ai/assets/streamsnipai-social-card.png">
@@ -32,7 +32,7 @@
       document.documentElement.dataset.theme = choice === "system" ? (systemDark ? "studio-dark" : "studio-light") : choice;
     })();
   </script>
-  <title>StreamSnip AI 4.3.36 | Windows AI Stream Clipping Studio</title>
+  <title>StreamSnip AI 4.3.39 | Windows AI Stream Clipping Studio</title>
   <link rel="stylesheet" href="assets/site.css">
   <script src="assets/site.js" defer></script>
 </head>
@@ -49,10 +49,10 @@
 
       <nav class="primary-nav" aria-label="Main navigation">
         <a href="#workflow">Workflow</a>
-        <a href="#latest-release">Latest fixes</a>
-        <a href="#setup-details">How it works</a>
-        <a href="#studio">The studio</a>
-        <a href="#local-first">Local-first</a>
+        <a href="#latest-release">Release updates</a>
+        <a href="#setup-details">AI and review</a>
+        <a href="#studio">Product</a>
+        <a href="#local-first">Local processing</a>
         <a href="#publishing">Publishing</a>
         <a href="https://github.com/sifat-jaman-13/stream-clip-ai/blob/master/docs/USER_GUIDE.md">User guide</a>
       </nav>
@@ -74,7 +74,7 @@
               <div><span class="eyebrow">PERSONALISE</span><h2>Choose a theme</h2></div>
               <span class="appearance-count">12 PALETTES</span>
             </div>
-            <p class="appearance-hint">Studio Dark is the default. Choose any of the 12 palettes; your choice is saved on this device and applies across the native desktop workspace.</p>
+            <p class="appearance-hint">Studio Dark is the default. Choose any of the 12 palettes; your choice is saved in this browser. The website theme does not change the desktop app setting.</p>
             <div class="theme-list" role="group" aria-label="Website color themes">
               <button class="theme-option" type="button" data-theme-choice="system" aria-pressed="false">
                 <span class="theme-swatches theme-system"><i></i><i></i><i></i><i></i></span>
@@ -129,7 +129,7 @@
                 <span class="theme-option-copy"><strong>Slate Studio</strong><small>Cool graphite · steel blue</small></span><span class="theme-check" aria-hidden="true">✓</span>
               </button>
             </div>
-            <div class="appearance-footer"><span>Theme preference is saved on this device.</span><button type="button" id="reset-theme">Reset to Studio Dark</button></div>
+            <div class="appearance-footer"><span>Website theme is saved in this browser.</span><button type="button" id="reset-theme">Reset to Studio Dark</button></div>
           </div>
         </details>
 
@@ -140,7 +140,7 @@
       </div>
     </div>
     <nav class="mobile-menu" id="mobile-menu" hidden aria-label="Mobile navigation">
-      <a href="#workflow">Workflow</a><a href="#latest-release">Latest fixes</a><a href="#setup-details">How it works</a><a href="#studio">The studio</a><a href="#local-first">Local-first</a><a href="#publishing">Publishing</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai/blob/master/docs/USER_GUIDE.md">User guide</a>
+      <a href="#workflow">Workflow</a><a href="#latest-release">4.3.39</a><a href="#setup-details">AI and review</a><a href="#studio">Product</a><a href="#local-first">Local processing</a><a href="#publishing">Publishing</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai/blob/master/docs/USER_GUIDE.md">User guide</a>
       <a href="https://github.com/sifat-jaman-13/stream-clip-ai" target="_blank" rel="noreferrer">Source code ↗</a>
       <a class="mobile-download" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest/download/StreamSnipAI-Setup.exe">Download for Windows ↗</a>
     </nav>
@@ -150,195 +150,203 @@
     <section class="hero" id="top" data-enter>
       <div class="hero-shell">
         <div class="hero-copy">
-          <div class="hero-kicker"><span class="live-dot"></span><span>NATIVE WINDOWS CREATOR STUDIO</span><span class="kicker-rule"></span><span>VERSION 4.3.36</span></div>
-          <h1>Turn live streams into <span>finished clips.</span></h1>
-          <p class="hero-lede">Capture Twitch and YouTube, transcribe locally, and let AI find promising moments. Render captioned shorts, review the title and description, then choose where each clip goes. Live capture uses a five-minute minimum; long local VODs are checkpointed in temporary stream-copy chunks while the original file stays untouched.</p>
+          <div class="hero-kicker"><span class="live-dot"></span><span>WINDOWS 10 / 11 · 64-BIT</span><span class="kicker-rule"></span><span>VERSION 4.3.39</span></div>
+          <h1>Windows stream clipping studio <span>for Twitch and YouTube.</span></h1>
+          <p class="hero-lede">Capture live streams or VODs, transcribe speech on your PC, score moments with AI, and review every clip before publishing.</p>
           <div class="hero-actions">
             <a class="button button-primary button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest/download/StreamSnipAI-Setup.exe">Download for Windows <span aria-hidden="true">↗</span></a>
-            <a class="button button-quiet button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai">Explore the source <span aria-hidden="true">→</span></a>
+            <a class="button button-quiet button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai/blob/master/docs/USER_GUIDE.md">Read the user guide</a>
           </div>
-          <div class="hero-proof" aria-label="Product details">
-            <span><i class="proof-icon">01</i> Twitch + YouTube</span>
-            <span><i class="proof-icon">02</i> Windows 10 / 11</span>
-            <span><i class="proof-icon">03</i> 5-minute minimum capture</span>
-            <span><i class="proof-icon">04</i> One native app window</span>
+          <div class="hero-proof" aria-label="Product facts">
+            <span><i class="proof-icon">10</i> Live sources at once</span>
+            <span><i class="proof-icon">05</i> Minute minimum chunk</span>
+            <span><i class="proof-icon">PC</i> Local transcription and rendering</span>
+            <span><i class="proof-icon">AI</i> Review before publishing</span>
           </div>
         </div>
-
         <div class="product-stage">
-          <div class="product-stage-label"><span>01 / NATIVE DESKTOP APP</span><span>STREAMSNIP AI / 4.3.36</span></div>
+          <div class="product-stage-label"><span>THE STREAMSNIP DESKTOP APP</span><span>STUDIO DASHBOARD</span></div>
           <div class="stage-glow" aria-hidden="true"></div>
           <figure class="app-window product-motion">
-            <img src="assets/product/dashboard.png" width="1600" height="1000" alt="StreamSnip AI Studio dashboard with session metrics, capture status, creator activity, and recent clips." fetchpriority="high">
+            <img src="assets/product/dashboard.png" width="1600" height="1000" alt="Real StreamSnip AI Dashboard showing capture status, processing progress, creator activity and recent clips." fetchpriority="high">
           </figure>
         </div>
       </div>
-      <div class="hero-bottom-line"><span>FROM LIVE SOURCE</span><span class="line"></span><span>TO REVIEWED SHORT</span></div>
+      <div class="hero-bottom-line"><span>CAPTURE</span><span class="line"></span><span>TRANSCRIBE</span><span class="line"></span><span>REVIEW</span><span class="line"></span><span>PUBLISH</span></div>
     </section>
 
     <section class="workflow-section section-pad" id="latest-release">
       <div class="section-shell">
         <div class="section-heading">
-          <div><span class="eyebrow">LATEST RELEASE · VERSION 4.3.36</span><h2>Gemini models come from your key.<br><em>Failed analysis keeps its source safe.</em></h2></div>
-          <p>AI Setup now loads every model the Gemini API key exposes for generateContent. If every listed Gemini model and configured fallback fails, StreamSnip stops that creator's live capture, shows how to restore AI availability, skips queued segments, and preserves every unprocessed recording instead of treating the outage as a zero-score result.</p>
+          <div><span class="eyebrow">RECENT INSTALLER UPDATES · 4.3.37–4.3.39</span><h2>Speech-model setup uses <em>standard HTTPS.</em></h2></div>
+          <p>Release 4.3.39 avoids stalled Hugging Face Xet transfers during installer model downloads. Setup temporarily uses standard HTTPS, restores any existing Xet setting, and still verifies every required model.</p>
         </div>
-        <div class="workflow-track" aria-label="StreamSnip AI 4.3.36 release highlights">
-          <article class="workflow-step">
-            <span class="step-number">01</span>
-            <div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 6v5c0 4.8-3 8-7 10-4-2-7-5.2-7-10V6z"/><path d="M8 12h8M12 8v8"/></svg></div>
-            <h3>Gemini model list comes from the API</h3>
-            <p>AI Setup fetches the saved key's paginated model catalog and displays every model advertising generateContent. The most recently successful model stays first while the API continues to list it.</p>
-            <span class="step-tag">LIVE MODEL DISCOVERY</span>
+        <div class="release-track" aria-label="Installer improvements in StreamSnip AI 4.3.37 through 4.3.39">
+          <article class="release-step">
+            <span class="step-number">4.3.39 / DOWNLOADS</span>
+            <h3>Speech-model downloads complete through standard HTTPS</h3>
+            <p>Xet is disabled only during installer model bootstrap. The previous <code>HF_HUB_DISABLE_XET</code> value is restored, and incomplete model files fail verification.</p>
           </article>
-          <article class="workflow-step">
-            <span class="step-number">02</span>
-            <div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="5" rx="1"/><rect x="13" y="10" width="8" height="11" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/></svg></div>
-            <h3>AI outages no longer become zero scores</h3>
-            <p>When Gemini and configured fallback providers fail, analysis stops with actionable Ollama/provider guidance. The live source file is preserved for recovery instead of being deleted as a below-score segment.</p>
-            <span class="step-tag">FAIL-SAFE SOURCE RETENTION</span>
+          <article class="release-step">
+            <span class="step-number">4.3.37 / PYTHON</span>
+            <h3>Python 3.15 can run transcription without optional VAD</h3>
+            <p>When no compatible ONNX Runtime wheel exists, setup omits only the optional Silero VAD filter. Faster-Whisper transcription remains available.</p>
           </article>
-          <article class="workflow-step">
-            <span class="step-number">03</span>
-            <div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h13M4 12h10M4 18h7M18 3l3 3-3 3"/></svg></div>
-            <h3>Activity logs are manageable</h3>
-            <p>Copy or download the redacted Activity history, or clear it after confirmation without deleting clips, source recordings, or saved creator profiles.</p>
-            <span class="step-tag">COPY · DOWNLOAD · CLEAR</span>
-          </article>
-          <article class="workflow-step">
-            <span class="step-number">04</span>
-            <div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></div>
-            <h3>Speech VAD dependency is included</h3>
-            <p>The installer validates ONNX Runtime wheel support before selecting Python. If Python 3.15 cannot install it, setup selects another compatible interpreter or installs app-local Python 3.14.10 so VAD is not silently dropped.</p>
-            <span class="step-tag">ONNX RUNTIME</span>
-          </article>
-          <article class="workflow-step">
-            <span class="step-number">05</span>
-            <div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg></div>
-            <h3>Zernio starts from internet time</h3>
-            <p>Schedule and Auto schedule read current UTC time from Cloudflare and Google HTTPS Date headers, then add the configured queue interval once.</p>
-            <span class="step-tag">TRUSTED TIME</span>
-          </article>
-          <article class="workflow-step">
-            <span class="step-number">06</span>
-            <div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 6v5c0 4.8-3 8-7 10-4-2-7-5.2-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg></div>
-            <h3>Regional time is checked</h3>
-            <p>Zernio receives local wall time and the device's IANA timezone. One verified time source is enough; no source or a disagreement over five seconds blocks scheduling. Retries keep the same instant.</p>
-            <span class="step-tag">SAFE SCHEDULING</span>
+          <article class="release-step">
+            <span class="step-number">4.3.38 / NVIDIA</span>
+            <h3>Clean NVIDIA installs detect missing CUDA wheels</h3>
+            <p>A missing NVIDIA Python namespace no longer breaks setup's probe. Compatible systems can install and verify the CUDA 12 and cuDNN 9 runtime wheels.</p>
           </article>
         </div>
-        <div class="workflow-note"><span class="note-mark">↳</span><strong>Already configured a channel?</strong><span>Choose that same channel again in Live Studio to reload its saved visual profile. Immediate Zernio <strong>Post</strong> is unchanged; the internet-time check applies to scheduled posts.</span></div>
+        <div class="workflow-note"><span class="note-mark">↳</span><strong>Windows 10/11 x64.</strong><span>The installer prepares an isolated app runtime. You do not need to install Python or FFmpeg globally.</span><a href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest">View release notes</a></div>
       </div>
     </section>
 
     <section class="workflow-section section-pad" id="workflow">
       <div class="section-shell">
         <div class="section-heading">
-          <div><span class="eyebrow">ONE CONNECTED WORKFLOW</span><h2>From stream to short.<br><em>Keep every decision yours.</em></h2></div>
-          <p>StreamSnip connects capture, speech, highlight selection and rendering in one desktop workflow. AI helps identify candidates; you decide what becomes a post.</p>
+          <div><span class="eyebrow">THE CLIPPING WORKFLOW</span><h2>From a stream to <em>a reviewed short.</em></h2></div>
+          <p>StreamSnip connects capture, speech transcription, highlight scoring, framing, rendering and review. AI ranks transcript moments; it does not inspect the video frames.</p>
         </div>
         <div class="workflow-track" aria-label="Five stages of the StreamSnip clipping workflow">
-          <article class="workflow-step"><span class="step-number">01</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg></div><h3>Capture</h3><p>Live streams, recorded VODs or local videos.</p><span class="step-tag">SOURCE</span></article>
-          <article class="workflow-step"><span class="step-number">02</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4"/></svg></div><h3>Transcribe</h3><p>Turn speech into timestamped text locally.</p><span class="step-tag">SPEECH</span></article>
-          <article class="workflow-step"><span class="step-number">03</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.4 5.3L20 10.5l-5.6 2.2L12 18l-2.4-5.3L4 10.5l5.6-2.2z"/><path d="m19 16 .8 1.7 1.7.8-1.7.8L19 21l-.8-1.7-1.7-.8 1.7-.8z"/></svg></div><h3>Find moments</h3><p>The selected provider (Gemini by default, Ollama, Hugging Face, or a custom API) scores transcript moments from 0–100 for hook, clarity, entertainment, payoff, and social potential. Built-in Hook Words offers offline phrase-based ranking. The default threshold is 80; scoring does not inspect video frames.</p><span class="step-tag">ANALYSIS</span></article>
-          <article class="workflow-step"><span class="step-number">04</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></div><h3>Frame &amp; render</h3><p>Shape the crop, captions and aspect ratio while preserving source timestamps and correcting early audio.</p><span class="step-tag">EDIT</span></article>
-          <article class="workflow-step"><span class="step-number">05</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4"/><path d="M5 14v5h14v-5"/></svg></div><h3>Review &amp; publish</h3><p>Check the video and metadata before sending.</p><span class="step-tag">DELIVERY</span></article>
+          <article class="workflow-step"><span class="step-number">01 / SOURCE</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg></div><h3>Choose and capture</h3><p>Start up to 10 saved Twitch or YouTube creator monitors, or select a recorded VOD or local video.</p></article>
+          <article class="workflow-step"><span class="step-number">02 / SPEECH</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4"/></svg></div><h3>Transcribe locally</h3><p>Faster-Whisper creates timestamped speech text on your PC. CUDA is used when available; CPU INT8 is the fallback.</p></article>
+          <article class="workflow-step"><span class="step-number">03 / ANALYSIS</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.4 5.3L20 10.5l-5.6 2.2L12 18l-2.4-5.3L4 10.5l5.6-2.2z"/></svg></div><h3>Score candidate moments</h3><p>Gemini by default, Ollama, Hugging Face or a custom API can score transcript moments. Local Hook Words offers phrase-based ranking.</p></article>
+          <article class="workflow-step"><span class="step-number">04 / RENDER</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></div><h3>Frame and render</h3><p>Set facecam and gameplay regions, choose an output ratio, style captions and render with FFmpeg.</p></article>
+          <article class="workflow-step"><span class="step-number">05 / REVIEW</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4"/><path d="M5 14v5h14v-5"/></svg></div><h3>Review and publish</h3><p>Check the MP4 and post copy. Publish or schedule approved clips through connected Zernio destinations.</p></article>
         </div>
-        <div class="workflow-note"><span class="note-mark">&#8618;</span><strong>Five minutes of context. Your final say.</strong><span>Live capture is processed in 5–15 minute chunks (5 minutes minimum). Review video and post copy before publishing; metadata marked for review stays blocked until approved.</span></div>
+        <div class="workflow-note"><span class="note-mark">↳</span><strong>Five minutes of context.</strong><span>Live capture is processed in 5–15 minute chunks, with a five-minute minimum. The default highlight threshold is 80/100.</span></div>
       </div>
     </section>
 
     <section class="studio-section section-pad" id="studio">
       <div class="section-shell">
         <div class="section-heading section-heading-studio">
-          <div><span class="eyebrow">BUILT AROUND THE CREATOR</span><h2>A studio for the<br><em>whole clipping session.</em></h2></div>
-          <p>A Windows studio for multi-source live capture, AI-assisted highlight selection, clip review, and controlled publishing.</p>
+          <div><span class="eyebrow">THE WINDOWS WORKSPACE</span><h2>See the actual <em>StreamSnip studio.</em></h2></div>
+          <p>One native WebView2 window, one local Python engine, and one React interface. These are screenshots from the product, not mockups.</p>
         </div>
-        <div class="capability-grid">
-          <article class="capability capability-wide">
-            <div class="capability-index">01 / CAPTURE</div><div class="capability-visual capture-visual">
-              <div class="source-visual-top"><span>LIVE SOURCE</span><span class="source-status"><i></i> IDLE</span></div>
-              <div class="source-visual-center"><div class="signal-icon"><span></span><span></span><span></span><span></span><span></span></div><strong>Choose a stream.<br>Start on your terms.</strong><p>Capture begins only after you explicitly start it.</p></div>
-              <div class="source-visual-bottom"><span>TWITCH</span><span>YOUTUBE</span><span>LOCAL VIDEO</span></div>
+
+        <div class="workspace-showcase">
+          <article class="workspace-row">
+            <div class="workspace-copy">
+              <span class="workspace-kicker">LIVE STUDIO / CAPTURE</span>
+              <h3>Monitor several creators in one session.</h3>
+              <p>Start and stop up to ten independent Twitch or YouTube captures. Each creator keeps their own framing, output ratio and caption profile. AI and transcription settings stay shared in AI Setup.</p>
+              <ul><li>Saved creator profiles and restart recovery</li><li>Capture, Framing and Captions setup tabs</li><li>Live status and elapsed time on the Dashboard</li></ul>
             </div>
-            <div class="capability-copy"><h3>Capture without losing control.</h3><p>Select up to ten saved Twitch or YouTube creators in Live Studio and start independent captures together. The Dashboard reflects those active creator workers with live status, elapsed time that ticks every second, and aggregate clip/chunk counts. Each capture keeps its saved creator-specific framing and captions; selecting the same channel later restores that profile automatically, including equivalent Twitch/YouTube URL forms. Profiles without custom visual setup use built-in defaults. Start or stop selected sources without interrupting the others. Recorded VOD folders and local videos remain supported. Long VODs are processed in temporary stream-copy checkpoints; completed clips remain if a later chunk fails, and the original VOD is preserved. Each live processing chunk is at least five minutes.</p></div>
+            <figure class="workspace-visual"><img src="assets/product/live-studio.png" alt="StreamSnip AI Live Studio with saved creator selection and capture, framing and captions controls." loading="lazy"></figure>
           </article>
-          <article class="capability">
-            <div class="capability-index">02 / ORGANISE</div><div class="capability-visual folder-visual">
-              <div class="folder-root"><span class="folder-icon">▰</span><strong>Shared Library</strong><small>One app-wide media location</small></div>
-              <div class="folder-branch"><div><span>OUT</span> Rendered clips · Library/out</div><div><span>SRC</span> Live recordings · Library/src</div></div>
-              <div class="folder-root folder-root-second"><span class="folder-icon">▰</span><strong>Creator profiles</strong><small>Settings and attribution</small></div>
+
+          <article class="workspace-row reverse">
+            <div class="workspace-copy">
+              <span class="workspace-kicker">CREATORS / SOURCE LIBRARY</span>
+              <h3>Keep creator settings separate from media storage.</h3>
+              <p>Save Twitch and YouTube profiles, monitor individual sources, and manage recorded-VOD folders. Creator profiles hold visual preferences; the app keeps rendered clips and source recordings in shared Library folders.</p>
+              <ul><li>Creator-specific framing and captions</li><li>Shared <code>Library/src</code> and <code>Library/out</code></li><li>Source recordings remain accessible in the app</li></ul>
             </div>
-            <div class="capability-copy"><h3>Organise creators, share media storage.</h3><p>Creator profiles keep channel-specific framing, output ratio, and caption appearance, and can watch recorded-VOD folders. AI provider/model/credentials and transcription engine/model/language are configured once in the top-level AI Setup section and apply across all creators and local VODs. Local Hype Words can add phrase-based scoring without a hosted AI key. Rendered clips use Library/out; live source recordings use Library/src.</p></div>
+            <figure class="workspace-visual"><img src="assets/product/creator-monitoring.png" alt="StreamSnip AI Creators workspace showing saved channel profiles and monitoring controls." loading="lazy"></figure>
           </article>
-          <article class="capability">
-            <div class="capability-index">03 / REVIEW</div><div class="capability-visual clip-visual">
-              <div class="clip-frame"><div class="clip-frame-bars"><i></i><i></i><i></i></div><div class="clip-play">▶</div><span>CLIP PREVIEW</span></div>
-              <div class="clip-meta"><div><span>ASPECT RATIO</span><strong>9:16 · 16:9 · 1:1 · 4:5</strong></div><div><span>POST DETAILS</span><strong>Title · Description · Tags</strong></div></div>
+
+          <article class="workspace-row">
+            <div class="workspace-copy">
+              <span class="workspace-kicker">CLIP LIBRARY / REVIEW</span>
+              <h3>Inspect the video before it leaves your PC.</h3>
+              <p>Preview rendered clips, check crop and caption timing, edit the title and description, and use bulk actions. Metadata marked for review stays blocked from publishing until approved.</p>
+              <ul><li>Portrait-first clip cards and expanded preview</li><li>Editable title and description</li><li>Retry, approve, download and bulk-manage clips</li></ul>
             </div>
-            <div class="capability-copy"><h3>Shape it, then check it.</h3><p>Preview the rendered video, inspect the AI-generated title and description, edit the copy, and retry or approve metadata that needs a manual check. Review-marked clips are not publish-ready.</p></div>
+            <figure class="workspace-visual"><img src="assets/product/clip-library.png" alt="StreamSnip AI Clip Library with portrait-first video cards and clip review controls." loading="lazy"></figure>
           </article>
-          <article class="capability capability-wide capability-publish" id="publishing">
-            <div class="capability-index">04 / PUBLISH</div><div class="publish-visual">
-              <div class="publish-flow-node"><span class="publish-node-mark">SS</span><strong>StreamSnip AI</strong><small>Reviewed clip + metadata</small></div>
-              <span class="publish-connector">→</span>
-              <div class="publish-flow-node"><span class="publish-node-mark zernio-mark">Z</span><strong>Zernio</strong><small>Connected destinations</small></div>
-              <span class="publish-connector">→</span>
-              <div class="platform-stack"><span><b class="platform-facebook">f</b> Facebook</span><span><b class="platform-instagram">◎</b> Instagram</span><span><b class="platform-youtube">▶</b> YouTube</span></div>
-            </div><div class="capability-copy"><h3>Prepare the post. Keep the final say.</h3><p>Connect Zernio and choose Facebook, Instagram, or YouTube destinations. Post or schedule manually, or enable optional auto-posting. Scheduled times start from verified internet time read from Cloudflare and Google HTTPS Date headers, add the queue interval, and use the device's regional timezone. If time cannot be confirmed or sources disagree, scheduling stops instead of using an inaccurate PC clock. TikTok is not supported by the current integration; Scheduled status requires Zernio confirmation.</p></div>
+
+          <article class="workspace-row reverse" id="publishing">
+            <div class="workspace-copy">
+              <span class="workspace-kicker">PUBLISHER / ZERNIO</span>
+              <h3>Choose the destination and schedule.</h3>
+              <p>Connect Zernio, select enabled accounts and post a reviewed clip now or schedule it. Scheduled status is recorded only after Zernio confirms the destination accepted the post.</p>
+              <ul><li>Supported destinations: Facebook, Instagram and YouTube</li><li>Post, Schedule and Auto schedule</li><li>Verified internet time and the PC's regional timezone for scheduling</li></ul>
+              <p class="workspace-limit">TikTok is not supported by the current Zernio integration.</p>
+            </div>
+            <figure class="workspace-visual"><img src="assets/product/publishing.png" alt="StreamSnip AI Publisher with Zernio connections and destination publishing controls." loading="lazy"></figure>
           </article>
         </div>
       </div>
     </section>
 
-
-    <section class="workflow-section section-pad" id="setup-details">
+    <section class="details-section section-pad" id="setup-details">
       <div class="section-shell">
         <div class="section-heading">
-          <div><span class="eyebrow">THE DETAILS THAT MATTER</span><h2>Built for useful context.<br><em>Not blind automation.</em></h2></div>
-          <p>StreamSnip keeps media work on your PC, shares AI and transcription settings across creators, and keeps review and publishing decisions visible.</p>
+          <div><span class="eyebrow">AI AND REVIEW CONTROLS</span><h2>AI assists the edit. <em>You approve the result.</em></h2></div>
+          <p>StreamSnip keeps provider failures, weak candidates and metadata that needs attention distinct from successful processing.</p>
         </div>
-        <div class="workflow-track" aria-label="Important StreamSnip AI product details">
-          <article class="workflow-step"><span class="step-number">01</span><h3>Five-minute minimum</h3><p>Live capture is processed in 5–15 minute chunks. Five minutes is the minimum context window.</p><span class="step-tag">CAPTURE</span></article>
-          <article class="workflow-step"><span class="step-number">02</span><h3>AI score threshold: 80</h3><p>Candidate moments are scored for hook, clarity, entertainment, payoff, and social potential using transcript evidence.</p><span class="step-tag">HIGHLIGHTS</span></article>
-          <article class="workflow-step"><span class="step-number">03</span><h3>One shared AI setup</h3><p>Gemini is the default provider. Configure the AI provider/model/API key and Faster-Whisper engine/model/language in the top-level AI Setup section. These settings apply to every creator and local VOD; CUDA falls back to CPU INT8 when needed, while framing and captions stay profile-specific.</p><span class="step-tag">AI SETUP</span></article>
-          <article class="workflow-step"><span class="step-number">04</span><h3>Review before delivery</h3><p>Gemini copy uses three full-copy attempts, two title-only attempts, then a hook-word title and default hashtags; a Gemini metadata failure alone does not block a selected clip. Other provider failures or insufficient transcript context may require review. Zernio supports Facebook, Instagram, and YouTube—not TikTok.</p><span class="step-tag">PUBLISHING</span></article>
+        <div class="detail-grid">
+          <article class="detail-item"><h3>One AI setup for every source</h3><p>Configure the AI provider, model and key once. The same settings apply to every creator and local VOD. Creator profiles store visual framing and caption appearance only.</p></article>
+          <article class="detail-item"><h3>Transcript-based scoring</h3><p>The default score threshold is 80/100. The model evaluates hook, cold-viewer clarity, entertainment, payoff and social potential from transcript text. It does not judge silent visual events or inspect video frames.</p></article>
+          <article class="detail-item"><h3>Grounded post copy</h3><p>Gemini retries full title-and-description generation three times, then title-only twice. If those attempts fail, selected hook words become the title and the description defaults to #clip #reels #shorts.</p></article>
+          <article class="detail-item"><h3>Provider failures stay visible</h3><p>An AI outage is not treated as a zero score. The affected creator can stop with an actionable error while unprocessed source media is preserved; other creator workers remain independent.</p></article>
         </div>
-        <div class="workflow-note"><span class="note-mark">&#8618;</span><strong>Shared media folders.</strong><span>Rendered clips are stored in Library/out. Live source recordings and capture chunks are stored in Library/src. Use the app's folder controls to open both locations; Settings also lets you open the source-recordings folder and choose whether temporary live chunks are deleted after processing. With cleanup enabled, a Streamlink seg_*.ts file is removed after processing: successful clips, below-score chunks, or after three render failures per moment. Interrupted processing keeps its source. Creator profiles do not create separate media folders.</span></div>
+        <div class="workflow-note"><span class="note-mark">↳</span><strong>Local Hook Words.</strong><span>Phrase matching can help rank moments without a hosted AI key. It does not generate the same kind of title and description as a generative provider.</span></div>
       </div>
     </section>
 
     <section class="local-section section-pad" id="local-first">
       <div class="section-shell">
         <div class="section-heading">
-          <div><span class="eyebrow">YOUR MEDIA, YOUR WORKFLOW</span><h2>Local-first by<br><em>default design.</em></h2></div>
-          <p>Capture, Faster-Whisper transcription, manual facecam/game framing, and FFmpeg rendering run on your Windows PC. Faster-Whisper honors your language setting and falls back to CPU INT8 if CUDA fails. Long VODs are processed in temporary stream-copy checkpoints, and the original video is preserved. The native WebView2 shell starts one local backend and shuts it down through Quit or the Windows X without blocking its bridge. Hosted AI receives transcript text for scoring and metadata; Zernio receives selected video and post details when you publish.</p>
+          <div><span class="eyebrow">PROCESSING AND DATA</span><h2>Media processing runs <em>on your Windows PC.</em></h2></div>
+          <p>Capture, Faster-Whisper transcription, FFmpeg rendering and local file management stay on your device. Hosted AI receives transcript text when you invoke it; Zernio receives the video and post details when you publish.</p>
         </div>
         <div class="local-grid">
           <div class="local-column">
-            <div class="local-column-heading"><span class="local-icon">⌂</span><div><span class="eyebrow">ON YOUR WINDOWS PC</span><h3>Media stays local</h3></div></div>
-            <ul class="local-list"><li><span>?</span> Stream capture and source recordings</li><li><span>?</span> Faster-Whisper speech transcription</li><li><span>?</span> Manual facecam and gameplay region setup</li><li><span>?</span> FFmpeg rendering and captions</li><li><span>?</span> Shared Library/out and Library/src folders</li><li><span>?</span> Local Hook Words processing</li></ul>
+            <div class="local-column-heading"><span class="local-icon">PC</span><div><span class="eyebrow">LOCAL PROCESSING</span><h3>On this computer</h3></div></div>
+            <ul class="local-list"><li><span>✓</span> Twitch/YouTube capture and local VOD handling</li><li><span>✓</span> Faster-Whisper transcription</li><li><span>✓</span> Facecam/game framing and FFmpeg rendering</li><li><span>✓</span> Caption generation and local Hook Words</li><li><span>✓</span> Shared Library/out and Library/src folders</li></ul>
           </div>
           <div class="local-column external-column">
-            <div class="local-column-heading"><span class="local-icon">↗</span><div><span class="eyebrow">WHEN YOU CONFIGURE THEM</span><h3>Connected services</h3></div></div>
-            <ul class="external-list"><li><strong>Ollama</strong><span>Runs on the local service you configure.</span></li><li><strong>Hosted AI providers</strong><span>Receive transcript text for scoring and metadata generation.</span></li><li><strong>Zernio publishing</strong><span>Receives selected video and post details for Facebook, Instagram, or YouTube.</span></li></ul>
+            <div class="local-column-heading"><span class="local-icon">↗</span><div><span class="eyebrow">WHEN CONNECTED</span><h3>External services</h3></div></div>
+            <ul class="external-list"><li><strong>Ollama</strong><span>Uses the local Ollama service and installed model you configure.</span></li><li><strong>Hosted AI provider</strong><span>Receives transcript text for the scoring or metadata task you request.</span></li><li><strong>Zernio and social platforms</strong><span>Receive selected video and post details when you submit a post.</span></li></ul>
           </div>
         </div>
-        <p class="local-footnote"><span class="shield">◇</span> The local engine API is bound to loopback. Do not expose it to an untrusted network or the public internet.</p>
+        <p class="local-footnote"><span class="shield">◇</span> The local FastAPI engine is bound to loopback. Do not expose it to an untrusted network or the public internet.</p>
+      </div>
+    </section>
+
+    <section class="install-section section-pad" id="install">
+      <div class="section-shell">
+        <div class="section-heading">
+          <div><span class="eyebrow">GET THE WINDOWS APP</span><h2>Install StreamSnip AI <em>4.3.39</em>.</h2></div>
+          <p>For Windows 10 and Windows 11, 64-bit. The setup program prepares the app's isolated runtime and does not replace your system Python or global PATH.</p>
+        </div>
+        <div class="install-panel">
+          <div><h3>Download the latest installer.</h3><p>Get <code>StreamSnipAI-Setup.exe</code> and its matching SHA-256 sidecar from GitHub Releases. Verify the checksum before running setup.</p><div class="install-actions"><a class="button button-primary button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest/download/StreamSnipAI-Setup.exe">Download for Windows <span aria-hidden="true">↗</span></a><a class="button button-quiet button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai/blob/master/README.md#install-on-windows">Read install steps</a></div></div>
+          <div class="install-facts"><div><span>Platform</span><strong>Windows 10 / 11 x64</strong></div><div><span>Python</span><strong>Reused or isolated by setup</strong></div><div><span>Media engine</span><strong>Prepared by setup</strong></div><div><span>Licence</span><strong>Proprietary, non-commercial</strong></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="faq-section section-pad" id="faq">
+      <div class="section-shell">
+        <div class="section-heading">
+          <div><span class="eyebrow">COMMON QUESTIONS</span><h2>Before you install.</h2></div>
+          <p>Details that matter before connecting a provider or processing a long recording.</p>
+        </div>
+        <div class="faq-list">
+          <details><summary>Does StreamSnip AI inspect the video to find highlights?</summary><p>No. Highlight scoring uses transcript text. It cannot independently recognize a visual play, facial reaction or other event that is not described in speech.</p></details>
+          <details><summary>Can I use it without a hosted AI API key?</summary><p>Yes. Local transcription and rendering work without a hosted AI key. Local Hook Words can rank phrases, and Ollama can provide local model analysis when its service and model are installed.</p></details>
+          <details><summary>Which social platforms can I publish to?</summary><p>The current Zernio integration supports Facebook, Instagram and YouTube. TikTok is not a supported destination in this integration.</p></details>
+          <details><summary>Will it delete my original VOD?</summary><p>No. User-selected VODs and local videos are preserved. The optional cleanup setting applies to temporary Streamlink live-capture chunks after processing. Interrupted processing preserves its source.</p></details>
+        </div>
       </div>
     </section>
 
     <section class="closing-section">
       <div class="closing-shell">
-        <div class="closing-eyebrow"><span class="live-dot"></span> READY WHEN YOU ARE</div>
-        <h2>Make the moment<br><em>worth keeping.</em></h2>
-        <p>Get StreamSnip AI 4.3.36 for Windows, read the release notes, follow the full setup guide, or explore the refreshed README and source-retention behavior.</p>
-        <div class="closing-actions"><a class="button button-primary button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest/download/StreamSnipAI-Setup.exe">Download for Windows <span aria-hidden="true">↗</span></a><a class="button button-outline button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest">View all releases <span aria-hidden="true">→</span></a></div>
+        <div class="closing-eyebrow"><span class="live-dot"></span> WINDOWS 10 / 11 · 64-BIT</div>
+        <h2>Review the clip.<br><em>Then decide where it goes.</em></h2>
+        <p>Download StreamSnip AI 4.3.39, read the setup guide, or inspect the source and release history on GitHub.</p>
+        <div class="closing-actions"><a class="button button-primary button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest/download/StreamSnipAI-Setup.exe">Download for Windows <span aria-hidden="true">↗</span></a><a class="button button-outline button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest">View release notes</a></div>
       </div>
     </section>
   </main>
 
   <footer class="site-footer">
-    <div class="footer-main"><a class="brand footer-brand" href="#top"><span class="brand-symbol" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M5 11v10M10.5 8v16M16 4v24M21.5 9v14M27 12v8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span><span class="brand-name">StreamSnip<span>AI</span></span></a><p>Capture the stream. Keep the moment.</p><div class="footer-links"><a href="https://github.com/sifat-jaman-13/stream-clip-ai/blob/master/docs/USER_GUIDE.md">User guide</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai/blob/master/README.md">README</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai">Source code</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest">Releases</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai/issues">Issues</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai/blob/master/LICENSE">Licence</a></div></div>
+    <div class="footer-main"><a class="brand footer-brand" href="#top"><span class="brand-symbol" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M5 11v10M10.5 8v16M16 4v24M21.5 9v14M27 12v8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span><span class="brand-name">StreamSnip<span>AI</span></span></a><p>A local-first Windows studio for stream clipping.</p><div class="footer-links"><a href="https://github.com/sifat-jaman-13/stream-clip-ai/blob/master/docs/USER_GUIDE.md">User guide</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai/blob/master/README.md">README</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai">Source code</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest">Releases</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai/issues">Issues</a><a href="https://github.com/sifat-jaman-13/stream-clip-ai/blob/master/LICENSE">Licence</a></div></div>
     <div class="footer-bottom"><span>© 2026 StreamSnip AI</span><span>Built for creators who want control of the whole clipping workflow.</span></div>
   </footer>
 </body>

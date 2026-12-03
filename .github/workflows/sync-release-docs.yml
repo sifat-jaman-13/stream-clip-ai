@@ -1,0 +1,133 @@
+name: Sync release documentation
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Published release tag to sync (for example v4.3.40)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: release-docs-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-version:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out master
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.x"
+
+      - name: Verify this is the latest stable release
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+        run: |
+          latest_tag="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
+          if [[ -z "$latest_tag" ]]; then
+            echo "Could not resolve the latest published stable release." >&2
+            exit 1
+          fi
+          if [[ "$RELEASE_TAG" != "$latest_tag" ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Skipping $RELEASE_TAG; latest stable release is $latest_tag."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "Synchronizing latest stable release $RELEASE_TAG."
+          fi
+
+      - name: Update current release labels
+        if: steps.latest.outputs.skip != 'true'
+        env:
+          RELEASE_VERSION: ${{ github.event.release.tag_name || inputs.release_tag }}
+        run: python scripts/sync_release_docs.py
+
+      - name: Create documentation pull request
+        id: docs_pr
+        if: steps.latest.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if git diff --quiet; then
+            echo "No documentation version changes are required."
+            echo "created=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          version="${RELEASE_TAG#v}"
+          branch="automation/release-docs-${version}-${RUN_ID}"
+          git checkout -b "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md docs/index.html
+          git commit -m "docs: sync release version ${version}"
+          git push origin "$branch"
+
+          pr_url="$(gh pr create --base master --head "$branch" --title "docs: sync release ${version}" --body "Automated current-version label sync for the latest stable release ${RELEASE_TAG}. Historical feature notes are unchanged.")"
+          echo "created=true" >> "$GITHUB_OUTPUT"
+          echo "url=$pr_url" >> "$GITHUB_OUTPUT"
+          echo "Created $pr_url"
+
+          if ! gh pr merge "$pr_url" --auto --squash --delete-branch; then
+            echo "Auto-merge could not be enabled. The documentation PR remains open for review and merge." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Wait for documentation merge and deploy Pages
+        if: steps.docs_pr.outputs.created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ steps.docs_pr.outputs.url }}
+        run: |
+          merged=false
+          for attempt in {1..90}; do
+            merged_at="$(gh pr view "$PR_URL" --json mergedAt --jq '.mergedAt // ""')"
+            if [[ -n "$merged_at" && "$merged_at" != "null" ]]; then
+              merged=true
+              break
+            fi
+            state="$(gh pr view "$PR_URL" --json state --jq .state)"
+            if [[ "$state" == "CLOSED" ]]; then
+              echo "Documentation PR was closed without merging." >&2
+              exit 1
+            fi
+            sleep 10
+          done
+
+          if [[ "$merged" != "true" ]]; then
+            echo "Documentation PR is still open. Merge it to publish the README and site changes." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          gh workflow run deploy-site.yml --ref master
+          deployment_id=""
+          for attempt in {1..24}; do
+            deployment_id="$(gh run list --workflow deploy-site.yml --branch master --event workflow_dispatch --limit 10 --json databaseId,createdAt --jq --arg started "$started_at" '[.[] | select(.createdAt >= $started)] | .[0].databaseId // empty')"
+            if [[ -n "$deployment_id" ]]; then
+              break
+            fi
+            sleep 5
+          done
+          if [[ -z "$deployment_id" ]]; then
+            echo "Pages deployment was dispatched but its run ID could not be found." >&2
+            exit 1
+          fi
+          gh run watch "$deployment_id" --exit-status

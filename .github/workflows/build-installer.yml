@@ -80,6 +80,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write
 
     steps:
       - name: Download Windows installer artifact
@@ -117,3 +118,12 @@ jobs:
           files: |
             dist/installer/StreamSnipAI-Setup.exe
             dist/installer/StreamSnipAI-Setup.exe.sha256
+
+      # Releases created with GITHUB_TOKEN do not emit a release event that
+      # starts another workflow. Dispatch the documentation sync explicitly.
+      - name: Trigger release documentation sync
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: gh workflow run sync-release-docs.yml --ref master -f release_tag="$RELEASE_TAG"
+

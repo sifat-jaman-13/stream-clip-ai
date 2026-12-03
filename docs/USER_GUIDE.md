@@ -81,7 +81,7 @@ The installer is currently unsigned, so Windows SmartScreen may show a publisher
 
 ### What setup does
 
-Setup prepares the native desktop app and its isolated local engine. It checks for compatible runtime components and required packages, reuses compatible components, and installs or repairs missing items. It can reuse a compatible 64-bit Python installation, including **Python 3.15**. On Python 3.15, setup installs Faster-Whisper 1.2.1 through a dedicated compatibility path and omits its optional ONNX Runtime-backed VAD dependency. If no installed Python passes the dependency checks, setup installs a private Python 3.14.10 runtime for the app. Speech-model downloads may be deferred until you first select or use a model. Setup diagnostics are written to:
+Setup prepares the native desktop app and its isolated local engine. It checks for compatible runtime components and required packages, reuses compatible components, and installs or repairs missing items. It can reuse a compatible 64-bit Python installation, including **Python 3.15**. On Python 3.15, setup uses the compatible Faster-Whisper installation path and treats ONNX Runtime/VAD as optional when a compatible wheel is unavailable. If no installed Python passes the dependency checks, setup installs a private Python 3.14.10 runtime for the app. During installer speech-model bootstrap, StreamSnip disables Hugging Face Xet transfers for that download operation and uses standard HTTPS; it restores any pre-existing `HF_HUB_DISABLE_XET` value afterward. Model integrity checks remain active, and missing or incomplete model files are not accepted as successful downloads. Speech-model downloads may also be deferred until you first select or use a model. Setup diagnostics are written to:
 
 ```
 %LOCALAPPDATA%\StreamSnip AI\setup.log
@@ -232,13 +232,13 @@ When temporary-live-chunk cleanup is enabled, a Streamlink seg_*.ts chunk is del
 Publishing is optional and requires your own Zernio API access and supported social account access.
 
 1. Open **Publisher**.
-2. Enter up to five Zernio API keys in the five connection slots. Each slot has the same controls and retains its own key and discovered accounts.
+2. Connect your Zernio API key in Publisher, then save and verify the connection to discover the accounts available to that workspace.
 3. Select **Save & verify** or **Save all connections** to check the keys and discover connected accounts.
 4. Enable posting for the accounts you want to use. Refresh accounts after changing the connected accounts at Zernio.
 5. Return to Clip Library and use **Post** for immediate publishing or **Auto schedule** for the full ready queue.
 6. Check the destination result in the app and Activity.
 
-The current Zernio integration supports **Facebook, Instagram, and YouTube**. **TikTok is not a supported destination in the current Zernio integration.** Account availability, upload limits, API quotas, and posting errors are controlled by Zernio and the connected platforms. Multiple API keys may still belong to the same Zernio workspace and share its usage allowance; five connection slots do not create five independent quotas.
+The current Zernio integration supports **Facebook, Instagram, and YouTube**. **TikTok is not a supported destination in the current Zernio integration.** Account availability, upload limits, API quotas, and posting errors are controlled by Zernio and the connected platforms. Multiple API keys may still belong to the same Zernio workspace and share its usage allowance
 
 StreamSnip AI records a destination as scheduled or published only after Zernio confirms the corresponding state. Review every clip, title, description, and destination before submitting.
 
@@ -252,7 +252,7 @@ StreamSnip AI records a destination as scheduled or published only after Zernio 
 | Clip Library | Portrait-first cards, inline and expanded previews, metadata editing, quick actions, and bulk review |
 | Scheduled | Zernio-confirmed scheduled posts and completed publishing history |
 | Hype words | Manage local highlight phrases used by the Hook Words scoring option |
-| Publisher | Five Zernio API-key slots, account discovery, and destination controls |
+| Publisher | Zernio connection, account discovery, and destination controls |
 | AI Setup | One app-wide AI provider/model and one app-wide transcription engine/model/language shared by all creators and local videos. |
 | Settings | Workspace appearance, shared media folders, and general application housekeeping. |
 | Activity | Engine and workflow event history |

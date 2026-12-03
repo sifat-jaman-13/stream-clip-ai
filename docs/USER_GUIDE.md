@@ -238,7 +238,7 @@ Publishing is optional and requires your own Zernio API access and supported soc
 5. Return to Clip Library and use **Post** for immediate publishing or **Auto schedule** for the full ready queue.
 6. Check the destination result in the app and Activity.
 
-The current Zernio integration supports **Facebook, Instagram, and YouTube**. **TikTok is not a supported destination in the current Zernio integration.** Account availability, upload limits, API quotas, and posting errors are controlled by Zernio and the connected platforms. Multiple API keys may still belong to the same Zernio workspace and share its usage allowance; multiple API keys may still belong to the same workspace and share its usage allowance.
+The current Zernio integration supports **Facebook, Instagram, and YouTube**. **TikTok is not a supported destination in the current Zernio integration.** Account availability, upload limits, API quotas, and posting errors are controlled by Zernio and the connected platforms. Multiple API keys may still belong to the same Zernio workspace and share its usage allowance
 
 StreamSnip AI records a destination as scheduled or published only after Zernio confirms the corresponding state. Review every clip, title, description, and destination before submitting.
 

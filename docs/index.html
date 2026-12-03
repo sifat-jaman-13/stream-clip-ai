@@ -7,9 +7,9 @@
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
   <meta name="theme-color" content="#0f0f0f" id="theme-color-meta">
-  <meta name="description" content="StreamSnip AI 4.3.36 discovers Gemini text-generation models from your API key, exhausts model fallbacks safely, preserves recordings when AI analysis fails, and clips Twitch and YouTube streams locally.">
+  <meta name="description" content="StreamSnip AI 4.3.39 improves Windows setup reliability with standard HTTPS speech-model downloads, Python 3.15 compatibility, NVIDIA CUDA setup recovery, and local Twitch and YouTube clipping.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="StreamSnip AI 4.3.36 - Windows stream clipping studio">
+  <meta property="og:title" content="StreamSnip AI 4.3.39 - Windows stream clipping studio">
   <meta property="og:description" content="Capture up to ten Twitch and YouTube sources, resume saved creator monitors after restart, watch the Dashboard timer tick every second, and automatically clean processed live chunks.">
   <meta property="og:url" content="https://sifat-jaman-13.github.io/stream-clip-ai/">
   <meta property="og:image" content="https://sifat-jaman-13.github.io/stream-clip-ai/assets/streamsnipai-social-card.png">
@@ -32,7 +32,7 @@
       document.documentElement.dataset.theme = choice === "system" ? (systemDark ? "studio-dark" : "studio-light") : choice;
     })();
   </script>
-  <title>StreamSnip AI 4.3.36 | Windows AI Stream Clipping Studio</title>
+  <title>StreamSnip AI 4.3.39 | Windows AI Stream Clipping Studio</title>
   <link rel="stylesheet" href="assets/site.css">
   <script src="assets/site.js" defer></script>
 </head>
@@ -150,7 +150,7 @@
     <section class="hero" id="top" data-enter>
       <div class="hero-shell">
         <div class="hero-copy">
-          <div class="hero-kicker"><span class="live-dot"></span><span>NATIVE WINDOWS CREATOR STUDIO</span><span class="kicker-rule"></span><span>VERSION 4.3.36</span></div>
+          <div class="hero-kicker"><span class="live-dot"></span><span>NATIVE WINDOWS CREATOR STUDIO</span><span class="kicker-rule"></span><span>VERSION 4.3.39</span></div>
           <h1>Turn live streams into <span>finished clips.</span></h1>
           <p class="hero-lede">Capture Twitch and YouTube, transcribe locally, and let AI find promising moments. Render captioned shorts, review the title and description, then choose where each clip goes. Live capture uses a five-minute minimum; long local VODs are checkpointed in temporary stream-copy chunks while the original file stays untouched.</p>
           <div class="hero-actions">
@@ -166,7 +166,7 @@
         </div>
 
         <div class="product-stage">
-          <div class="product-stage-label"><span>01 / NATIVE DESKTOP APP</span><span>STREAMSNIP AI / 4.3.36</span></div>
+          <div class="product-stage-label"><span>01 / NATIVE DESKTOP APP</span><span>STREAMSNIP AI / 4.3.39</span></div>
           <div class="stage-glow" aria-hidden="true"></div>
           <figure class="app-window product-motion">
             <img src="assets/product/dashboard.png" width="1600" height="1000" alt="StreamSnip AI Studio dashboard with session metrics, capture status, creator activity, and recent clips." fetchpriority="high">
@@ -179,10 +179,10 @@
     <section class="workflow-section section-pad" id="latest-release">
       <div class="section-shell">
         <div class="section-heading">
-          <div><span class="eyebrow">LATEST RELEASE · VERSION 4.3.36</span><h2>Gemini models come from your key.<br><em>Failed analysis keeps its source safe.</em></h2></div>
-          <p>AI Setup now loads every model the Gemini API key exposes for generateContent. If every listed Gemini model and configured fallback fails, StreamSnip stops that creator's live capture, shows how to restore AI availability, skips queued segments, and preserves every unprocessed recording instead of treating the outage as a zero-score result.</p>
+          <div><span class="eyebrow">LATEST RELEASE · VERSION 4.3.39</span><h2>Windows setup handles the hard parts.<br><em>Speech models download reliably.</em></h2></div>
+          <p>Release 4.3.39 makes speech-model setup more reliable by bypassing stalled Hugging Face Xet transfers during installer bootstrap and using standard HTTPS, while preserving model integrity checks. The installer also includes the Python 3.15 compatibility and NVIDIA CUDA setup recovery work shipped in 4.3.37–4.3.38.</p>
         </div>
-        <div class="workflow-track" aria-label="StreamSnip AI 4.3.36 release highlights">
+        <div class="workflow-track" aria-label="StreamSnip AI 4.3.39 release highlights">
           <article class="workflow-step">
             <span class="step-number">01</span>
             <div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 6v5c0 4.8-3 8-7 10-4-2-7-5.2-7-10V6z"/><path d="M8 12h8M12 8v8"/></svg></div>
@@ -210,6 +210,13 @@
             <h3>Speech VAD dependency is included</h3>
             <p>The installer validates ONNX Runtime wheel support before selecting Python. If Python 3.15 cannot install it, setup selects another compatible interpreter or installs app-local Python 3.14.10 so VAD is not silently dropped.</p>
             <span class="step-tag">ONNX RUNTIME</span>
+          </article>
+          <article class="workflow-step">
+            <span class="step-number">07</span>
+            <div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v3h16v-3"/></svg></div>
+            <h3>Speech-model downloads avoid stalled Xet transfers</h3>
+            <p>During installer model bootstrap, StreamSnip uses the standard HTTPS download path and restores any existing Hugging Face Xet setting afterward. Model integrity checks still reject incomplete downloads.</p>
+            <span class="step-tag">RELIABLE MODEL SETUP · 4.3.39</span>
           </article>
           <article class="workflow-step">
             <span class="step-number">05</span>
@@ -331,7 +338,7 @@
       <div class="closing-shell">
         <div class="closing-eyebrow"><span class="live-dot"></span> READY WHEN YOU ARE</div>
         <h2>Make the moment<br><em>worth keeping.</em></h2>
-        <p>Get StreamSnip AI 4.3.36 for Windows, read the release notes, follow the full setup guide, or explore the refreshed README and source-retention behavior.</p>
+        <p>Get StreamSnip AI 4.3.39 for Windows, read the release notes, follow the setup guide, or explore the refreshed README and troubleshooting notes.</p>
         <div class="closing-actions"><a class="button button-primary button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest/download/StreamSnipAI-Setup.exe">Download for Windows <span aria-hidden="true">↗</span></a><a class="button button-outline button-large" href="https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest">View all releases <span aria-hidden="true">→</span></a></div>
       </div>
     </section>

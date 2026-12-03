@@ -447,4 +447,4 @@ The project source is under the custom [Proprietary Non-Commercial Use Licence](
 
 - [Open an issue](https://github.com/sifat-jaman-13/stream-clip-ai/issues)
 - [Download releases](https://github.com/sifat-jaman-13/stream-clip-ai/releases)
-- [Visit the project website](https://sifat-jaman-13.github.io/stream-clip-ai/)
+- [Visit the project website](https://ai.unholyzero.tech/)

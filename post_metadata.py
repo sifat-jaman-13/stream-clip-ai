@@ -19,8 +19,23 @@ GEMINI_COPY_FALLBACK_MODELS = ("gemini-3.8-flash", "gemini-3.5-flash-lite")
 GEMINI_COPY_ATTEMPTS_PER_MODEL = GEMINI_ATTEMPTS_PER_MODEL
 
 
+def _format_source_time(seconds):
+    """Format a source-video offset compactly for model context."""
+    try:
+        value = max(0.0, float(seconds))
+    except (TypeError, ValueError, OverflowError):
+        return ""
+    whole = int(value)
+    hours, remainder = divmod(whole, 3600)
+    minutes, _secs = divmod(remainder, 60)
+    seconds_value = value % 60
+    seconds_text = f"{seconds_value:.3f}".rstrip("0").rstrip(".").zfill(2)
+    return f"{hours:02d}:{minutes:02d}:{seconds_text}"
+
+
 def build_copy_prompt(transcript, creator_credit="", correction="", viral_score=None,
-                      highlight_reason="", context_transcript=""):
+                      highlight_reason="", context_transcript="", clip_start=None,
+                      clip_end=None):
     transcript = re.sub(r"\s+", " ", str(transcript or "")).strip()[:12000]
     context_transcript = re.sub(r"\s+", " ", str(context_transcript or "")).strip()[:18000]
     if not transcript:
@@ -73,10 +88,22 @@ def build_copy_prompt(transcript, creator_credit="", correction="", viral_score=
             "write conservative copy or request review instead of guessing.\n"
         )
 
+    timeline_note = ""
+    if clip_start is not None and clip_end is not None:
+        start_label = _format_source_time(clip_start)
+        end_label = _format_source_time(clip_end)
+        if start_label and end_label:
+            timeline_note = f"Source timeline: {start_label}–{end_label} (offsets in the source recording, not wall-clock time).\n"
+
     return (
+        "TASK: write social metadata for an already-selected clip.\n"
         "You are the social-copy writer for a professional streamer clipping studio. The clip has ALREADY "
-        "been analyzed and selected by the viral-moment system. Your job now is to write ORIGINAL social copy "
-        "for that selected moment — not to score it again and not to rewrite or dump the transcript.\n"
+        "been analyzed and selected by the viral-moment system. Do not score or select the clip again. "
+        "Write original social copy: an accurate title and description that explain what this particular clip is about. "
+        "Do not write a generic stream summary or describe a different moment.\n"
+        + timeline_note +
+        "The selected clip transcript is the primary evidence. Use surrounding transcript only to resolve "
+        "references, setup, and conversational meaning; never let it replace the selected event.\n"
         "The final fields must be your own editorial writing, not a transcript rewrite.\n"
         + selected_context + "\n"
         "The selected clip transcript defines the exact moment. The surrounding five-minute context may clarify "
@@ -852,7 +879,8 @@ def _highlight_words_title(transcript, creator_credit="", highlight_reason=""):
 
 
 def _generate_title_only(transcript, creator_credit, config, log, viral_score=None,
-                         highlight_reason="", context_transcript=""):
+                         highlight_reason="", context_transcript="", clip_start=None,
+                         clip_end=None):
     """Try two title-only generations after full title/description generation fails."""
     provider = str(config.get("provider", "gemini")).strip().lower()
     if provider != "gemini":
@@ -861,6 +889,7 @@ def _generate_title_only(transcript, creator_credit, config, log, viral_score=No
     prompt = build_copy_prompt(
         transcript, creator_credit, viral_score=viral_score,
         highlight_reason=highlight_reason, context_transcript=context_transcript,
+        clip_start=clip_start, clip_end=clip_end,
     ) + (
         "\nDESCRIPTION AND HASHTAGS ARE NOT REQUIRED. Return a title only. "
         'Return ONLY JSON with this exact shape: {"title":"..."}. '
@@ -889,7 +918,8 @@ def _generate_title_only(transcript, creator_credit, config, log, viral_score=No
 
 
 def _generate_valid_copy(transcript, creator_credit, config, log, provider_label,
-                         viral_score=None, highlight_reason="", context_transcript=""):
+                         viral_score=None, highlight_reason="", context_transcript="",
+                         clip_start=None, clip_end=None):
     correction = ""
     last_error = None
     provider = str(config.get("provider", "")).strip().lower()
@@ -904,6 +934,7 @@ def _generate_valid_copy(transcript, creator_credit, config, log, provider_label
             transcript, creator_credit, correction=correction,
             viral_score=viral_score, highlight_reason=highlight_reason,
             context_transcript=context_transcript,
+            clip_start=clip_start, clip_end=clip_end,
         )
         try:
             response = _provider_response(prompt, config, log=log)
@@ -1007,7 +1038,8 @@ def _generate_valid_copy(transcript, creator_credit, config, log, provider_label
 
 
 def generate_social_copy(transcript, creator_credit, config, log=lambda _message: None,
-                         viral_score=None, highlight_reason="", context_transcript=""):
+                         viral_score=None, highlight_reason="", context_transcript="",
+                         clip_start=None, clip_end=None):
     transcript = re.sub(r"\s+", " ", str(transcript or "")).strip()
     context_transcript = re.sub(r"\s+", " ", str(context_transcript or "")).strip()[:18000]
     evidence_transcript = (transcript + " " + context_transcript).strip()
@@ -1042,6 +1074,7 @@ def generate_social_copy(transcript, creator_credit, config, log=lambda _message
             transcript, creator_credit, config, log, provider,
             viral_score=viral_score, highlight_reason=highlight_reason,
             context_transcript=context_transcript,
+            clip_start=clip_start, clip_end=clip_end,
         )
     except AIProviderError as primary_error:
         if provider != "gemini":
@@ -1066,6 +1099,7 @@ def generate_social_copy(transcript, creator_credit, config, log=lambda _message
                 transcript, creator_credit, config, log,
                 viral_score=viral_score, highlight_reason=highlight_reason,
                 context_transcript=context_transcript,
+                clip_start=clip_start, clip_end=clip_end,
             )
         if title_only:
             result = {

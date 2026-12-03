@@ -61,6 +61,13 @@ class AuditRegressionTests(unittest.TestCase):
             self.assertEqual(len(ai_highlights._GEMINI_CACHE_IDS), 8)
             self.assertEqual(len(set(aliases)), 9)
 
+    def test_highlight_prompt_states_its_task_and_output_scope(self):
+        prompt = ai_highlights._prompt([(0, 1, "oh my god"), (2, 3, "where are you")], 60)
+        self.assertIn("TASK: evaluate this timestamped speech transcript", prompt)
+        self.assertIn("highlight discovery and editorial scoring", prompt)
+        self.assertIn("not writing titles or descriptions", prompt)
+        self.assertIn("candidate timestamps, calibrated scores, and evidence-based reasons only", prompt)
+
     def test_highlight_prompt_requires_transcript_evidence_for_reaction_causes(self):
         prompt = ai_highlights._prompt([(0, 1, "oh my god"), (2, 3, "where are you")], 60)
         self.assertIn("Never infer the cause of a reaction", prompt)

@@ -25,6 +25,17 @@ class PostMetadataTests(unittest.TestCase):
             ]}}]
         }
 
+    def test_copy_prompt_explains_metadata_task_and_selected_clip_timing(self):
+        prompt = post_metadata.build_copy_prompt(
+            self.transcript, "@ohnepixel", viral_score=87.5,
+            highlight_reason="The car rolls down the hill after the streamer calls it safe.",
+            clip_start=125.0, clip_end=158.5,
+        )
+        self.assertIn("TASK: write social metadata for an already-selected clip", prompt)
+        self.assertIn("Do not score or select the clip again", prompt)
+        self.assertIn("Source timeline: 00:02:05–00:02:38.5", prompt)
+        self.assertIn("The selected clip transcript is the primary evidence", prompt)
+
     def test_copy_prompt_requires_transcript_name_or_streamer_handle_instead_of_generic_player(self):
         prompt = post_metadata.build_copy_prompt(
             "The player thought the car was safe, then it rolled down the hill.",

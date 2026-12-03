@@ -123,7 +123,10 @@ def _transcript(words, duration):
 
 
 def _prompt(words, duration):
-    return ("Act as an experienced short-form video editor deciding which moments deserve a "
+    return ("TASK: evaluate this timestamped speech transcript and identify the strongest standalone short-form clip moments. "
+            "You are performing highlight discovery and editorial scoring, not writing titles or descriptions. "
+            "Return candidate timestamps, calibrated scores, and evidence-based reasons only.\n"
+            "Act as an experienced short-form video editor deciding which moments deserve a "
             "YouTube Short, Instagram Reel, or Facebook Reel. Find up to 8 genuinely promising "
             "moments in this timestamped transcript and score them honestly for a new viewer who "
             "does not know the creator or the stream. Do not try to fill the list: return only "

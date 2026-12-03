@@ -4308,11 +4308,23 @@ class Engine:
         context_center = (float(start) + float(end)) / 2.0
         context_start = max(0.0, context_center - context_window / 2.0)
         context_end = context_center + context_window / 2.0
-        context_words = [
-            str(word).strip() for word_start, _word_end, word in source_words
-            if context_start <= word_start <= context_end
+        context_before = [
+            str(word).strip() for word_start, word_end, word in source_words
+            if context_start <= word_start and word_end <= start
         ]
-        metadata_context = re.sub(r"\s+", " ", " ".join(context_words)).strip()
+        context_after = [
+            str(word).strip() for word_start, _word_end, word in source_words
+            if end < word_start <= context_end
+        ]
+        # Do not resend the selected words as "context": keep the primary clip
+        # transcript distinct and use the surrounding five-minute window only
+        # for references, setup, and payoff. This avoids duplicate prompt tokens.
+        context_parts = []
+        if context_before:
+            context_parts.append("BEFORE SELECTED CLIP: " + " ".join(context_before))
+        if context_after:
+            context_parts.append("AFTER SELECTED CLIP: " + " ".join(context_after))
+        metadata_context = re.sub(r"\s+", " ", " ".join(context_parts)).strip()
         tag = streamer_credit(cfg)
         ai_cfg = getattr(self, "ai_cfg_for_render", None)
         if not isinstance(ai_cfg, dict):
@@ -4346,6 +4358,7 @@ class Engine:
                     metadata_transcript, tag, ai_cfg, log=self.log,
                     viral_score=viral_score, highlight_reason=highlight_reason,
                     context_transcript=metadata_context,
+                    clip_start=start, clip_end=end,
                 )
                 if isinstance(post_copy, dict) and str(post_copy.get("title", "")).strip() and str(post_copy.get("description", "")).strip():
                     fallback_provider = str(post_copy.get("provider", "")).strip().lower()

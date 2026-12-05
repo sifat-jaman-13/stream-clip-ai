@@ -449,6 +449,37 @@ def media_duration_seconds(path):
         return None
 
 
+def normalize_twitch_vod_chunk(source_path, destination_path):
+    """Remux a downloaded HLS range with timestamps reset to zero."""
+    source = pathlib.Path(source_path)
+    destination = pathlib.Path(destination_path)
+    temporary = destination.with_name(f"{destination.stem}.normalizing{destination.suffix}")
+    try:
+        result = subprocess.run(
+            [
+                ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y",
+                "-i", str(source), "-map", "0:v:0", "-map", "0:a?",
+                "-c", "copy", "-avoid_negative_ts", "make_zero", str(temporary),
+            ],
+            capture_output=True, text=True, timeout=180,
+        )
+        if result.returncode != 0 or not temporary.is_file() or temporary.stat().st_size <= 1024:
+            detail = (result.stderr or "").strip()[-400:]
+            raise RuntimeError(
+                "FFmpeg could not normalize Twitch VOD chunk timestamps."
+                + (f" {detail}" if detail else "")
+            )
+        duration = media_duration_seconds(temporary)
+        if not duration:
+            raise RuntimeError("FFmpeg produced a Twitch VOD chunk with an unreadable duration.")
+        os.replace(temporary, destination)
+        return duration
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("FFmpeg timed out while normalizing Twitch VOD chunk timestamps.") from exc
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def media_audio_video_start_offset(path):
     """Return audio stream start minus video stream start in seconds.
 
@@ -4957,7 +4988,7 @@ class Engine:
                 except Exception: pass
 
     def download_twitch_vod_chunk(self, url, offset_seconds, chunk_seconds=300):
-        """Download one bounded HLS time range from a Twitch VOD."""
+        """Download and timestamp-normalize one bounded HLS time range."""
         vod_id = twitch_vod_id(url)
         if not vod_id:
             raise ValueError("Paste a Twitch VOD link such as https://www.twitch.tv/videos/123456789.")
@@ -4968,8 +4999,9 @@ class Engine:
         destination_dir.mkdir(parents=True, exist_ok=True)
         chunk_index = int(offset_seconds // chunk_seconds)
         destination = destination_dir / (
-            f"twitch_vod_{vod_id}_{int(time.time())}_{uuid.uuid4().hex[:8]}_part{chunk_index + 1:04d}.ts"
+            f"twitch_vod_{vod_id}_{int(time.time())}_{uuid.uuid4().hex[:8]}_part{chunk_index + 1:04d}.mkv"
         )
+        raw_destination = destination.with_name(f"{destination.stem}.download.ts")
         log_path = destination.with_suffix(".log")
         offset_arg = f"{int(offset_seconds)}s"
         duration_arg = f"{int(chunk_seconds)}s"
@@ -4981,12 +5013,13 @@ class Engine:
         self.status(f"Downloading VOD chunk {chunk_index + 1}...", "recording", 0)
         process = None
         download_complete = False
+        preserve_raw = False
         try:
             with log_path.open("wb") as log_handle:
                 command = streamlink_cmd() + [
                     "--hls-start-offset", offset_arg,
                     "--stream-segmented-duration", duration_arg,
-                    "--output", str(destination), url, STREAM_QUALITY,
+                    "--output", str(raw_destination), url, STREAM_QUALITY,
                 ]
                 process = popen(
                     command, stdout=subprocess.DEVNULL, stderr=log_handle,
@@ -4998,7 +5031,7 @@ class Engine:
                     time.sleep(0.5)
 
             has_usable_output = (
-                destination.is_file() and destination.stat().st_size >= 1024
+                raw_destination.is_file() and raw_destination.stat().st_size >= 1024
             )
             if process.returncode != 0:
                 detail = self._tail(log_path)
@@ -5022,23 +5055,26 @@ class Engine:
                     f"Streamlink did not produce a usable file for VOD chunk {chunk_index + 1}."
                 )
 
-            duration = media_duration_seconds(destination)
-            if not duration or duration <= 0:
-                raise RuntimeError(
-                    f"Could not read the downloaded Twitch VOD chunk {chunk_index + 1}."
-                )
+            # Twitch HLS media can carry a non-zero presentation timestamp. FFprobe
+            # then reports (start_time + 300s) as the container duration. Remuxing
+            # with make_zero resets the chunk timeline so Whisper/rendering see a
+            # real five-minute local source interval.
+            preserve_raw = True
+            duration = normalize_twitch_vod_chunk(raw_destination, destination)
+            preserve_raw = False
             if duration > chunk_seconds + 30:
-                # Keep an unexpectedly long result for diagnosis rather than
-                # deleting a potentially useful source in the download cleanup.
+                raw_destination.unlink(missing_ok=True)
                 download_complete = True
                 raise RuntimeError(
-                    f"Streamlink returned an unexpectedly long chunk ({int(duration)} seconds); "
+                    f"Streamlink returned an unexpectedly long normalized chunk ({int(duration)} seconds); "
                     f"kept {destination.name} for inspection."
                 )
+
+            raw_destination.unlink(missing_ok=True)
             download_complete = True
             log_path.unlink(missing_ok=True)
             self.log(
-                f"Downloaded VOD chunk {chunk_index + 1} "
+                f"Downloaded and normalized VOD chunk {chunk_index + 1} "
                 f"({duration / 60:.1f} minutes, {destination.stat().st_size / (1024 * 1024):.1f} MB)."
             )
             return destination
@@ -5048,10 +5084,15 @@ class Engine:
                     destination.unlink(missing_ok=True)
                 except OSError:
                     pass
-                try:
-                    log_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
+                if not preserve_raw:
+                    try:
+                        raw_destination.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                    try:
+                        log_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
             if process is not None:
                 if process.poll() is None:
                     terminate_process_tree(process, force=True)

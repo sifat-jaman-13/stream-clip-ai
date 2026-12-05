@@ -95,6 +95,26 @@ class TwitchVodSourceTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertIsNone(autoclip.twitch_vod_id(value))
 
+    def test_twitch_vod_chunk_normalization_removes_hls_start_timestamp(self):
+        with __import__("tempfile").TemporaryDirectory() as root:
+            source = Path(root) / "chunk.download.ts"
+            destination = Path(root) / "chunk.mkv"
+            source.write_bytes(b"downloaded HLS media")
+
+            def fake_ffmpeg(command, **_kwargs):
+                self.assertIn("-avoid_negative_ts", command)
+                self.assertIn("make_zero", command)
+                Path(command[-1]).write_bytes(b"x" * 2048)
+                return SimpleNamespace(returncode=0, stderr="")
+
+            with patch.object(autoclip.subprocess, "run", side_effect=fake_ffmpeg), \
+                 patch.object(autoclip, "media_duration_seconds", return_value=300.032):
+                duration = autoclip.normalize_twitch_vod_chunk(source, destination)
+
+            self.assertAlmostEqual(duration, 300.032)
+            self.assertTrue(destination.is_file())
+            self.assertTrue(source.is_file())
+
     def test_twitch_vod_near_full_hls_chunk_does_not_end_the_vod_early(self):
         engine = object.__new__(autoclip.Engine)
         engine.log = Mock()

@@ -71,8 +71,8 @@ The native desktop shell runs as a single app instance, opens one embedded WebVi
 
 ## How the workflow works
 
-1. **Choose your source.** In Live Studio, select one or more saved Twitch/YouTube creators and start up to **10 independent live captures** together. You can also process a recorded VOD or local video file.
-2. **Record enough context.** Live capture uses 5–15 minute chunks with a **5-minute minimum**. Long local VODs are split into temporary stream-copy checkpoints; each chunk is processed before the next, completed clips remain after a later failure, and the original VOD is never moved or modified.
+1. **Choose your source.** In Live Studio, select one or more saved Twitch/YouTube creators and start up to **10 independent live captures** together. Choose **Video / Twitch VOD** to paste a public Twitch VOD URL (`https://www.twitch.tv/videos/123456789`) or browse for a local video file. Twitch VODs are downloaded with Streamlink into `Library\src\twitch-vods` and then processed by the same VOD pipeline; local files are processed in place.
+2. **Record enough context.** Live capture uses 5–15 minute chunks with a **5-minute minimum**. Long Twitch VODs and local VODs are split into temporary stream-copy checkpoints; each chunk is processed before the next, completed clips remain after a later failure, and the original VOD is never moved or modified.
 3. **Transcribe locally.** Faster-Whisper honors the selected language (`auto`, `en`, `bn`, etc.). CUDA is used when it works; a CUDA initialization/transcription failure retries on CPU INT8. Custom-command transcribers may use locale tags such as `en-US`.
 4. **Score moments with AI.** The configured provider scores transcript candidates from 0–100 using hook, cold-viewer clarity, entertainment, payoff, and social potential. The default minimum score is **80**.
 5. **Create the clip.** The selected moment is rendered with the creator's framing and caption settings using FFmpeg.
@@ -171,7 +171,7 @@ Write-Host "SHA-256 verified: $actual"
 1. Open **Dashboard** and wait for the local engine to show as connected and ready.
 2. Open **AI Setup > AI provider**. Gemini is the default provider. Enter your own API key, confirm the model, use **Test provider**, and save. Or configure Ollama or another supported provider.
 3. Open **AI Setup > Transcription** and choose a Faster-Whisper model and language (`auto`, `en`, `bn`, etc.). CUDA is used when it works; the engine retries on CPU INT8 if CUDA initialization or transcription fails. Custom-command transcribers may use locale tags such as `en-US`. The model is shared by all creators.
-4. Open **Live Studio** and choose **Live stream** or **Video file / VOD**. Paste a supported URL or browse to a local file.
+4. Open **Live Studio** and choose **Live stream** or **Video / Twitch VOD**. For a recorded Twitch broadcast, paste its `https://www.twitch.tv/videos/VIDEO_ID` URL and press **Start processing**. Streamlink downloads it into `Library\src\twitch-vods`; for a local video, use **Browse** and press the same button.
 5. Use **Preview source frame** to confirm the source. This is a still-frame check; it does not start recording.
 6. In Live Studio, configure Capture, Framing, and Captions. AI provider and transcription are already configured globally in AI Setup; select the saved creator profile before changing creator-specific visual settings.
 7. Press **Start capture**. Live capture uses at least a five-minute processing chunk. Follow the actual engine status and progress.

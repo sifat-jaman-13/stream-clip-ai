@@ -842,16 +842,13 @@ html[data-theme="studio-dark"] .framing-camera { border-color: #7ed59b; backgrou
 .studio-tab-panel > .page-stack { gap: 14px; }
 .studio-session-column { display: grid; min-width: 0; gap: 14px; }
 .studio-runbar {
-  position: sticky;
-  z-index: 12;
-  bottom: 0;
+  position: static;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 18px;
   padding: 12px 14px;
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  backdrop-filter: blur(10px);
+  background: var(--surface);
   border: 1px solid var(--line-strong);
   border-radius: 12px;
   box-shadow: var(--shadow-soft);

@@ -145,3 +145,14 @@ test("Live Studio starts a saved channel from its own profile without writing st
   assert.match(appSource, /if \(mode !== "live"\) update\(\{ target: value, creator_id: "" \}\)/);
   assert.match(appSource, /creatorProfileLoaded/);
 });
+
+test("Live Studio accepts Twitch VOD links as a distinct video source and keeps its actions in normal document flow", () => {
+  assert.match(appSource, /Twitch VOD URL/);
+  assert.match(appSource, /https:\/\/www\.twitch\.tv\/videos\//);
+  assert.match(appSource, /Choose a local video or paste a Twitch VOD URL/);
+  assert.match(appSource, /isTwitchVodUrl/);
+  assert.match(appSource, /clearLiveSource \? \{ target: "" \} : \{\}/);
+  assert.match(appSource, /Video \/ Twitch VOD/);
+  assert.doesNotMatch(appCss, /\.studio-runbar\s*\{[^}]*position:\s*sticky/s);
+  assert.doesNotMatch(appCss, /\.studio-runbar\s*\{[^}]*position:\s*fixed/s);
+});

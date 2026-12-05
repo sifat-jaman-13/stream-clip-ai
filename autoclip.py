@@ -3665,6 +3665,26 @@ def _apply_local_rank_adjustment(ai_scores, local_scores, min_score=0.0):
     return np.clip(ai_scores + adjustment, float(min_score), 100.0)
 
 
+def twitch_vod_id(value):
+    """Return the numeric ID for a canonical public Twitch VOD URL, else None."""
+    try:
+        parsed = urllib.parse.urlsplit(str(value or '').strip())
+        host = (parsed.hostname or '').lower().rstrip('.')
+        if (
+            parsed.scheme.lower() != 'https'
+            or host not in {'twitch.tv', 'www.twitch.tv', 'm.twitch.tv'}
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.port not in (None, 443)
+            or parsed.fragment
+        ):
+            return None
+        match = re.fullmatch(r'/videos/(\d+)/?', parsed.path or '')
+        return match.group(1) if match else None
+    except (TypeError, ValueError):
+        return None
+
+
 class Engine:
     def __init__(self, cfg, emit):
         self.cfg, self.emit = cfg, emit
@@ -4929,6 +4949,57 @@ class Engine:
                 try: os.remove(fpath)
                 except Exception: pass
 
+    def download_twitch_vod(self, url):
+        """Download a Twitch VOD with Streamlink into app-owned source storage."""
+        vod_id = twitch_vod_id(url)
+        if not vod_id:
+            raise ValueError("Paste a Twitch VOD link such as https://www.twitch.tv/videos/123456789.")
+        if not streamlink_available():
+            raise RuntimeError("Streamlink is required to download Twitch VODs. Install the app's Streamlink component and retry.")
+
+        destination_dir = self.rec_dir / "twitch-vods"
+        destination_dir.mkdir(parents=True, exist_ok=True)
+        destination = destination_dir / f"twitch_vod_{vod_id}_{int(time.time())}_{uuid.uuid4().hex[:8]}.ts"
+        log_path = destination.with_suffix(".log")
+        self.log(f"Downloading Twitch VOD {vod_id} with Streamlink. The original VOD will be kept in Library/src.")
+        self.status("Downloading Twitch VOD...", "recording", 0)
+        process = None
+        download_complete = False
+        try:
+            with log_path.open("w", encoding="utf-8", errors="replace") as log_handle:
+                process = popen(
+                    streamlink_cmd() + ["--output", str(destination), url, STREAM_QUALITY],
+                    stdout=subprocess.DEVNULL, stderr=log_handle, env=streamlink_env(),
+                )
+                self.procs.append(process)
+                while process.poll() is None:
+                    self.check()
+                    time.sleep(0.5)
+            if process.returncode != 0:
+                detail = self._tail(log_path)
+                raise RuntimeError("Streamlink could not download this Twitch VOD." + (f" {detail}" if detail else " Check that the VOD is public and still available."))
+            if not destination.is_file() or destination.stat().st_size < 1024:
+                raise RuntimeError("Streamlink finished without producing a usable VOD file. Check that the Twitch VOD is public and available.")
+            download_complete = True
+            try:
+                log_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            self.log(f"Twitch VOD download complete ({destination.stat().st_size / (1024 * 1024):.1f} MB). Starting highlight analysis.")
+            return destination
+        finally:
+            if not download_complete:
+                try:
+                    destination.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            if process is not None:
+                if process.poll() is None:
+                    terminate_process_tree(process, force=True)
+                if process in self.procs:
+                    self.procs.remove(process)
+                _forget_child_process(process)
+
     def process_vod_in_chunks(self, source_path):
         """Stream-copy a VOD into short temporary chunks and checkpoint each chunk's clips.
 
@@ -5074,7 +5145,10 @@ class Engine:
                 self.recover_pending_live_segments()
                 self.live(self.cfg["target"])
             else:
-                self.process_vod_in_chunks(self.cfg["target"])
+                source = self.cfg["target"]
+                if twitch_vod_id(source):
+                    source = self.download_twitch_vod(source)
+                self.process_vod_in_chunks(source)
         except Stopped:
             self.log("Stopped.")
         except Exception as e:
@@ -6400,8 +6474,11 @@ class Core:
                 if not streamlink_available():
                     raise ValueError("streamlink is not installed. Run:  pip install streamlink")
             else:
-                if not t or not pathlib.Path(t).is_file():
-                    raise ValueError("That video file doesn't exist.")
+                if twitch_vod_id(t):
+                    if not streamlink_available():
+                        raise ValueError("Streamlink is required to download Twitch VODs. Install the app's Streamlink component and retry.")
+                elif not t or not pathlib.Path(t).is_file():
+                    raise ValueError("Choose an existing local video file or paste a Twitch VOD link such as https://www.twitch.tv/videos/123456789.")
             cfg = dict(cfg, target=t)
             creator_id = str(cfg.get("creator_id") or "").strip()
             if cfg["mode"] == "live" and not creator_id:
@@ -6434,7 +6511,8 @@ class Core:
             self.phase, self.status = "waiting", "Starting..."
             self.progress = 0
             self.session = {"clips": 0, "chunks": 0, "started": time.time(), "ended": None}
-            self.push("Started (" + ("live stream" if cfg["mode"] == "live" else "video file") + ").")
+            source_label = "live stream" if cfg["mode"] == "live" else "Twitch VOD download" if twitch_vod_id(t) else "video file"
+            self.push("Started (" + source_label + ").")
             self.worker = threading.Thread(target=self.engine.run, daemon=True, name="streamsnip-engine")
             self.worker.start()
 

@@ -115,12 +115,12 @@ Open **Live Studio**.
 - Check every creator you want to capture. Live Studio can run up to **10 independent live captures at the same time**.
 - Use **Configure** beside a creator to load that profile's framing and caption settings. Custom setup is optional: a profile without saved visual changes starts with the built-in framing and caption defaults.
 - Press **Start selected** to start all checked, ready sources. **Stop selected** stops only the checked active sources; other captures keep running.
-- Choose **Video file / VOD** instead when you want to process one local video file.
+- Choose **Video / Twitch VOD** to paste a public Twitch VOD URL (`https://www.twitch.tv/videos/VIDEO_ID`) or use **Browse** to select a local video file. Press **Start processing** below the source panel. Twitch VODs are downloaded with Streamlink into `Library/src/twitch-vods` before entering the existing VOD pipeline; local files are processed in place.
 - Use **Preview source frame** to verify a source before starting it.
 
-Each saved creator runs in its own capture worker and retains its own framing, layout, and caption appearance. AI provider and transcription settings stay shared across all sources. The preview is a still-frame check; it does not start capture. Supported local video extensions in the file picker include MP4, MKV, MOV, WEBM, AVI, and TS.
+Each saved creator runs in its own capture worker and retains its own framing, layout, and caption appearance. AI provider and transcription settings stay shared across all sources. The preview is a still-frame check; it does not start capture. Supported local video extensions in the file picker include MP4, MKV, MOV, WEBM, AVI, and TS. Twitch VOD links must use the canonical `/videos/VIDEO_ID` URL on `twitch.tv`; the VOD must be public and available to Streamlink.
 
-Long local VODs are split into temporary stream-copy MKV checkpoints using the configured 5-15 minute chunk length. Each closed chunk is transcribed, analyzed, and rendered before the next checkpoint is committed. If a later chunk fails or processing is stopped, clips already completed remain in the Library. Temporary chunks are cleaned up, and the original VOD is never moved, deleted, or re-encoded.
+Long downloaded Twitch VODs and local VODs are split into temporary stream-copy MKV checkpoints using the configured 5-15 minute chunk length. Each closed chunk is transcribed, analyzed, and rendered before the next checkpoint is committed. If a later chunk fails or processing is stopped, clips already completed remain in the Library. Temporary chunks are cleaned up, and the original VOD is never moved, deleted, or re-encoded.
 
 ### 3. Configure Capture
 
@@ -213,7 +213,7 @@ Use **Creators** to add and manage saved Twitch/YouTube profiles. Use **Live Stu
 3. Confirm the detected handle/name and save the profile.
 4. Open **Live Studio**, check the profiles you want, and press **Start selected**. You can also start or stop one profile from the Creators page.
 
-Live Studio runs up to 10 independent creator captures at once. Every capture keeps that profile's saved framing, layout/aspect ratio, and caption appearance; AI and transcription settings remain application-wide. Creator profiles do not own media folders: live source recordings and capture chunks are stored in the shared Library/src folder, and rendered clips are stored in Library/out. A VOD file selected from another location is processed from that location and is not moved automatically. Removing a creator profile removes its settings record only; existing recordings and clips are kept.
+Live Studio runs up to 10 independent creator captures at once. Every capture keeps that profile's saved framing, layout/aspect ratio, and caption appearance; AI and transcription settings remain application-wide. Creator profiles do not own media folders: live source recordings and capture chunks are stored in the shared Library/src folder, and rendered clips are stored in Library/out. A VOD file selected from another location is processed from that location and is not moved automatically. Twitch VOD downloads are stored under the shared Library/src/twitch-vods folder and preserved as source recordings. Removing a creator profile removes its settings record only; existing recordings and clips are kept.
 
 ## Clip Library and Scheduled
 
@@ -422,7 +422,7 @@ For contribution rules and project design constraints, read [CONTRIBUTING.md](..
 
 ## Known limitations and expectations
 
-- Supported live sources are Twitch and YouTube; local video files can also be processed.
+- Supported live sources are Twitch and YouTube; local video files and public Twitch VOD URLs can also be processed.
 - The current Zernio publishing integration supports Facebook, Instagram, and YouTube; it does not support TikTok.
 - Hosted AI requires your own API key, model access, and provider quota. Ollama is the local alternative.
 - Highlight selection is probabilistic. Always review the clip and metadata.

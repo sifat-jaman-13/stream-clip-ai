@@ -210,7 +210,7 @@
           <p>StreamSnip connects capture, speech transcription, highlight scoring, framing, rendering and review. AI ranks transcript moments; it does not inspect the video frames.</p>
         </div>
         <div class="workflow-track" aria-label="Five stages of the StreamSnip clipping workflow">
-          <article class="workflow-step"><span class="step-number">01 / SOURCE</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg></div><h3>Choose and capture</h3><p>Start up to 10 saved Twitch or YouTube creator monitors, or select a recorded VOD or local video.</p></article>
+          <article class="workflow-step"><span class="step-number">01 / SOURCE</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg></div><h3>Choose and capture</h3><p>Start up to 10 saved Twitch or YouTube creator monitors, or paste a public Twitch VOD link or select a local video.</p></article>
           <article class="workflow-step"><span class="step-number">02 / SPEECH</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4"/></svg></div><h3>Transcribe locally</h3><p>Faster-Whisper creates timestamped speech text on your PC. CUDA is used when available; CPU INT8 is the fallback.</p></article>
           <article class="workflow-step"><span class="step-number">03 / ANALYSIS</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.4 5.3L20 10.5l-5.6 2.2L12 18l-2.4-5.3L4 10.5l5.6-2.2z"/></svg></div><h3>Score candidate moments</h3><p>Gemini by default, Ollama, Hugging Face or a custom API can score transcript moments. Local Hook Words offers phrase-based ranking.</p></article>
           <article class="workflow-step"><span class="step-number">04 / RENDER</span><div class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></div><h3>Frame and render</h3><p>Set facecam and gameplay regions, choose an output ratio, style captions and render with FFmpeg.</p></article>
@@ -297,7 +297,7 @@
         <div class="local-grid">
           <div class="local-column">
             <div class="local-column-heading"><span class="local-icon">PC</span><div><span class="eyebrow">LOCAL PROCESSING</span><h3>On this computer</h3></div></div>
-            <ul class="local-list"><li><span>✓</span> Twitch/YouTube capture and local VOD handling</li><li><span>✓</span> Faster-Whisper transcription</li><li><span>✓</span> Facecam/game framing and FFmpeg rendering</li><li><span>✓</span> Caption generation and local Hook Words</li><li><span>✓</span> Shared Library/out and Library/src folders</li></ul>
+            <ul class="local-list"><li><span>✓</span> Twitch/YouTube capture, Twitch VOD links, and local video handling</li><li><span>✓</span> Faster-Whisper transcription</li><li><span>✓</span> Facecam/game framing and FFmpeg rendering</li><li><span>✓</span> Caption generation and local Hook Words</li><li><span>✓</span> Shared Library/out and Library/src folders</li></ul>
           </div>
           <div class="local-column external-column">
             <div class="local-column-heading"><span class="local-icon">↗</span><div><span class="eyebrow">WHEN CONNECTED</span><h3>External services</h3></div></div>
@@ -331,7 +331,7 @@
           <details><summary>Does StreamSnip AI inspect the video to find highlights?</summary><p>No. Highlight scoring uses transcript text. It cannot independently recognize a visual play, facial reaction or other event that is not described in speech.</p></details>
           <details><summary>Can I use it without a hosted AI API key?</summary><p>Yes. Local transcription and rendering work without a hosted AI key. Local Hook Words can rank phrases, and Ollama can provide local model analysis when its service and model are installed.</p></details>
           <details><summary>Which social platforms can I publish to?</summary><p>The current Zernio integration supports Facebook, Instagram and YouTube. TikTok is not a supported destination in this integration.</p></details>
-          <details><summary>Will it delete my original VOD?</summary><p>No. User-selected VODs and local videos are preserved. The optional cleanup setting applies to temporary Streamlink live-capture chunks after processing. Interrupted processing preserves its source.</p></details>
+          <details><summary>Will it delete my original VOD?</summary><p>No. User-selected VODs and local videos are preserved. Twitch VOD downloads are kept in Library/src/twitch-vods. The optional cleanup setting applies to temporary Streamlink live-capture chunks after processing. Interrupted processing preserves its source.</p></details>
         </div>
       </div>
     </section>

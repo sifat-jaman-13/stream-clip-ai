@@ -148,6 +148,18 @@ const inferCreatorTag = (value: string) => {
   }
   return "";
 };
+const isTwitchVodUrl = (value: string) => {
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "https:"
+      && ["twitch.tv", "www.twitch.tv", "m.twitch.tv"].includes(url.hostname.toLowerCase())
+      && /^\/videos\/\d+\/?$/.test(url.pathname)
+      && (!url.port || url.port === "443")
+      && !url.username && !url.password && !url.hash;
+  } catch {
+    return false;
+  }
+};
 const phaseLabel = (phase: string) => ({
   idle: "Idle", offline: "Offline", waiting: "Connecting", recording: "Recording", stopping: "Stopping",
   transcribing: "Transcribing", analyzing: "Finding highlights", rendering: "Rendering clips",
@@ -835,8 +847,10 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
     setFrame("");
     if (value !== "live") setCreatorSettingsLoadedId("");
     if (value !== "live") {
-      // A VOD must not keep the creator_id from the last channel selected.
-      update({ mode: value, creator_id: "" });
+      // A VOD must not inherit the last live channel URL or creator identity.
+      const clearLiveSource = mode === "live";
+      if (clearLiveSource) setTarget("");
+      update({ mode: value, creator_id: "", ...(clearLiveSource ? { target: "" } : {}) });
     } else {
       // Live source edits are resolved against saved creator URLs. Do not
       // autosave the shared config while a different channel profile is loading.
@@ -854,6 +868,13 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
   const start = async () => {
     const source = sourceTarget.trim();
     if (!source || running || busy || !workspace.configLoaded) return;
+    if (mode === "file" && /^https?:\/\//i.test(source) && !isTwitchVodUrl(source)) {
+      window.dispatchEvent(new CustomEvent("streamsnip:toast", { detail: {
+        tone: "error", title: "Unsupported video link",
+        message: "Paste a Twitch VOD URL in the format https://www.twitch.tv/videos/123456789, or choose a local video file.",
+      } }));
+      return;
+    }
     const sourceIdentity = mode === "live" ? creatorTargetKey(source) : "";
     const matchingCreator = sourceIdentity
       ? workspace.creators.find((creator) => creatorTargetKey(creator.target) === sourceIdentity)
@@ -979,7 +1000,7 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
     <Panel title="Source" description="Paste a Twitch or YouTube channel link, or choose a local VOD.">
       <div className="segmented-control">
         <button className={mode === "live" ? "selected" : ""} onClick={() => changeMode("live")} disabled={running}><Radio size={15} />Live stream</button>
-        <button className={mode === "file" ? "selected" : ""} onClick={() => changeMode("file")} disabled={running}><Video size={15} />Video file / VOD</button>
+        <button className={mode === "file" ? "selected" : ""} onClick={() => changeMode("file")} disabled={running}><Video size={15} />Video / Twitch VOD</button>
       </div>
       {mode === "live" ? <div className="live-creator-picker">
         <div className="live-creator-picker-heading"><div><strong>Select sources to capture</strong><small>Check several saved creators, then start them together. Each source keeps its own visual settings; creators without custom framing or captions use the built-in defaults. Active sources continue while you configure another creator.</small></div><Button size="small" onClick={() => navigate("creators")}><Users size={14}/>Manage creators</Button></div>
@@ -1016,10 +1037,21 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
           </div>
           <StatusPill tone={selectedCreatorCapturing ? "live" : "success"}>{selectedCreatorCapturing ? "Capturing" : "Ready"}</StatusPill>
         </div> : null}
-      </div> : <Field label="Video file path" hint="Choose a local video supported by FFmpeg.">
-        <div className="field-with-action"><input value={target} onChange={(event) => changeTarget(event.target.value)} disabled={running} placeholder="Choose a video file"/><Button onClick={() => void browse()} disabled={running || !!busy}><FolderOpen size={15}/>Browse</Button></div>
+      </div> : <Field label="Twitch VOD URL or local video" hint="Paste a public Twitch VOD link, or browse for a video file supported by FFmpeg.">
+        <div className="field-with-action"><input value={target} onChange={(event) => changeTarget(event.target.value)} disabled={running} placeholder="Choose a local video or paste https://www.twitch.tv/videos/123456789"/><Button onClick={() => void browse()} disabled={running || !!busy}><FolderOpen size={15}/>Browse</Button></div>
       </Field>}
     </Panel>
+    {mode === "file" ? <div className="studio-runbar" role="region" aria-label="Video processing actions">
+      <div className="studio-runbar-copy">
+        <span className={"studio-runbar-indicator" + (running ? " running" : "")} />
+        <span><strong>{running ? (isTwitchVodUrl(sourceTarget) ? "Downloading and processing Twitch VOD" : "Processing video") : "Video source ready"}</strong><small>{running ? "The source is being prepared and analyzed" : (isTwitchVodUrl(sourceTarget) ? "Twitch VOD link ready to download" : target.trim() ? "Local video selected" : "Choose a local video or paste a Twitch VOD URL") + " | App-wide AI and transcription | " + (workspace.saving ? "Saving settings" : "Settings ready")}</small></span>
+      </div>
+      <div className="studio-runbar-actions">
+        <span className="studio-runbar-save">{workspace.saving ? "Saving..." : workspace.saveError || ""}</span>
+        <Button onClick={() => void previewOutput()} disabled={!sourceTarget.trim() || isTwitchVodUrl(sourceTarget) || !!busy || workspace.saving}><Eye size={15} />Preview clip</Button>
+        {!running ? <Button kind="primary" onClick={() => void start()} disabled={!sourceTarget.trim() || (!!/^https?:\/\//i.test(sourceTarget) && !isTwitchVodUrl(sourceTarget)) || !!busy || workspace.saving || !workspace.configLoaded}><Play size={15} fill="currentColor" />Start processing</Button> : <Button kind="danger" onClick={() => void stop()} disabled={!!busy || workspace.state.stopping}><Square size={14} fill="currentColor" />{workspace.state.stopping ? "Stopping..." : "Stop processing"}</Button>}
+      </div>
+    </div> : null}
 
 
 
@@ -1112,17 +1144,7 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
       </aside>
     </div>
 
-    {mode === "file" ? <div className="studio-runbar" role="region" aria-label="Video processing actions">
-      <div className="studio-runbar-copy">
-        <span className={"studio-runbar-indicator" + (running ? " running" : "")} />
-        <span><strong>{running ? "Processing video" : "Ready when you are"}</strong><small>{running ? "Processing the selected video" : (target.trim() ? "Video selected" : "Choose a video file") + " · App-wide AI and transcription · " + (workspace.saving ? "Saving settings" : "Settings ready")}</small></span>
-      </div>
-      <div className="studio-runbar-actions">
-        <span className="studio-runbar-save">{workspace.saving ? "Saving..." : workspace.saveError || ""}</span>
-        <Button onClick={() => void previewOutput()} disabled={!sourceTarget.trim() || !!busy || workspace.saving}><Eye size={15} />Preview clip</Button>
-        {!running ? <Button kind="primary" onClick={() => void start()} disabled={!sourceTarget.trim() || !!busy || workspace.saving || !workspace.configLoaded}><Play size={15} fill="currentColor" />Start capture</Button> : <Button kind="danger" onClick={() => void stop()} disabled={!!busy || workspace.state.stopping}><Square size={14} fill="currentColor" />{workspace.state.stopping ? "Finishing..." : "Stop capture"}</Button>}
-      </div>
-    </div> : null}
+
     {outputPreview ? <Panel title={outputPreviewCreator + " · Rendered clip preview"} action={<Button kind="quiet" size="small" onClick={() => setOutputPreview("")}>Close</Button>}>
       <div className="clip-output-preview">
         <div className="clip-output-preview-viewport"><video src={outputPreview} controls autoPlay loop muted playsInline preload="auto" aria-label={"Rendered clip preview for " + outputPreviewCreator} /></div>
@@ -2132,7 +2154,7 @@ function HelpPage({ navigate }: { navigate: (page: PageId) => void }) {
     <PageHeading title="Help & how-to" description="Setup walkthroughs, workflow guides, troubleshooting, and what each part of StreamSnip AI does." />
     <Panel title="Quick start: first clip" description="Follow this order the first time you use the app.">
       <ol className="help-steps">
-        <li><strong>Connect your sources.</strong> Add Twitch or YouTube profiles in Creators, then open Live Studio and check the creators you want to capture together (up to ten). Choose Video file / VOD instead to process one local video.</li>
+        <li><strong>Connect your sources.</strong> Add Twitch or YouTube profiles in Creators, then open Live Studio and check the creators you want to capture together (up to ten). Choose Video / Twitch VOD to paste a public Twitch VOD URL or browse for a local video.</li>
         <li><strong>Set up AI.</strong> In AI Setup, choose Gemini (recommended API provider), add your Google AI Studio API key, choose a model, and use Test provider. Keep a model that passes; it remains selected for future jobs.</li>
         <li><strong>Choose transcription.</strong> In AI Setup, choose the app-wide Faster-Whisper engine, model, and language. Speech recognition runs locally; the speech model may download the first time.</li>
         <li><strong>Set framing and captions.</strong> Open the Framing tab in Live Studio and load a still frame. Drag the pink facecam box and cyan game-capture box independently, then save both regions. In Captions, choose one of five location presets or switch to Custom caption and review the placement preview.</li>
@@ -2143,7 +2165,7 @@ function HelpPage({ navigate }: { navigate: (page: PageId) => void }) {
     </Panel>
     <div className="help-grid">
       <Panel title="Live Studio multi-source capture" description="Capture several saved Twitch or YouTube creators together."><p>Select up to ten creator profiles and press Start selected. Every source has its own capture worker and uses its saved framing/captions, while AI and transcription settings remain shared. Stop selected affects only the checked active sources; other captures continue.</p><Button onClick={() => navigate("live")}>Live Studio</Button></Panel>
-      <Panel title="Recorded video / VOD" description="Process a local video file."><p>Choose the file source, set the desired processing options, and start. The engine transcribes the video, analyzes transcript windows, then renders selected moments. Keep enough disk space for source and output files.</p><Button onClick={() => navigate("live")}>File processing setup</Button></Panel>
+      <Panel title="Recorded video / VOD" description="Process a Twitch VOD link or local video."><p>Paste a Twitch VOD URL or choose a local video file, then press Start processing. The engine transcribes the video, analyzes transcript windows, then renders selected moments. Keep enough disk space for source and output files.</p><Button onClick={() => navigate("live")}>File processing setup</Button></Panel>
       <Panel title="Gemini model selection, retries & title fallback" description="Gemini is the default app-wide provider. A model that works is kept active instead of rotating on every clip."><p>StreamSnip remembers the last successful Gemini model for the current API key and selected model. It tries that known-good model first on later jobs, and only moves to another available Gemini text model after repeated failures. Each model gets up to three API attempts before rotation. This preference is shared by viral-moment analysis and clip metadata during the app session.</p><p>For clip titles and descriptions, Gemini gets three complete title-and-description generation attempts. If those do not produce valid copy, it gets two title-only attempts. If those also fail, StreamSnip uses the selected highlight's detected hook words as the title and <code>#clip #reels #shorts</code> as the description. A metadata failure does not silently switch the copy job to Ollama or another provider.</p><p>Viral-moment analysis has its own configured fallback-provider path. Provider selection is app-wide in AI Setup and is shared by all creators.</p></Panel>
       <Panel title="Creators & multi-source capture" description="Save channels and manage independent live captures."><p>Add a Twitch or YouTube channel in Creators. Select multiple saved channels in Live Studio to capture up to ten sources at once, or start/stop a single capture from Creators. Each capture uses its creator-specific framing and caption settings. All rendered clips are in Library/out and all source recordings are in Library/src. Removing a profile does not delete existing media.</p><Button onClick={() => navigate("creators")}>Manage creators</Button></Panel>
       <Panel title="Transcription & captions" description="Speech recognition and visual subtitle rendering."><p>Faster-Whisper uses your PC and compatible NVIDIA GPU acceleration. Larger models can improve recognition but use more VRAM and time. Facecam (pink) and game capture (cyan) are independent source-frame regions in Live Studio. Caption placement offers Top, Upper third, Middle, Lower third, and Bottom presets; Custom caption exposes manual size, color, stroke, alignment, and nudge controls.</p><Button onClick={() => navigate("ai-setup")}>Configure AI and transcription</Button></Panel>

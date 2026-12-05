@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#0f0f0f" id="theme-color-meta">
   <meta name="description" content="StreamSnip AI is a local-first Windows clipping studio for Twitch and YouTube. Capture, transcribe locally, score transcript moments, and create context-aware clip metadata.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="StreamSnip AI 4.3.39 - Windows stream clipping studio">
+  <meta property="og:title" content="StreamSnip AI 4.3.40 - Windows stream clipping studio">
   <meta property="og:description" content="Capture up to ten Twitch and YouTube sources, transcribe on your PC, score transcript moments, generate context-aware titles and descriptions, and review clips before publishing.">
   <link rel="canonical" href="https://ai.unholyzero.tech/">
   <meta property="og:url" content="https://ai.unholyzero.tech/">
@@ -33,7 +33,7 @@
       document.documentElement.dataset.theme = choice === "system" ? (systemDark ? "studio-dark" : "studio-light") : choice;
     })();
   </script>
-  <title>StreamSnip AI 4.3.39 | Windows AI Stream Clipping Studio</title>
+  <title>StreamSnip AI 4.3.40 | Windows AI Stream Clipping Studio</title>
   <link rel="stylesheet" href="assets/site.css">
   <script src="assets/site.js" defer></script>
 </head>
@@ -151,7 +151,7 @@
     <section class="hero" id="top" data-enter>
       <div class="hero-shell">
         <div class="hero-copy">
-          <div class="hero-kicker"><span class="live-dot"></span><span>WINDOWS 10 / 11 · 64-BIT</span><span class="kicker-rule"></span><span>VERSION 4.3.39</span></div>
+          <div class="hero-kicker"><span class="live-dot"></span><span>WINDOWS 10 / 11 · 64-BIT</span><span class="kicker-rule"></span><span>VERSION 4.3.40</span></div>
           <h1>Windows stream clipping studio <span>for Twitch and YouTube.</span></h1>
           <p class="hero-lede">Capture live streams or VODs, transcribe speech on your PC, score moments with AI, and review every clip before publishing.</p>
           <div class="hero-actions">
@@ -182,7 +182,12 @@
           <div><span class="eyebrow">RECENT INSTALLER UPDATES · 4.3.37–4.3.39</span><h2>Speech-model setup uses <em>standard HTTPS.</em></h2></div>
           <p>Release 4.3.39 avoids stalled Hugging Face Xet transfers during installer model downloads. Setup temporarily uses standard HTTPS, restores any existing Xet setting, and still verifies every required model.</p>
         </div>
-        <div class="release-track" aria-label="Installer improvements in StreamSnip AI 4.3.37 through 4.3.39">
+        <div class="release-track" aria-label="Recent improvements in StreamSnip AI 4.3.37 through 4.3.40">
+          <article class="release-step">
+            <span class="step-number">4.3.40 / VOD</span>
+            <h3>Twitch VODs download and process in five-minute ranges</h3>
+            <p>Each HLS range is transcribed and scored before the next is downloaded. Completed source ranges are deleted; failed ranges are retained for recovery.</p>
+          </article>
           <article class="release-step">
             <span class="step-number">4.3.39 / DOWNLOADS</span>
             <h3>Speech-model downloads complete through standard HTTPS</h3>
@@ -311,7 +316,7 @@
     <section class="install-section section-pad" id="install">
       <div class="section-shell">
         <div class="section-heading">
-          <div><span class="eyebrow">GET THE WINDOWS APP</span><h2>Install StreamSnip AI <em>4.3.39</em>.</h2></div>
+          <div><span class="eyebrow">GET THE WINDOWS APP</span><h2>Install StreamSnip AI <em>4.3.40</em>.</h2></div>
           <p>For Windows 10 and Windows 11, 64-bit. The setup program prepares the app's isolated runtime and does not replace your system Python or global PATH.</p>
         </div>
         <div class="install-panel">

@@ -95,7 +95,7 @@ class TwitchVodSourceTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertIsNone(autoclip.twitch_vod_id(value))
 
-    def test_downloaded_vod_is_processed_by_the_existing_chunk_pipeline(self):
+    def test_twitch_vod_url_uses_incremental_five_minute_download_pipeline(self):
         engine = object.__new__(autoclip.Engine)
         engine.cfg = {"mode": "file", "target": "https://www.twitch.tv/videos/123456789", "chunk_min": 5}
         engine.procs = []
@@ -103,42 +103,13 @@ class TwitchVodSourceTests(unittest.TestCase):
         engine.abort = False
         engine.log = Mock()
         engine.status = Mock()
-        engine.process_vod_in_chunks = Mock()
         engine.emit = Mock()
-        downloaded = Path("downloaded-vod.ts")
-        with patch.object(engine, "download_twitch_vod", return_value=downloaded) as download:
-            engine.run()
-        download.assert_called_once_with(engine.cfg["target"])
-        engine.process_vod_in_chunks.assert_called_once_with(downloaded)
+        engine.process_vod_in_chunks = Mock()
+        engine.process_twitch_vod_in_chunks = Mock()
+        engine.run()
+        engine.process_twitch_vod_in_chunks.assert_called_once_with(engine.cfg["target"])
+        engine.process_vod_in_chunks.assert_not_called()
 
-
-    def test_download_uses_streamlink_and_keeps_the_vod_in_shared_source_storage(self):
-        import tempfile
-        engine = object.__new__(autoclip.Engine)
-        with tempfile.TemporaryDirectory() as root:
-            engine._rec_dir_override = Path(root)
-            engine.procs = []
-            engine.check = Mock()
-            engine.log = Mock()
-            engine.status = Mock()
-            fake_process = FakeSegmenterProcess()
-
-            def fake_popen(command, **_kwargs):
-                output_path = Path(command[command.index("--output") + 1])
-                output_path.write_bytes(b"x" * 2048)
-                return fake_process
-
-            with patch.object(autoclip, "streamlink_available", return_value=True), \
-                 patch.object(autoclip, "streamlink_cmd", return_value=["streamlink"]), \
-                 patch.object(autoclip, "streamlink_env", return_value={}), \
-                 patch.object(autoclip, "popen", side_effect=fake_popen) as start_process:
-                downloaded = engine.download_twitch_vod("https://www.twitch.tv/videos/123456789")
-
-            self.assertTrue(downloaded.is_file())
-            self.assertEqual(downloaded.parent, Path(root) / "twitch-vods")
-            command = start_process.call_args.args[0]
-            self.assertEqual(command[-2:], ["https://www.twitch.tv/videos/123456789", autoclip.STREAM_QUALITY])
-            self.assertEqual(engine.procs, [])
 
     def test_core_accepts_a_twitch_vod_url_without_a_local_file(self):
         core = object.__new__(autoclip.Core)

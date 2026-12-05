@@ -95,8 +95,9 @@ jobs:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
           body: |
-            ## StreamSnip AI 4.3.39
+            ## StreamSnip AI 4.3.40
 
+            - Download Twitch VODs as sequential five-minute HLS ranges, analyze each range before requesting the next, and delete completed source ranges while retaining failed ranges for recovery.
             - Load every Gemini model listed by the user's API key that advertises generateContent; keep the last successful model first while it remains available.
             - Try the remaining API-listed Gemini models after temporary failures or quota/rate limits. If Gemini and configured fallbacks all fail, stop that creator's live capture, show Ollama/provider recovery guidance, skip queued segments, and preserve all unprocessed source recordings instead of returning a false zero score.
             - Verify word-level transcript start/end marks; recover missing marks from segment boundaries or fail visibly when timing cannot be recovered.

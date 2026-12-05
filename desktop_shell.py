@@ -36,6 +36,46 @@ class NativeBridge:
         """Return the backend session token through the private native bridge."""
         return self._shell._get_session_token()
 
+    def read_clipboard_text(self) -> str:
+        """Read plain text from the Windows clipboard for the explicit Paste action."""
+        if os.name != "nt":
+            raise RuntimeError("Native clipboard access is only available on Windows.")
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        user32.OpenClipboard.argtypes = [wintypes.HWND]
+        user32.OpenClipboard.restype = wintypes.BOOL
+        user32.CloseClipboard.argtypes = []
+        user32.CloseClipboard.restype = wintypes.BOOL
+        user32.IsClipboardFormatAvailable.argtypes = [wintypes.UINT]
+        user32.IsClipboardFormatAvailable.restype = wintypes.BOOL
+        user32.GetClipboardData.argtypes = [wintypes.UINT]
+        user32.GetClipboardData.restype = wintypes.HANDLE
+        kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+        kernel32.GlobalLock.restype = ctypes.c_void_p
+        kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+        kernel32.GlobalUnlock.restype = wintypes.BOOL
+
+        if not user32.OpenClipboard(None):
+            raise RuntimeError("Windows clipboard is busy. Try Paste again.")
+        try:
+            if not user32.IsClipboardFormatAvailable(13):  # CF_UNICODETEXT
+                return ""
+            handle = user32.GetClipboardData(13)
+            if not handle:
+                raise RuntimeError("Clipboard does not contain readable text.")
+            pointer = kernel32.GlobalLock(handle)
+            if not pointer:
+                raise RuntimeError("Could not access clipboard text.")
+            try:
+                return ctypes.wstring_at(pointer)
+            finally:
+                kernel32.GlobalUnlock(handle)
+        finally:
+            user32.CloseClipboard()
+
     def close_window(self) -> bool:
         # Do not destroy a WebView2 window from its own bridge callback. Ask the
         # backend to stop; the shell's process watcher owns final teardown.

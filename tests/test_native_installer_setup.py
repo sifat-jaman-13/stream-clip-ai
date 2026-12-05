@@ -319,6 +319,16 @@ class DesktopShellInstallerTests(unittest.TestCase):
         self.assertIn('if (event.key === "Escape" && !menu.hidden)', script)
         self.assertIn("closeMenu();" + chr(10) + "        menuToggle.focus();", script)
 
+    def test_native_bridge_exposes_explicit_windows_plain_text_clipboard_read(self):
+        shell = (ROOT / "desktop_shell.py").read_text(encoding="utf-8")
+        dashboard_api = (ROOT / "dashboard" / "src" / "api.ts").read_text(encoding="utf-8")
+        self.assertIn("def read_clipboard_text(self)", shell)
+        self.assertIn("CF_UNICODETEXT", shell)
+        self.assertIn("user32.OpenClipboard", shell)
+        self.assertIn("user32.CloseClipboard()", shell)
+        self.assertIn("read_clipboard_text?: () => Promise<string>", dashboard_api)
+        self.assertIn("export async function readClipboardText()", dashboard_api)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,12 +3,12 @@ import {
   Activity, AlertCircle, ArrowRight, ArrowUpRight, BadgeCheck, Check, CheckCircle2,
   ChevronDown, ChevronLeft, ChevronRight, CalendarClock, CircleHelp, Clapperboard, CloudUpload, Copy, Cpu, Download,
   ExternalLink, Eye, FileText, FileVideo, FolderOpen, HardDrive, Info, LayoutDashboard,
-  Menu, Palette, Play, Plus, Radio,
+  Menu, Palette, Play, Plus, ClipboardPaste, Radio,
   RadioTower, RefreshCw, Search, Send, Settings, ShieldCheck, SlidersHorizontal, Sparkles, Square, Trash2,
   Users, Video, WandSparkles, X, Zap,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { apiDownload, apiGetText, apiPost, notifyApp } from "./api";
+import { apiDownload, apiGetText, apiPost, notifyApp, readClipboardText } from "./api";
 import { useWorkspace, type AppSettings, type Workspace } from "./workspace";
 import MultiZernioConnections from "./features/publishing/MultiZernioConnections";
 import type { Clip, Creator, LogEntry } from "./types";
@@ -565,10 +565,10 @@ function PageHeading({ title, description, actions }: { title: string; descripti
 function Panel({ title, description, action, children, className = "" }: { title: string; description?: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return <section className={"panel " + className}><div className="panel-heading"><div><h2>{title}</h2>{description ? <p>{description}</p> : null}</div>{action ? <div className="panel-action">{action}</div> : null}</div>{children}</section>;
 }
-function Button({ children, kind = "secondary", onClick, disabled, size = "normal", type = "button" }: {
-  children: ReactNode; kind?: "primary" | "secondary" | "quiet" | "danger" | "warning"; onClick?: () => void; disabled?: boolean; size?: "normal" | "small"; type?: "button" | "submit";
+function Button({ children, kind = "secondary", onClick, disabled, size = "normal", type = "button", title }: {
+  children: ReactNode; kind?: "primary" | "secondary" | "quiet" | "danger" | "warning"; onClick?: () => void; disabled?: boolean; size?: "normal" | "small"; type?: "button" | "submit"; title?: string;
 }) {
-  return <button type={type} className={"button button-" + kind + (size === "small" ? " button-small" : "")} onClick={onClick} disabled={disabled}>{children}</button>;
+  return <button type={type} className={"button button-" + kind + (size === "small" ? " button-small" : "")} onClick={onClick} disabled={disabled} title={title}>{children}</button>;
 }
 function StatusPill({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "success" | "warning" | "danger" | "live" }) {
   return <span className={"status-pill status-" + tone}><i />{children}</span>;
@@ -1038,7 +1038,7 @@ function LivePage({ workspace, busy, post, navigate, preferredCreatorId }: { wor
           <StatusPill tone={selectedCreatorCapturing ? "live" : "success"}>{selectedCreatorCapturing ? "Capturing" : "Ready"}</StatusPill>
         </div> : null}
       </div> : <Field label="Twitch VOD URL or local video" hint="Paste a public Twitch VOD link, or browse for a video file supported by FFmpeg.">
-        <div className="field-with-action"><input value={target} onChange={(event) => changeTarget(event.target.value)} disabled={running} placeholder="Choose a local video or paste https://www.twitch.tv/videos/123456789"/><Button onClick={() => void browse()} disabled={running || !!busy}><FolderOpen size={15}/>Browse</Button></div>
+        <div className="field-with-action vod-source-input"><input value={target} onChange={(event) => changeTarget(event.target.value)} disabled={running} placeholder="Paste https://www.twitch.tv/videos/123456789 or choose a local video" aria-label="Twitch VOD URL or local video path"/><Button onClick={() => void (async () => { try { const text = (await readClipboardText()).trim(); if (!text) { notifyApp("info", "Clipboard is empty", "Copy a Twitch VOD URL first, then press Paste."); return; } changeTarget(text); notifyApp("success", "Link pasted", "The clipboard text was added to the VOD source field."); } catch (error) { notifyApp("error", "Paste failed", error instanceof Error ? error.message : "Could not read the Windows clipboard."); } })()} disabled={running || !!busy} title="Paste from clipboard"><ClipboardPaste size={15}/>Paste</Button><Button onClick={() => void browse()} disabled={running || !!busy}><FolderOpen size={15}/>Browse</Button></div>
       </Field>}
     </Panel>
     {mode === "file" ? <div className="studio-runbar" role="region" aria-label="Video processing actions">

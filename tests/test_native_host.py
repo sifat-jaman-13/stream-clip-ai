@@ -80,7 +80,7 @@ class NativeHostLaunchTests(unittest.TestCase):
             name for name in dir(bridge)
             if not name.startswith("_") and callable(getattr(bridge, name))
         ]
-        self.assertEqual(public_methods, ["close_window", "get_session_token"])
+        self.assertEqual(public_methods, ["close_window", "get_session_token", "read_clipboard_text"])
 
     def test_windows_close_event_starts_shutdown_and_allows_close(self):
         shell = desktop_shell.DesktopShell()

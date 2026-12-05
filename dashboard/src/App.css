@@ -307,6 +307,8 @@ html[data-theme="studio-dark"] .brand-mark { background: #ff0033; }
 .field-hint { color: var(--muted); font-size: 10px; line-height: 1.45; }
 .field-with-action { display: flex; align-items: stretch; gap: 8px; }
 .field-with-action > input { flex: 1; }
+.vod-source-input > input { min-width: 0; }
+.vod-source-input > .button { flex: 0 0 auto; }
 .capture-actions, .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
 .segmented-control { display: inline-flex; gap: 3px; margin-bottom: 15px; padding: 3px; background: var(--surface-soft); border: 1px solid var(--line); border-radius: 8px; }
 .segmented-control button { display: inline-flex; align-items: center; gap: 7px; min-height: 33px; padding: 0 11px; color: var(--muted); background: transparent; border: 0; border-radius: 6px; font-size: 11px; font-weight: 550; }

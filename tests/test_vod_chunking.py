@@ -95,6 +95,48 @@ class TwitchVodSourceTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertIsNone(autoclip.twitch_vod_id(value))
 
+    def test_twitch_vod_near_full_hls_chunk_does_not_end_the_vod_early(self):
+        engine = object.__new__(autoclip.Engine)
+        engine.log = Mock()
+        engine.status = Mock()
+        engine.check = lambda: None
+        with __import__("tempfile").TemporaryDirectory() as root:
+            downloaded = []
+            offsets = []
+
+            def download(_url, offset_seconds, chunk_seconds=300):
+                offsets.append(offset_seconds)
+                if offset_seconds >= 600:
+                    return None
+                path = Path(root) / f"chunk-{int(offset_seconds)}.ts"
+                path.write_bytes(b"x" * 2048)
+                downloaded.append(path)
+                return path
+
+            engine.download_twitch_vod_chunk = Mock(side_effect=download)
+            engine.process = Mock()
+            with patch.object(autoclip, "media_duration_seconds", side_effect=[297.0, 48.0]):
+                engine.process_twitch_vod_in_chunks("https://www.twitch.tv/videos/123456789")
+
+            self.assertEqual(offsets, [0, 300, 600])
+            self.assertEqual(engine.process.call_count, 2)
+            self.assertTrue(all(not path.exists() for path in downloaded))
+
+    def test_twitch_vod_chunk_is_retained_when_processing_fails(self):
+        engine = object.__new__(autoclip.Engine)
+        engine.log = Mock()
+        engine.status = Mock()
+        engine.check = lambda: None
+        with __import__("tempfile").TemporaryDirectory() as root:
+            chunk = Path(root) / "chunk-0001.ts"
+            chunk.write_bytes(b"x" * 2048)
+            engine.download_twitch_vod_chunk = Mock(return_value=chunk)
+            engine.process = Mock(side_effect=RuntimeError("transcription failed"))
+            with patch.object(autoclip, "media_duration_seconds", return_value=300.0):
+                with self.assertRaisesRegex(RuntimeError, "transcription failed"):
+                    engine.process_twitch_vod_in_chunks("https://www.twitch.tv/videos/123456789")
+            self.assertTrue(chunk.is_file())
+
     def test_twitch_vod_url_uses_incremental_five_minute_download_pipeline(self):
         engine = object.__new__(autoclip.Engine)
         engine.cfg = {"mode": "file", "target": "https://www.twitch.tv/videos/123456789", "chunk_min": 5}

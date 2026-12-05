@@ -53,7 +53,7 @@ def constant_time_text_equal(supplied, expected):
     return secrets.compare_digest(left, right)
 
 
-APP_VERSION = "4.3.40"
+APP_VERSION = "4.3.41"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -5126,10 +5126,10 @@ class Engine:
                     f"VOD chunk {completed_chunks} complete; continuing...",
                     "transcribing", 0,
                 )
-                # Streamlink can round to the nearest HLS segment. A short final
-                # range marks the end; otherwise request the next exact 5-minute offset.
-                if duration < chunk_seconds - 1:
-                    break
+                # HLS duration is rounded to segment boundaries. A normal full
+                # five-minute request can therefore be a few seconds short; never
+                # treat that as end-of-VOD. The next offset request detects the end
+                # when Twitch has no playable segments left.
                 offset += chunk_seconds
 
             if completed_chunks == 0:

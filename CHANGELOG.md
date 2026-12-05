@@ -1,3 +1,16 @@
+## [4.3.40] - 2026-12-05
+
+### Process Twitch VODs in incremental five-minute downloads
+- Replace the whole-VOD download with sequential Streamlink HLS range downloads capped at five minutes each.
+- Start transcription and highlight scoring as soon as each five-minute range finishes downloading; the next range is not downloaded until the current range has completed processing.
+- Delete each temporary Twitch source chunk after its analysis and rendering finish, including chunks with no moments above the score threshold.
+- Retain the current source chunk if transcription, scoring, or rendering raises an error. A clip that exhausts all three render attempts also retains its source chunk for recovery.
+- Keep local video-file chunk processing unchanged.
+
+### Verification
+- Added regression tests for five-minute HLS offsets/durations, sequential chunk processing, completed-chunk deletion, failure retention, and Twitch VOD routing.
+- Python suite: 614 tests and 44 subtests passed.
+
 ## [4.3.39] - 2026-12-03
 
 ### Avoid stalled Xet model transfers during setup

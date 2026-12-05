@@ -53,7 +53,7 @@ def constant_time_text_equal(supplied, expected):
     return secrets.compare_digest(left, right)
 
 
-APP_VERSION = "4.3.39"
+APP_VERSION = "4.3.40"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -4623,6 +4623,7 @@ class Engine:
             else:
                 self.log("No clips selected: no usable speech was detected in this segment.")
         rendered_count = 0
+        render_failures = []
         stamp = time.strftime("%Y%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:8]
         for i, (p, sc) in enumerate(peaks, 1):
             self.check()
@@ -4675,7 +4676,13 @@ class Engine:
                 self.status(f"Rendered clip {i} of {len(peaks)}.", "rendering",
                             int(i / max(1, len(peaks)) * 100))
             else:
+                render_failures.append(i)
                 self.log(f"Clip {i} skipped after 3 failed render attempts; continuing with the next selected moment.")
+        if getattr(self, "_streaming_twitch_vod", False) and render_failures:
+            raise RuntimeError(
+                "One or more clips failed all 3 render attempts "
+                f"({', '.join(str(item) for item in render_failures)}); the Twitch VOD chunk was retained."
+            )
         self.emit("chunk", "")
         # Delete temporary live segments once their analysis/render queue completes.
         # This covers successful clips, below-threshold/no-pick results, and clips
@@ -4949,8 +4956,8 @@ class Engine:
                 try: os.remove(fpath)
                 except Exception: pass
 
-    def download_twitch_vod(self, url):
-        """Download a Twitch VOD with Streamlink into app-owned source storage."""
+    def download_twitch_vod_chunk(self, url, offset_seconds, chunk_seconds=300):
+        """Download one bounded HLS time range from a Twitch VOD."""
         vod_id = twitch_vod_id(url)
         if not vod_id:
             raise ValueError("Paste a Twitch VOD link such as https://www.twitch.tv/videos/123456789.")
@@ -4959,38 +4966,90 @@ class Engine:
 
         destination_dir = self.rec_dir / "twitch-vods"
         destination_dir.mkdir(parents=True, exist_ok=True)
-        destination = destination_dir / f"twitch_vod_{vod_id}_{int(time.time())}_{uuid.uuid4().hex[:8]}.ts"
+        chunk_index = int(offset_seconds // chunk_seconds)
+        destination = destination_dir / (
+            f"twitch_vod_{vod_id}_{int(time.time())}_{uuid.uuid4().hex[:8]}_part{chunk_index + 1:04d}.ts"
+        )
         log_path = destination.with_suffix(".log")
-        self.log(f"Downloading Twitch VOD {vod_id} with Streamlink. The original VOD will be kept in Library/src.")
-        self.status("Downloading Twitch VOD...", "recording", 0)
+        offset_arg = f"{int(offset_seconds)}s"
+        duration_arg = f"{int(chunk_seconds)}s"
+        self.log(
+            f"Downloading Twitch VOD chunk {chunk_index + 1}: "
+            f"{int(offset_seconds // 60)}:{int(offset_seconds % 60):02d} onward "
+            f"(maximum 5 minutes)."
+        )
+        self.status(f"Downloading VOD chunk {chunk_index + 1}...", "recording", 0)
         process = None
         download_complete = False
         try:
-            with log_path.open("w", encoding="utf-8", errors="replace") as log_handle:
+            with log_path.open("wb") as log_handle:
+                command = streamlink_cmd() + [
+                    "--hls-start-offset", offset_arg,
+                    "--stream-segmented-duration", duration_arg,
+                    "--output", str(destination), url, STREAM_QUALITY,
+                ]
                 process = popen(
-                    streamlink_cmd() + ["--output", str(destination), url, STREAM_QUALITY],
-                    stdout=subprocess.DEVNULL, stderr=log_handle, env=streamlink_env(),
+                    command, stdout=subprocess.DEVNULL, stderr=log_handle,
+                    env=streamlink_env(),
                 )
                 self.procs.append(process)
                 while process.poll() is None:
                     self.check()
                     time.sleep(0.5)
+
+            has_usable_output = (
+                destination.is_file() and destination.stat().st_size >= 1024
+            )
             if process.returncode != 0:
                 detail = self._tail(log_path)
-                raise RuntimeError("Streamlink could not download this Twitch VOD." + (f" {detail}" if detail else " Check that the VOD is public and still available."))
-            if not destination.is_file() or destination.stat().st_size < 1024:
-                raise RuntimeError("Streamlink finished without producing a usable VOD file. Check that the Twitch VOD is public and available.")
+                if (
+                    offset_seconds > 0
+                    and not has_usable_output
+                    and "no playable streams found" in detail.casefold()
+                ):
+                    self.log("Reached the end of the Twitch VOD.")
+                    return None
+                raise RuntimeError(
+                    "Streamlink could not download Twitch VOD chunk "
+                    f"{chunk_index + 1}." + (f" {detail}" if detail else " Check that the VOD is public and available.")
+                )
+
+            if not has_usable_output:
+                if offset_seconds > 0:
+                    self.log("Reached the end of the Twitch VOD.")
+                    return None
+                raise RuntimeError(
+                    f"Streamlink did not produce a usable file for VOD chunk {chunk_index + 1}."
+                )
+
+            duration = media_duration_seconds(destination)
+            if not duration or duration <= 0:
+                raise RuntimeError(
+                    f"Could not read the downloaded Twitch VOD chunk {chunk_index + 1}."
+                )
+            if duration > chunk_seconds + 30:
+                # Keep an unexpectedly long result for diagnosis rather than
+                # deleting a potentially useful source in the download cleanup.
+                download_complete = True
+                raise RuntimeError(
+                    f"Streamlink returned an unexpectedly long chunk ({int(duration)} seconds); "
+                    f"kept {destination.name} for inspection."
+                )
             download_complete = True
-            try:
-                log_path.unlink(missing_ok=True)
-            except OSError:
-                pass
-            self.log(f"Twitch VOD download complete ({destination.stat().st_size / (1024 * 1024):.1f} MB). Starting highlight analysis.")
+            log_path.unlink(missing_ok=True)
+            self.log(
+                f"Downloaded VOD chunk {chunk_index + 1} "
+                f"({duration / 60:.1f} minutes, {destination.stat().st_size / (1024 * 1024):.1f} MB)."
+            )
             return destination
         finally:
             if not download_complete:
                 try:
                     destination.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                try:
+                    log_path.unlink(missing_ok=True)
                 except OSError:
                     pass
             if process is not None:
@@ -4999,6 +5058,92 @@ class Engine:
                 if process in self.procs:
                     self.procs.remove(process)
                 _forget_child_process(process)
+
+    def process_twitch_vod_in_chunks(self, url):
+        """Download, analyze, and release one five-minute Twitch VOD chunk at a time."""
+        chunk_seconds = 300
+        vod_id = twitch_vod_id(url)
+        if not vod_id:
+            raise ValueError("Enter a valid Twitch VOD URL.")
+
+        self._vod_source_name = f"twitch_vod_{vod_id}"
+        self._streaming_twitch_vod = True
+        self._vod_source_offset = 0.0
+        self._vod_chunk_index = 0
+        offset = 0
+        completed_chunks = 0
+        try:
+            while True:
+                self.check()
+                chunk_path = self.download_twitch_vod_chunk(
+                    url, offset, chunk_seconds=chunk_seconds
+                )
+                if chunk_path is None:
+                    break
+
+                duration = media_duration_seconds(chunk_path)
+                if not duration or duration <= 0:
+                    raise RuntimeError(
+                        f"Could not determine the duration of downloaded chunk {chunk_path.name}; "
+                        "the source was retained."
+                    )
+
+                self._vod_source_offset = float(offset)
+                self._vod_chunk_index = completed_chunks
+                self.log(
+                    f"Analyzing Twitch VOD chunk {completed_chunks + 1} "
+                    f"({int(offset)}-{int(offset + duration)} seconds)."
+                )
+                self.status(
+                    f"Transcribing VOD chunk {completed_chunks + 1}...",
+                    "transcribing", 0,
+                )
+                try:
+                    self.process(chunk_path)
+                except Exception as exc:
+                    self.log(
+                        f"VOD chunk {completed_chunks + 1} failed; "
+                        f"kept {chunk_path.name} for recovery: {str(exc)[:240]}"
+                    )
+                    raise
+
+                # process() returns only after transcription, scoring, and all render
+                # attempts for this five-minute source range have completed. No-pick
+                # chunks are complete too, so they are safe to release.
+                try:
+                    chunk_path.unlink(missing_ok=True)
+                    self.log(
+                        f"Deleted {chunk_path.name} after VOD chunk {completed_chunks + 1} "
+                        "finished analysis and rendering."
+                    )
+                except OSError as exc:
+                    self.log(
+                        f"Could not delete completed VOD chunk {chunk_path.name}: {exc}"
+                    )
+
+                completed_chunks += 1
+                self.status(
+                    f"VOD chunk {completed_chunks} complete; continuing...",
+                    "transcribing", 0,
+                )
+                # Streamlink can round to the nearest HLS segment. A short final
+                # range marks the end; otherwise request the next exact 5-minute offset.
+                if duration < chunk_seconds - 1:
+                    break
+                offset += chunk_seconds
+
+            if completed_chunks == 0:
+                raise RuntimeError(
+                    "No downloadable Twitch VOD chunks were found. Check that the VOD is public and available."
+                )
+            self.log(
+                f"Twitch VOD processing completed: {completed_chunks} five-minute checkpoint(s)."
+            )
+        finally:
+            self._vod_source_name = ""
+            self._streaming_twitch_vod = False
+            self._vod_source_offset = 0.0
+            self._vod_chunk_index = 0
 
     def process_vod_in_chunks(self, source_path):
         """Stream-copy a VOD into short temporary chunks and checkpoint each chunk's clips.
@@ -5147,8 +5292,9 @@ class Engine:
             else:
                 source = self.cfg["target"]
                 if twitch_vod_id(source):
-                    source = self.download_twitch_vod(source)
-                self.process_vod_in_chunks(source)
+                    self.process_twitch_vod_in_chunks(source)
+                else:
+                    self.process_vod_in_chunks(source)
         except Stopped:
             self.log("Stopped.")
         except Exception as e:

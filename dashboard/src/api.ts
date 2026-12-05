@@ -6,6 +6,7 @@ declare global {
     pywebview?: {
       api?: {
         get_session_token?: () => Promise<string>;
+        read_clipboard_text?: () => Promise<string>;
         close_window?: () => Promise<boolean>;
       };
     };
@@ -73,6 +74,15 @@ function invalidateSessionToken(staleToken: string) {
     delete window.__STREAMSNIP_TOKEN__;
   }
   tokenPromise = null;
+}
+
+export async function readClipboardText(): Promise<string> {
+  const nativeRead = window.pywebview?.api?.read_clipboard_text;
+  if (nativeRead) return nativeRead.call(window.pywebview?.api);
+  if (!navigator.clipboard?.readText) {
+    throw new Error("Clipboard access is unavailable. Use Ctrl+V in the video link field.");
+  }
+  return navigator.clipboard.readText();
 }
 
 export async function checkEngineHealth(): Promise<boolean> {

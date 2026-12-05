@@ -150,6 +150,8 @@ test("Live Studio accepts Twitch VOD links as a distinct video source and keeps 
   assert.match(appSource, /Twitch VOD URL/);
   assert.match(appSource, /https:\/\/www\.twitch\.tv\/videos\//);
   assert.match(appSource, /Choose a local video or paste a Twitch VOD URL/);
+  assert.match(appSource, /ClipboardPaste/);
+  assert.match(appSource, /readClipboardText/);
   assert.match(appSource, /isTwitchVodUrl/);
   assert.match(appSource, /clearLiveSource \? \{ target: "" \} : \{\}/);
   assert.match(appSource, /Video \/ Twitch VOD/);

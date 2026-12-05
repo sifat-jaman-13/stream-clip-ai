@@ -300,6 +300,7 @@ The installer build compiles the React/Vite interface, packages the pywebview de
 - [Product overview](PRODUCT.md)
 - [Design system](DESIGN.md)
 - [Release history](CHANGELOG.md)
+- [Versioning and release policy](docs/VERSIONING.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
 - [Third-party notices](licenses/third-party/)

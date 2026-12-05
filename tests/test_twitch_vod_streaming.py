@@ -56,20 +56,23 @@ class TwitchVodStreamingTests(unittest.TestCase):
                     kwargs["stderr"].write(b"No playable streams found on this URL")
                 return proc
 
-            def duration(path):
+            def normalize(source, destination):
+                Path(destination).write_bytes(b"x" * 4096)
                 return 300.0
 
             with patch.object(autoclip, "streamlink_available", return_value=True), \
                  patch.object(autoclip, "streamlink_cmd", return_value=["streamlink"]), \
                  patch.object(autoclip, "streamlink_env", return_value={}), \
                  patch.object(autoclip, "popen", side_effect=start_streamlink), \
-                 patch.object(autoclip, "media_duration_seconds", side_effect=duration):
+                 patch.object(autoclip, "normalize_twitch_vod_chunk", side_effect=normalize), \
+                 patch.object(autoclip, "media_duration_seconds", return_value=300.0):
                 engine.process_twitch_vod_in_chunks(engine.cfg["target"])
 
             self.assertEqual(offsets, ["0s", "300s", "600s"])
             self.assertEqual(durations, ["300s", "300s", "300s"])
             self.assertEqual(engine.process.call_count, 2)
-            self.assertEqual(list((Path(root) / "twitch-vods").glob("*.ts")), [])
+            self.assertEqual(list((Path(root) / "twitch-vods").glob("*.download.ts")), [])
+            self.assertEqual(list((Path(root) / "twitch-vods").glob("*.mkv")), [])
             self.assertEqual(engine.procs, [])
 
     def test_failed_chunk_processing_preserves_that_chunk_for_recovery(self):
@@ -87,17 +90,23 @@ class TwitchVodStreamingTests(unittest.TestCase):
                 raise RuntimeError("transcription failed")
 
             engine.process.side_effect = fail_processing
+            def normalize(source, destination):
+                Path(destination).write_bytes(b"x" * 4096)
+                return 300.0
+
             with patch.object(autoclip, "streamlink_available", return_value=True), \
                  patch.object(autoclip, "streamlink_cmd", return_value=["streamlink"]), \
                  patch.object(autoclip, "streamlink_env", return_value={}), \
                  patch.object(autoclip, "popen", side_effect=start_streamlink), \
+                 patch.object(autoclip, "normalize_twitch_vod_chunk", side_effect=normalize), \
                  patch.object(autoclip, "media_duration_seconds", return_value=300.0):
                 with self.assertRaisesRegex(RuntimeError, "transcription failed"):
                     engine.process_twitch_vod_in_chunks(engine.cfg["target"])
 
-            retained = list((Path(root) / "twitch-vods").glob("*.ts"))
+            retained = list((Path(root) / "twitch-vods").glob("*.mkv"))
             self.assertEqual(len(retained), 1)
             self.assertGreater(retained[0].stat().st_size, 0)
+            self.assertEqual(list((Path(root) / "twitch-vods").glob("*.download.ts")), [])
 
 
     def test_three_failed_render_attempts_preserve_the_twitch_source_chunk(self):

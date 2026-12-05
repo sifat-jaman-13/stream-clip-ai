@@ -1,3 +1,19 @@
+## [4.3.41] - 2026-12-05
+
+### Process Twitch VODs in incremental five-minute downloads
+- Replace the whole-VOD download with sequential Streamlink HLS range downloads capped at five minutes each.
+- Start transcription and highlight scoring as soon as each five-minute range finishes downloading; the next range is not downloaded until the current range has completed processing.
+- Continue at the next fixed five-minute offset even when HLS segment rounding makes a full chunk a few seconds short; detect the end only when Twitch has no more playable segments.
+- Remux each downloaded HLS range with stream copy and reset its presentation timestamps to zero. This prevents Twitch's non-zero HLS start timestamp from making a five-minute chunk appear longer than five minutes to FFprobe, transcription, or rendering.
+- Delete each temporary Twitch source chunk after its analysis and rendering finish, including chunks with no moments above the score threshold.
+- Retain the current source chunk if transcription, scoring, or rendering raises an error. A clip that exhausts all three render attempts also retains its source chunk for recovery.
+- Keep local video-file chunk processing unchanged.
+
+### Verification
+- Added regression tests for five-minute HLS offsets/durations, sequential chunk processing, completed-chunk deletion, failure retention, and Twitch VOD routing.
+- Python suite: 617 tests and 44 subtests passed.
+- Live Twitch VOD validation: downloaded the next chunk at the 5:00 offset, normalized it to 300.01 seconds, and confirmed the temporary source was removed after the check.
+
 ## [4.3.40] - 2026-12-05
 
 ### Process Twitch VODs in incremental five-minute downloads
@@ -8,8 +24,7 @@
 - Keep local video-file chunk processing unchanged.
 
 ### Verification
-- Added regression tests for five-minute HLS offsets/durations, sequential chunk processing, completed-chunk deletion, failure retention, and Twitch VOD routing.
-- Python suite: 614 tests and 44 subtests passed.
+- Regression tests cover near-full HLS chunk rounding, final partial chunks, completed-chunk deletion, and source retention after processing errors.
 
 ## [4.3.39] - 2026-12-03
 

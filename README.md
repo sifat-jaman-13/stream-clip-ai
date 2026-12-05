@@ -22,11 +22,11 @@ StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.40** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+**Current release: 4.3.41** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
 
-### What's new in 4.3.40
+### What's new in 4.3.41
 
-- **Incremental Twitch VOD processing:** download and analyze one five-minute HLS range at a time instead of downloading the entire VOD first. Completed ranges are deleted after scoring/rendering; failed ranges are retained for recovery.
+- **Incremental Twitch VOD processing:** download and analyze one five-minute HLS range at a time instead of downloading the entire VOD first. HLS segment rounding no longer causes a nearly full chunk to end the VOD early, and non-zero Twitch timestamps are normalized so each chunk has an accurate five-minute timeline. Completed ranges are deleted after scoring/rendering; failed ranges are retained for recovery.
 - **Reliable speech-model bootstrap (4.3.39):** setup disables Hugging Face Xet transfers only while bootstrapping speech models, uses the standard HTTPS download path, then restores any pre-existing `HF_HUB_DISABLE_XET` setting. Model integrity checks remain enabled; an incomplete or missing model still fails setup clearly.
 - **Python 3.15 installer compatibility (4.3.37):** optional ONNX Runtime/VAD dependency resolution no longer blocks setup on Python versions without a compatible wheel.
 - **NVIDIA CUDA setup recovery (4.3.38):** a missing optional NVIDIA Python namespace no longer aborts CUDA setup; the installer probes and installs the compatible CUDA 12/cuDNN 9 runtime path when supported.

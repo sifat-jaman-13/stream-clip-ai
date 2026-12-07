@@ -131,5 +131,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
-        run: gh workflow run sync-release-docs.yml --ref master -f release_tag="$RELEASE_TAG"
+        run: gh workflow run sync-release-docs.yml --repo "$GITHUB_REPOSITORY" --ref master -f release_tag="$RELEASE_TAG"
 

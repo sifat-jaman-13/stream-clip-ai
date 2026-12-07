@@ -2205,7 +2205,8 @@ class RegressionTests(unittest.TestCase):
                         self.cfg = cfg
                         self.done = threading.Event()
                     def run(self):
-                        self.done.wait(3)
+                        # Keep the fake monitor alive until the test explicitly stops it.
+                        self.done.wait()
                     def stop(self, force=False):
                         self.done.set()
 

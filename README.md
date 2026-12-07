@@ -22,7 +22,12 @@ StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.41** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+**Current release: 4.3.42** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+
+### What's new in 4.3.42
+
+- **AI key replacement takes effect during ongoing captures:** AI Setup verifies a replacement in the protected credential store, and each new source segment reloads the current provider settings. Existing captures and VOD processing use the updated key on the next segment; the app does not need to be restarted.
+- **Clip Library folder button opens the clip's output directory:** each clip's Show in folder action opens the actual containing folder under Library/out instead of relying on Explorer's file-selection behavior.
 
 ### What's new in 4.3.41
 

@@ -1,3 +1,18 @@
+## [4.3.42] - 2026-12-07
+
+### Apply replacement AI credentials to ongoing processing
+- Verify every newly supplied AI credential by reading it back from the protected local credential store before reporting the save as successful. A stale or non-updating store now produces a clear save error instead of silently retaining the old key.
+- Reload the app-wide AI provider settings at the start of each processed source segment. Existing live captures and VOD jobs use a newly saved key/provider/model on their next segment without restarting the capture.
+- Preserve the existing secret-handling policy: keys remain in the DPAPI-backed credential store and are never returned to the dashboard.
+
+### Open the actual clip output folder
+- Change each Clip Library folder action to open the parent directory of the resolved MP4 directly, using the same folder-opening path as the shared clips folder. This avoids Explorer's file-selection fallback to Documents.
+
+### Verification
+- Add regression coverage for key replacement, detecting a credential store that refuses an overwrite, refreshing credentials between segments, and opening a clip's parent directory.
+- Python suite: 620 tests and 44 subtests passed.
+- Dashboard: 36 frontend tests passed; production TypeScript/Vite build passed; Oxlint reported 0 warnings and 0 errors.
+
 ## [4.3.41] - 2026-12-05
 
 ### Process Twitch VODs in incremental five-minute downloads

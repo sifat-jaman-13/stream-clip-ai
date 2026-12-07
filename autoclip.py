@@ -53,7 +53,7 @@ def constant_time_text_equal(supplied, expected):
     return secrets.compare_digest(left, right)
 
 
-APP_VERSION = "4.3.41"
+APP_VERSION = "4.3.42"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -2699,8 +2699,15 @@ def save_ai_settings(body):
     for key in AI_SECRET_FIELDS:
         supplied = str(body.get(key, "") or "").strip()
         if supplied:
-            cfg[key] = supplied[:4000]
-            store.set("ai", key, cfg[key])
+            replacement = supplied[:4000]
+            store.set("ai", key, replacement)
+            persisted = str(store.get("ai", key) or "").strip()
+            if not constant_time_text_equal(persisted, replacement):
+                raise RuntimeError(
+                    f"StreamSnip could not verify the replacement for '{key}'. "
+                    "The previous credential was not confirmed as replaced; check local credential storage."
+                )
+            cfg[key] = persisted
         _register_runtime_log_secret(cfg.get(key, ""))
     clear_flags = {
         "gemini_api_key": "clear_gemini_key",
@@ -4604,6 +4611,10 @@ class Engine:
             self.check()
         try:
             self.check()
+            # Load the current app-wide provider settings for every source segment.
+            # A running capture may continue across many chunks while the user
+            # replaces an API key in AI Setup; never keep the first chunk's key.
+            self.ai_cfg_for_render = dict(load_ai_settings())
             self._process(path)
         finally:
             PROCESSING_LOCK.release()
@@ -7895,16 +7906,14 @@ def list_clips(
 
 def reveal(path):
     path = pathlib.Path(path).resolve()
+    if not path.is_file():
+        raise FileNotFoundError("Rendered clip not found.")
     try:
-        system = platform.system()
-        if system == "Windows":
-            # Explorer's /select, switch reveals the exact file rather than
-            # merely opening its containing directory.
-            subprocess.Popen(["explorer.exe", f"/select,{path}"], creationflags=CF)
-        elif system == "Darwin":
-            subprocess.Popen(["open", "-R", str(path)])
-        else:
-            subprocess.Popen(["xdg-open", str(path.parent)])
+        # Open the exact directory containing the clip. Explorer's /select
+        # switch can fall back to the user's Documents location in some
+        # embedded-shell contexts, so use the same reliable folder opener
+        # as the Clip Library's main Open folder action.
+        open_folder(path.parent)
     except Exception as e:
         raise RuntimeError(f"Couldn't open the clip folder: {e}") from e
 

@@ -4152,6 +4152,53 @@ class RegressionTests(unittest.TestCase):
         self.assertIn('[UninstallDelete]', installer_script)
         self.assertIn('filesandordirs; Name: "{app}\\source"', installer_script)
 
+    def test_core_can_skip_creator_monitor_resume(self):
+        with patch.object(autoclip, "load_publishing_settings", return_value={"provider": "test", "zernio": None}), \
+             patch.object(autoclip, "load_settings", return_value={}), \
+             patch.object(autoclip, "clean_cfg", side_effect=lambda value: dict(value or {})), \
+             patch.object(autoclip, "apply_storage_paths"), \
+             patch.object(autoclip, "save_settings"), \
+             patch.object(autoclip, "STORAGE_PATH_WARNING", None), \
+             patch.object(autoclip.Core, "_make_publisher", return_value=object()), \
+             patch.object(autoclip.Core, "_init_creator_database"), \
+             patch.object(autoclip.Core, "_load_creator_profiles", return_value={}), \
+             patch.object(autoclip.Core, "_migrate_shared_media"), \
+             patch.object(autoclip.Core, "_resume_creator_monitors") as resume:
+            autoclip.Core(resume_creator_monitors=False)
+
+        resume.assert_not_called()
+
+    def test_normal_startup_still_resumes_saved_creator_monitors(self):
+        with patch.dict(autoclip.os.environ, {"STREAMSNIP_SETUP_SMOKE": "0"}), \
+             patch.object(autoclip, "load_publishing_settings", return_value={"provider": "test", "zernio": None}), \
+             patch.object(autoclip, "load_settings", return_value={}), \
+             patch.object(autoclip, "clean_cfg", side_effect=lambda value: dict(value or {})), \
+             patch.object(autoclip, "apply_storage_paths"), \
+             patch.object(autoclip, "save_settings"), \
+             patch.object(autoclip, "STORAGE_PATH_WARNING", None), \
+             patch.object(autoclip.Core, "_make_publisher", return_value=object()), \
+             patch.object(autoclip.Core, "_init_creator_database"), \
+             patch.object(autoclip.Core, "_load_creator_profiles", return_value={}), \
+             patch.object(autoclip.Core, "_migrate_shared_media"), \
+             patch.object(autoclip.Core, "_resume_creator_monitors") as resume:
+            autoclip.Core()
+
+        resume.assert_called_once_with()
+
+    def test_installer_sets_setup_smoke_mode_before_importing_autoclip(self):
+        root = Path(__file__).resolve().parents[1]
+        setup_script = (root / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")
+        smoke_script = setup_script.split("$whisperSmoke = @'", 1)[1].split("\n'@", 1)[0]
+
+        setup_mode = 'os.environ["STREAMSNIP_SETUP_SMOKE"] = "1"'
+        self.assertIn(setup_mode, smoke_script)
+        self.assertLess(smoke_script.index(setup_mode), smoke_script.index("import autoclip"))
+        app_source = (root / "autoclip.py").read_text(encoding="utf-8")
+        self.assertIn(
+            'CORE = Core(resume_creator_monitors=os.environ.get("STREAMSNIP_SETUP_SMOKE") != "1")',
+            app_source,
+        )
+
     def test_installer_accepts_python_310_plus_and_installs_only_when_none_exists(self):
         root = Path(__file__).resolve().parents[1]
         setup_script = (root / "installer" / "setup_windows.ps1").read_text(encoding="utf-8")

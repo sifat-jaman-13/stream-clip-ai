@@ -95,7 +95,9 @@ jobs:
           tag_name: ${{ github.ref_name }}
           overwrite_files: true
           body: |
-            ## StreamSnip AI 4.3.42
+            ## StreamSnip AI 4.3.43
+
+            - Keep the installer smoke-test process isolated from persisted creator monitors: setup checks do not launch user streams or record real creator footage, while normal application startup still resumes saved monitors.
 
             - Verify that replacement AI provider keys were persisted in the protected local credential store before reporting a successful save; credential overwrite failures are reported explicitly.
             - Reload app-wide provider settings at each processed source-segment boundary so running live captures and VOD jobs use replacement API keys, providers, and models on the next segment without restarting.

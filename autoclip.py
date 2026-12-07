@@ -53,7 +53,7 @@ def constant_time_text_equal(supplied, expected):
     return secrets.compare_digest(left, right)
 
 
-APP_VERSION = "4.3.42"
+APP_VERSION = "4.3.43"
 MAX_ACTIVE_CREATOR_MONITORS = 10
 PRODUCT_NAME = "StreamSnip AI"
 APP_RELEASES_URL = "https://github.com/sifat-jaman-13/stream-clip-ai/releases/latest"
@@ -5560,7 +5560,7 @@ def _make_metadata_retry_engine():
 
 
 class Core:
-    def __init__(self):
+    def __init__(self, *, resume_creator_monitors=True):
         self.lock = threading.RLock()
         self.publishing = load_publishing_settings()
         self.zernio = self.publishing["zernio"]
@@ -5589,7 +5589,8 @@ class Core:
         self.creator_workers = {}
         self.creator_engines = {}
         self.creator_status = {}
-        self._resume_creator_monitors()
+        if resume_creator_monitors:
+            self._resume_creator_monitors()
         if STORAGE_PATH_WARNING:
             save_settings(self.settings)
             self.push(STORAGE_PATH_WARNING)
@@ -8137,7 +8138,7 @@ def grab_output_preview(mode, target, settings=None):
         raise ValueError("Could not render the selected source with the current clip settings. "
                          + (last_error or "Try another source or layout."))
 
-CORE = Core()
+CORE = Core(resume_creator_monitors=os.environ.get("STREAMSNIP_SETUP_SMOKE") != "1")
 TOKEN = secrets.token_urlsafe(24)
 SESSION_BOOTSTRAP_SECRET = os.environ.get("STREAMSNIP_SESSION_BOOTSTRAP_SECRET", "").strip()
 

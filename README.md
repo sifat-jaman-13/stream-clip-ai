@@ -22,7 +22,11 @@ StreamSnip AI is a **local-first Windows desktop studio** for turning Twitch and
 
 The goal is not to promise viral results or publish everything automatically. The AI helps find promising moments and prepare post copy; you inspect the video, correct anything that needs attention, and decide where it goes.
 
-**Current release: 4.3.42** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+**Current release: 4.3.43** | Windows 10/11 x64 | [Release notes](CHANGELOG.md)
+
+### What's new in 4.3.43
+
+- **Installer verification no longer resumes saved live streams:** the installer marks its isolated runtime smoke process before importing the engine, preventing setup checks from starting real creator captures or writing source recordings. Normal app startup still resumes creators that were saved as active.
 
 ### What's new in 4.3.42
 

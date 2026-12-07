@@ -902,6 +902,9 @@ root = Path(sys.argv[1])
 source = Path(sys.argv[2])
 os.environ["STREAMSNIP_DATA_DIR"] = str(root.parent)
 os.environ["STREAMSNIP_FFMPEG_PATH"] = sys.argv[3]
+# Importing autoclip constructs the global Core; never resume real user streams
+# from this installer-only runtime verification process.
+os.environ["STREAMSNIP_SETUP_SMOKE"] = "1"
 sys.path.insert(0, str(source))
 import autoclip  # initializes the same CUDA DLL search paths as the running engine
 import numpy as np

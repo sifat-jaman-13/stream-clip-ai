@@ -3478,17 +3478,15 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(scripts["one_by_one"].count("}NO{"), 1)
         self.assertIn(r"\fscx82\fscy82", scripts["pop_in_line"])
 
-    def test_windows_reveal_opens_containing_folder(self):
+    def test_windows_reveal_opens_clip_parent_directory(self):
         with tempfile.TemporaryDirectory() as directory:
-            clip = Path(directory) / "clip.mp4"
+            clip_folder = Path(directory) / "Library" / "out"
+            clip_folder.mkdir(parents=True)
+            clip = clip_folder / "clip.mp4"
             clip.touch()
-            with patch.object(autoclip.platform, "system", return_value="Windows"), \
-                 patch.object(autoclip.subprocess, "Popen") as popen:
+            with patch.object(autoclip, "open_folder") as open_folder:
                 autoclip.reveal(clip)
-            self.assertEqual(
-                popen.call_args.args[0],
-                ["explorer.exe", f"/select,{clip.resolve()}"],
-            )
+            open_folder.assert_called_once_with(clip_folder.resolve())
 
     def test_publishing_save_without_account_fields_preserves_channel_ids(self):
         core = object.__new__(autoclip.Core)
@@ -4179,6 +4177,88 @@ class RegressionTests(unittest.TestCase):
         self.assertIn('runtime.previous', setup_script)
         self.assertIn('Runtime migration failed. The previous working Python runtime was restored.', setup_script)
         self.assertIn('The new Python runtime does not match the selected Python', setup_script)
+
+    def test_ai_settings_replace_existing_provider_key(self):
+        class MemoryCredentialStore:
+            def __init__(self):
+                self.values = {}
+
+            def set(self, provider, name, value):
+                self.values[(provider, name)] = value
+
+            def get(self, provider, name):
+                return self.values.get((provider, name), "")
+
+            def delete(self, provider, name):
+                return self.values.pop((provider, name), None) is not None
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ai_settings.json"
+            store = MemoryCredentialStore()
+            with patch.object(autoclip, "AI_SETTINGS_FILE", path), patch.object(autoclip, "_credential_store_for", return_value=store):
+                autoclip.save_ai_settings({
+                    "provider": "gemini",
+                    "gemini_api_key": "old-provider-key",
+                })
+                saved = autoclip.save_ai_settings({
+                    "provider": "gemini",
+                    "gemini_api_key": "replacement-provider-key",
+                })
+                reloaded = autoclip.load_ai_settings()
+
+        self.assertTrue(saved["gemini_key_set"])
+        self.assertEqual(reloaded["gemini_api_key"], "replacement-provider-key")
+        self.assertNotIn("replacement-provider-key", str(saved))
+
+    def test_ai_settings_reports_credential_store_that_refuses_replacement(self):
+        class StaleCredentialStore:
+            def __init__(self):
+                self.value = ""
+
+            def set(self, provider, name, value):
+                if not self.value:
+                    self.value = value
+
+            def get(self, provider, name):
+                return self.value
+
+            def delete(self, provider, name):
+                self.value = ""
+                return True
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ai_settings.json"
+            store = StaleCredentialStore()
+            with patch.object(autoclip, "AI_SETTINGS_FILE", path), patch.object(autoclip, "_credential_store_for", return_value=store):
+                autoclip.save_ai_settings({
+                    "provider": "gemini",
+                    "gemini_api_key": "existing-key",
+                })
+                with self.assertRaisesRegex(RuntimeError, "could not verify the replacement"):
+                    autoclip.save_ai_settings({
+                        "provider": "gemini",
+                        "gemini_api_key": "new-key",
+                    })
+
+        self.assertEqual(store.value, "existing-key")
+
+    def test_engine_refreshes_ai_credentials_before_each_processed_chunk(self):
+        engine = autoclip.Engine(autoclip.clean_cfg({}), lambda *_args: None)
+        engine.ai_cfg_for_render = {
+            "provider": "gemini",
+            "gemini_api_key": "previous-key",
+        }
+        latest = {
+            "provider": "gemini",
+            "gemini_api_key": "replacement-key",
+            "gemini_model": "gemini-test",
+        }
+        with patch.object(autoclip, "load_ai_settings", return_value=latest) as load, patch.object(engine, "_process") as process:
+            engine.process("chunk.mp4")
+
+        load.assert_called_once_with()
+        process.assert_called_once_with("chunk.mp4")
+        self.assertEqual(engine.ai_cfg_for_render, latest)
 
     def test_ai_settings_preserve_one_time_huggingface_setup_choice(self):
         with tempfile.TemporaryDirectory() as directory:

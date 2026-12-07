@@ -1,3 +1,14 @@
+## [4.3.43] - 2026-12-08
+
+### Keep installer runtime verification isolated from live streams
+- Set STREAMSNIP_SETUP_SMOKE=1 in the installer-only Python process before importing autoclip.py.
+- Let the import-time Core instance skip automatic creator-monitor resumption during that setup smoke test. Normal app startup continues to resume saved monitors.
+- Prevent installer verification from launching real Streamlink/FFmpeg creator captures or creating unintended source recordings in the user's Library.
+
+### Verification
+- Add regression coverage proving setup-mode startup skips monitor resumption, ordinary startup still resumes monitors, and the installer sets the smoke flag before importing the engine.
+- Python suite: 623 tests and 44 subtests passed.
+
 ## [4.3.42] - 2026-12-07
 
 ### Apply replacement AI credentials to ongoing processing

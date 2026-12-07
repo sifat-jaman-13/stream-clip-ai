@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#0f0f0f" id="theme-color-meta">
   <meta name="description" content="StreamSnip AI is a local-first Windows clipping studio for Twitch and YouTube. Capture, transcribe locally, score transcript moments, and create context-aware clip metadata.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="StreamSnip AI 4.3.42 - Windows stream clipping studio">
+  <meta property="og:title" content="StreamSnip AI 4.3.43 - Windows stream clipping studio">
   <meta property="og:description" content="Capture up to ten Twitch and YouTube sources, transcribe on your PC, score transcript moments, generate context-aware titles and descriptions, and review clips before publishing.">
   <link rel="canonical" href="https://ai.unholyzero.tech/">
   <meta property="og:url" content="https://ai.unholyzero.tech/">
@@ -33,7 +33,7 @@
       document.documentElement.dataset.theme = choice === "system" ? (systemDark ? "studio-dark" : "studio-light") : choice;
     })();
   </script>
-  <title>StreamSnip AI 4.3.42 | Windows AI Stream Clipping Studio</title>
+  <title>StreamSnip AI 4.3.43 | Windows AI Stream Clipping Studio</title>
   <link rel="stylesheet" href="assets/site.css">
   <script src="assets/site.js" defer></script>
 </head>
@@ -151,7 +151,7 @@
     <section class="hero" id="top" data-enter>
       <div class="hero-shell">
         <div class="hero-copy">
-          <div class="hero-kicker"><span class="live-dot"></span><span>WINDOWS 10 / 11 · 64-BIT</span><span class="kicker-rule"></span><span>VERSION 4.3.42</span></div>
+          <div class="hero-kicker"><span class="live-dot"></span><span>WINDOWS 10 / 11 · 64-BIT</span><span class="kicker-rule"></span><span>VERSION 4.3.43</span></div>
           <h1>Windows stream clipping studio <span>for Twitch and YouTube.</span></h1>
           <p class="hero-lede">Capture live streams or VODs, transcribe speech on your PC, score moments with AI, and review every clip before publishing.</p>
           <div class="hero-actions">
@@ -179,10 +179,15 @@
     <section class="workflow-section section-pad" id="latest-release">
       <div class="section-shell">
         <div class="section-heading">
-          <div><span class="eyebrow">LATEST RELEASE · 4.3.42</span><h2>New settings take effect on the <em>next segment.</em></h2></div>
-          <p>Version 4.3.42 applies replacement AI credentials to the next processed segment and opens the real clip output folder from the Clip Library. It also includes the five-minute Twitch VOD processing improvements from 4.3.41.</p>
+          <div><span class="eyebrow">LATEST RELEASE · 4.3.43</span><h2>Installer checks never resume <em>saved live streams.</em></h2></div>
+          <p>Version 4.3.43 keeps installer runtime checks isolated: setup verification does not resume saved creator monitors or start real Streamlink/FFmpeg captures. Normal app launches still resume creators you chose to keep active. It also includes the AI credential and Clip Library improvements from 4.3.42.</p>
         </div>
-        <div class="release-track" aria-label="Recent improvements in StreamSnip AI 4.3.37 through 4.3.42">
+        <div class="release-track" aria-label="Recent improvements in StreamSnip AI 4.3.37 through 4.3.43">
+          <article class="release-step">
+            <span class="step-number">4.3.43 / INSTALLER</span>
+            <h3>Installer verification never resumes saved live streams</h3>
+            <p>The setup-only runtime smoke test skips persisted creator-monitor resumption, so it cannot launch real creator captures or add recordings to your Library. Normal application startup keeps its existing resume behavior.</p>
+          </article>
           <article class="release-step">
             <span class="step-number">4.3.42 / AI + LIBRARY</span>
             <h3>Updated AI credentials apply to the next processing segment</h3>
@@ -321,7 +326,7 @@
     <section class="install-section section-pad" id="install">
       <div class="section-shell">
         <div class="section-heading">
-          <div><span class="eyebrow">GET THE WINDOWS APP</span><h2>Install StreamSnip AI <em>4.3.42</em>.</h2></div>
+          <div><span class="eyebrow">GET THE WINDOWS APP</span><h2>Install StreamSnip AI <em>4.3.43</em>.</h2></div>
           <p>For Windows 10 and Windows 11, 64-bit. The setup program prepares the app's isolated runtime and does not replace your system Python or global PATH.</p>
         </div>
         <div class="install-panel">
